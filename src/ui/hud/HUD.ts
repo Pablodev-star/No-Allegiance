@@ -33,6 +33,11 @@ export class HUD {
   private fuel = meter('meter--fuel', 1, 0);
   private carHealth = meter('meter--car', 1, 10);
   private vehicleRows: HTMLElement;
+  private gps: HTMLElement;
+  private gpsArrow: HTMLElement;
+  private gpsTurn: HTMLElement;
+  private gpsInfo: HTMLElement;
+  private gpsKind = '';
   private objective: HTMLElement;
   private objTitle: HTMLElement;
   private objText: HTMLElement;
@@ -49,6 +54,10 @@ export class HUD {
     this.miniCtx = this.mini.getContext('2d')!;
     this.north = h('span.hud-minimap__north', { text: 'N' });
     this.districtLabel = h('span.hud-minimap__district');
+    this.gpsArrow = h('span.hud-gps__arrow', null, icon('back'));
+    this.gpsTurn = h('div.hud-gps__turn');
+    this.gpsInfo = h('div.hud-gps__info');
+    this.gps = h('div.hud-gps', null, this.gpsArrow, h('div.hud-gps__text', null, this.gpsTurn, this.gpsInfo));
     this.vehicleRows = h(
       'div.hud-vehicle',
       null,
@@ -80,6 +89,7 @@ export class HUD {
         h('div.hud-weapon', null, icon('fist', 'hud-weapon__icon'), h('span.hud-weapon__ammo', { text: '∞' })),
       ),
       this.objective,
+      this.gps,
       h(
         'div.hud-bottomleft',
         null,
@@ -207,7 +217,30 @@ export class HUD {
     this.phoneBadge.classList.toggle('is-on', unread > 0);
     this.districtLabel.textContent = app.cityQuery.district(sb.position.x, sb.position.z).name;
 
+    this.updateGps();
     this.drawMinimap();
+  }
+
+  private updateGps(): void {
+    const sb = this.app.sandbox!;
+    const v = sb.gps.view();
+    this.gps.classList.toggle('is-on', !!v);
+    if (!v) return;
+    const imperial = this.app.settings.gameplay.units === 'imperial';
+    const dist = (m: number) => (imperial ? (m > 400 ? `${(m / 1609).toFixed(1)} mi` : `${Math.round((m * 3.281) / 10) * 10} ft`) : m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 5) * 5} m`);
+    const n = v.next;
+    const kind = v.recalculating ? 'recalc' : (n?.kind ?? 'arrive');
+    if (kind !== this.gpsKind) {
+      this.gpsKind = kind;
+      this.gps.dataset.turn = kind;
+    }
+    const label = v.recalculating ? 'Recalculating' : !n || n.kind === 'arrive' ? 'Waypoint ahead' : n.kind === 'left' ? 'Turn left' : n.kind === 'right' ? 'Turn right' : 'U-turn';
+    this.gpsTurn.textContent = n && !v.recalculating ? `${label} · ${dist(v.nextIn)}` : label;
+    const clock = this.session!.data.clock + v.minutes;
+    const mins = Math.round(v.minutes);
+    const dur = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+    const lights = v.lights ? ` · ${v.lights} light${v.lights > 1 ? 's' : ''}` : '';
+    this.gpsInfo.textContent = `${v.mode === 'drive' ? 'By car' : 'On foot'} · ${dist(v.remaining)} · ${dur} · ETA ${formatTime(clock, !this.app.settings.gameplay.clock24h)}${lights}`;
   }
 
   private drawMinimap(): void {
@@ -227,6 +260,23 @@ export class HUD {
     if (o?.target) {
       const [x, y] = edge(...MapRenderer.project(o.target.x, o.target.z, MINI, MINI, px, pz, scale, rot));
       drawBlip(ctx, 'mission', x, y);
+    }
+    // GPS route still ahead.
+    const line = sb.gps.ahead();
+    if (line.length) {
+      ctx.save();
+      ctx.strokeStyle = '#ff3e6c';
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(MINI / 2, MINI / 2);
+      for (const p of line) {
+        const [x, y] = MapRenderer.project(p.x, p.z, MINI, MINI, px, pz, scale, rot);
+        ctx.lineTo(Math.round(x) + 0.5, Math.round(y) + 0.5);
+        if (Math.abs(x - MINI / 2) > MINI && Math.abs(y - MINI / 2) > MINI) break;
+      }
+      ctx.stroke();
+      ctx.restore();
     }
     const wp = s.data.waypoint;
     if (wp) {

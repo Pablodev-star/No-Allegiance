@@ -676,10 +676,13 @@ export class RoadNet {
       const p = makePath(seg.pts);
       const off = seg.half + Math.max(1, seg.sidewalk * 0.5);
       const n = Math.max(2, Math.ceil(Math.abs(s1 - s0) / 4));
+      // Stay on the pavement nearest to where we are (cross only when the road changes).
+      const q0 = pointAt(p, s0);
+      const last = line[line.length - 1];
+      const side = Math.hypot(q0.x - q0.tz * off - last.x, q0.z + q0.tx * off - last.z) <= Math.hypot(q0.x + q0.tz * off - last.x, q0.z - q0.tx * off - last.z) ? 1 : -1;
       for (let i = 0; i <= n; i++) {
         const q = pointAt(p, s0 + ((s1 - s0) * i) / n);
-        const dir = s1 >= s0 ? 1 : -1;
-        line.push({ x: q.x + -q.tz * off * dir, z: q.z + q.tx * off * dir });
+        line.push({ x: q.x - q.tz * off * side, z: q.z + q.tx * off * side });
       }
     };
     let lights = 0;

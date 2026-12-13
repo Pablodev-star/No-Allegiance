@@ -16,6 +16,7 @@ import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
 import { DialogueScreen } from '@/ui/screens/DialogueScreen';
 import type { WeatherType } from '@/render/Environment';
 import { PlayerVehicle } from './PlayerVehicle';
+import { Gps } from './Gps';
 import { vehicleName } from './vehicles/catalog';
 import type { Vehicle } from './vehicles/Vehicle';
 
@@ -75,6 +76,8 @@ export class Sandbox {
   /** Soft light that follows the player so narrow, shadowed streets stay readable. */
   private fill = new THREE.PointLight(0xffe2c4, 0, 16, 1.4);
   readonly drive: PlayerVehicle;
+  readonly gps: Gps;
+  private cueCool = 0;
   private shakeAmt = 0;
   private downTimer = 0;
   private hurtCooldown = 0;
@@ -123,6 +126,13 @@ export class Sandbox {
       shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k)),
       refuel: (car) => this.refuel(car),
     });
+    this.gps = new Gps(app.world.roads);
+    this.gps.onCue = (text, urgent) => {
+      if (this.cueCool > 0 && !urgent) return;
+      this.cueCool = 2;
+      app.audio.play(urgent ? 'notify' : 'tick', { volume: 0.7 });
+      app.notify.toast({ kind: 'info', title: text, icon: 'pin', silent: true, duration: 2.2 });
+    };
     if (this.drive.car) app.rig.target.set(this.drive.car.body.x, 1, this.drive.car.body.z);
     this.offs.push(app.input.events.on('release', (p) => p.game.includes('interact') && (this.holdTime = 0)));
   }
@@ -573,9 +583,11 @@ export class Sandbox {
     if (obj?.target) this.objectiveMarker.position.set(obj.target.x, 0, obj.target.z);
     const wp = s.data.waypoint;
     this.waypointMarker.visible = !!wp;
+    this.cueCool -= dt;
+    this.gps.update(dt, this.pos, this.heading, wp, this.drive.driving ? 'drive' : 'walk');
     if (wp) {
       this.waypointMarker.position.set(wp.x, 0, wp.z);
-      if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < 3) {
+      if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < (this.drive.driving ? 14 : 3)) {
         s.setWaypoint(null);
         app.notify.toast({ kind: 'info', title: 'Waypoint reached', icon: 'pin' });
       }
