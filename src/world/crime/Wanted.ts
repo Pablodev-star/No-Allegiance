@@ -185,6 +185,11 @@ export class Wanted {
     if (this.unseen >= escapeTime(this.stars) && (far > escapeDistance(this.stars) || hidden)) this.clear(true);
   }
 
+  /** Spotted within the last moment (sight checks run a few times a second). */
+  get recentlySeen(): boolean {
+    return this.stars > 0 && this.unseen < 1.2;
+  }
+
   /** Stars gone (escaped, busted, new game). */
   clear(escaped = false): void {
     const prev = this.stars;

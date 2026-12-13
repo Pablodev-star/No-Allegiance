@@ -86,6 +86,13 @@ export class Driver {
     return true;
   }
 
+  /** Metres of road left on the current plan. */
+  get remaining(): number {
+    let len = -this.s;
+    for (const pc of this.pieces) len += pc.s1;
+    return len;
+  }
+
   get current(): Lane | Connector | null {
     return this.pieces[0]?.path ?? null;
   }

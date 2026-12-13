@@ -104,7 +104,7 @@ export class Police {
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
       const far = Math.hypot(u.car.body.x - p.x, u.car.body.z - p.z);
-      if (!u.car.view || u.car.playerOwned || far > (u.mode === 'leave' ? 170 : 320) || (u.car.condition !== 'ok' && far > 120)) this.drop(i);
+      if (!u.car.view || u.car.playerOwned || far > (u.mode === 'leave' ? 170 : 320) || (u.mode === 'route' && far > 120 && (u.driver.state === 'lost' || u.driver.remaining > far * 2.6 + 140)) || (u.car.condition !== 'ok' && far > 120)) this.drop(i);
     }
     if (!stars) {
       for (const u of this.units) this.leave(u);
@@ -159,6 +159,9 @@ export class Police {
       const s = clamp(near.s, 4, near.lane.len - 4);
       const q = pointAt(near.lane, s);
       if (sys.near(q.x, q.z, 7).length) continue;
+      // Facing the wrong way down a one-way road means a detour: try elsewhere.
+      const r = net.routeDrive(q.x, q.z, p.x, p.z, q.tx, q.tz);
+      if (!r || r.steps.reduce((a, st) => a + st.s1 - st.s0, 0) > d * 1.9 + 60) continue;
       const spec = this.spec();
       const v = sys.spawnOnLane(near.lane, s, spec);
       this.equipCar(v);
@@ -356,7 +359,7 @@ export class Police {
       return;
     }
     // Close and allowed to get aggressive: drive straight at them.
-    const close = stars >= 2 && d < 50 && this.wanted.seen;
+    const close = stars >= 2 && d < (stars >= 4 ? 70 : 50) && this.wanted.recentlySeen;
     if (close) {
       if (u.mode !== 'pursue') {
         u.mode = 'pursue';
@@ -567,3 +570,4 @@ export class Police {
     this.reset();
   }
 }
+
