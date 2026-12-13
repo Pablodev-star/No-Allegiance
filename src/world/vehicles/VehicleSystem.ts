@@ -389,6 +389,8 @@ export class VehicleSystem {
       }
     }
     if (dt <= 0) {
+      // Paused: keep the loops quiet too, or they play on through the pause.
+      this.silence();
       for (const v of this.vehicles) this.syncView(v, 0);
       return;
     }
