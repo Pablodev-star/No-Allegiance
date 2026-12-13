@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CityData, CityQuery } from '@/world/CityData';
+import type { CityData, CityQuery, Collider } from '@/world/CityData';
 import type { ParkSpot } from '@/world/map/types';
 import { SpatialGrid } from '@/world/map/geom';
 import { HALF } from '@/world/map/layout';
@@ -11,7 +11,7 @@ import { VehicleView } from '@/render/vehicles/VehicleView';
 import { Skidmarks } from '@/render/vehicles/Skidmarks';
 import { Particles } from '@/render/vehicles/Particles';
 import { VEHICLES, VEHICLE_BY_ID, TRAILER_SETS, pickPaint, pickVehicle, pickVehicle as pickVehicleAll, type VehicleSpec } from './catalog';
-import { collidePair, collideStatic, kick, stepBody, stepVertical, type Box, type Impact, type Surface } from './physics';
+import { closingSpeed, collidePair, collideStatic, kick, stepBody, stepVertical, type Box, type Impact, type Surface } from './physics';
 import { Vehicle, type HitResult } from './Vehicle';
 import { Driver, type TrafficView } from './Driver';
 
@@ -21,6 +21,8 @@ export interface VehicleEvents {
   explode?(v: Vehicle, x: number, z: number): void;
   sink?(v: Vehicle): void;
   fuelEmpty?(v: Vehicle): void;
+  /** A car knocked over a prop or fence segment at `speed`. */
+  broke?(c: Collider, v: Vehicle, speed: number): void;
 }
 
 /** What a parking space holds while nobody is looking at it. */
@@ -417,7 +419,7 @@ export class VehicleSystem {
       }
       const surf = this.surface(v);
       const asleep = v.parked && v.speed < 0.02 && Math.abs(v.body.w) < 0.01;
-      if (!asleep) stepBody(v.body, v.spec, v.controls, surf, dt, v.occupant === 'player' ? 1 : 0);
+      if (!asleep) stepBody(v.body, v.spec, v.controls, surf, dt, v.occupant === 'player' ? 1 : v.assist);
       else {
         v.body.vx = v.body.vz = v.body.w = 0;
         v.body.ax *= 0.9;
@@ -518,6 +520,24 @@ export class VehicleSystem {
       for (const c of this.query.collidersNear(b.x - r, b.z - r, b.x + r, b.z + r)) {
         if (c.h < 0.45) continue;
         if ((c.y0 ?? 0) > b.y + 1.4 || (c.y0 ?? 0) + c.h < b.y + 0.2) continue;
+        if (c.brk !== undefined) {
+          const vn = closingSpeed(b, c);
+          if (vn === null) continue;
+          const eff = vn * Math.sqrt(b.mass / 1400);
+          if (eff > c.brk) {
+            // Knocked over: the car ploughs through, losing a little speed.
+            c.dead = true;
+            const loss = Math.min(0.35, (c.brk * 0.03 + 0.02) * (1400 / b.mass));
+            b.vx *= 1 - loss;
+            b.vz *= 1 - loss;
+            if (c.brk >= 6) {
+              const hit = v.hit({ normal: Math.min(6, 2.3 + c.brk * 0.25), tangent: 0, lx: 0, lz: b.hd, nlx: 0, nlz: -1 }, this.now);
+              if (hit.damage > 0) this.events.impact?.(v, hit, null, { normal: 3, tangent: 0, lx: 0, lz: b.hd, nlx: 0, nlz: -1 });
+            }
+            this.events.broke?.(c, v, vn);
+            continue;
+          }
+        }
         const imp = collideStatic(b, c);
         if (imp) this.onImpact(v, null, imp, dt);
       }

@@ -5,8 +5,8 @@ import type { RoadNet, P2 } from '@/world/roads/RoadNet';
 import type { VehicleSystem } from '@/world/vehicles/VehicleSystem';
 import type { Vehicle } from '@/world/vehicles/Vehicle';
 import { Driver } from '@/world/vehicles/Driver';
-import { CharacterModel } from '@/render/CharacterModel';
-import { randomAppearance } from '@/data/appearance';
+import { CharacterModel, type CharAction } from '@/render/CharacterModel';
+import { randomAppearance, type Appearance } from '@/data/appearance';
 import { Rng, angleLerp } from '@/core/math';
 import { DISTRICTS } from '@/world/map/layout';
 
@@ -63,8 +63,34 @@ const DRIVE_MPM = 550;
 const VIEW_R = 120;
 const MAX_ACTORS = 34;
 
+/** How a person on screen feels right now. */
+export type Mood = 'calm' | 'flee' | 'fight' | 'dive' | 'thrown' | 'dead';
+/** Who hurt someone (the player's crimes are the ones that matter). */
+export type Attacker = 'player' | 'npc' | 'police' | 'car' | 'blast';
+
+/** What the people around need to know about the player this frame. */
+export interface PlayerInfo {
+  pos: THREE.Vector3;
+  inCar: boolean;
+  /** A gun or explosive in hand. */
+  armed: boolean;
+  /** Down, arrested or otherwise not a target. */
+  out: boolean;
+  /** The player's car, if driving. */
+  car: Vehicle | null;
+}
+
+export interface PopulationHooks {
+  /** Someone got hurt (or killed). */
+  hurt?(a: Actor, by: Attacker, killed: boolean): void;
+  /** An angry NPC lands a blow on the player. */
+  strikePlayer?(a: Actor, damage: number): void;
+  /** A pedestrian was struck by a car. */
+  runOver?(a: Actor, v: Vehicle, killed: boolean): void;
+}
+
 /** What a resident on screen is doing. */
-interface Actor {
+export interface Actor {
   r: Resident;
   model: CharacterModel;
   pos: THREE.Vector3;
@@ -82,6 +108,29 @@ interface Actor {
   /** Stop this actor is serving (to know when the schedule moves on). */
   stop: Stop | null;
   dest: Stop | null;
+  /** Hidden health: tougher builds take more. */
+  hp: number;
+  maxHp: number;
+  /** 0..1: how likely they stand their ground. */
+  brave: number;
+  mood: Mood;
+  moodT: number;
+  /** Where the danger is (flee) or who they fight. */
+  threat: THREE.Vector3;
+  /** Sliding velocity (dives, knock-backs). */
+  vx: number;
+  vz: number;
+  atkCd: number;
+  diveCd: number;
+  /** Seconds since death. */
+  deadT: number;
+  /** 'clerk' and 'cop' are placed by other systems; `ctl` then drives them. */
+  role: 'resident' | 'stroller' | 'clerk' | 'cop';
+  ctl: ((a: Actor, dt: number) => void) | null;
+  /** Weapon id in hand (cops). */
+  weapon: string | null;
+  /** Interior they stand in (clerks): retired when it shuts. */
+  site: number;
 }
 
 /**
@@ -104,6 +153,13 @@ export class Population {
   private rng = new Rng(77);
   /** 0..1 how busy the streets are (time of day, weather). */
   bustle = 1;
+  hooks: PopulationHooks = {};
+  /** Set by the game each frame. */
+  player: PlayerInfo | null = null;
+  /** Residents who died: world minute they come back to their routine. */
+  readonly deadUntil = new Map<number, number>();
+  private minutes = 0;
+  private specialId = 2_000_000;
 
   constructor(
     private city: CityData,
@@ -306,11 +362,12 @@ export class Population {
   /** Pedestrian positions near a point (for drivers). */
   walkers(x: number, z: number, rad: number): P2[] {
     const out: P2[] = [];
-    for (const a of this.actors.values()) if (!a.car && a.model.root.visible && Math.abs(a.pos.x - x) < rad && Math.abs(a.pos.z - z) < rad) out.push(a.pos);
+    for (const a of this.actors.values()) if (!a.car && a.mood !== 'dead' && a.model.root.visible && Math.abs(a.pos.x - x) < rad && Math.abs(a.pos.z - z) < rad) out.push(a.pos);
     return out;
   }
 
   update(dt: number, minutes: number, focus: THREE.Vector3, signalTime: number, player: THREE.Vector3 | null): void {
+    this.minutes = minutes;
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = 0.5;
@@ -369,6 +426,11 @@ export class Population {
       }
       if (this.actors.has(r.id)) continue;
       if (this.actors.size >= MAX_ACTORS) continue;
+      const back = this.deadUntil.get(r.id);
+      if (back !== undefined) {
+        if (minutes < back) continue;
+        this.deadUntil.delete(r.id);
+      }
       const st = this.stateAt(r, minutes);
       if (st.kind === 'at') {
         if (!st.stop.place.indoor && near(st.stop.place)) this.spawnIdle(r, st.stop);
@@ -413,9 +475,43 @@ export class Population {
     a.idleFace = rnd.next() * Math.PI * 2;
   }
 
-  private actor(r: Resident, x: number, z: number): Actor {
-    const model = this.makeModel(r);
-    const a: Actor = { r, model, pos: new THREE.Vector3(x, this.query.groundY(x, z), z), heading: 0, speed: 0, path: [], seg: 0, then: 'idle', car: null, driver: null, waitT: 0, idleFace: 0, stop: null, dest: null };
+  private actor(r: Resident, x: number, z: number, look?: Appearance): Actor {
+    const model = look ? new CharacterModel(look) : this.makeModel(r);
+    if (look) this.group.add(model.root);
+    const rnd = new Rng(r.seed + 11);
+    const build = model.appearance.body;
+    const maxHp = (build === 'heavy' ? 115 : build === 'athletic' ? 110 : build === 'slim' ? 80 : 95) * (0.85 + rnd.next() * 0.3);
+    const a: Actor = {
+      r,
+      model,
+      pos: new THREE.Vector3(x, this.query.groundY(x, z), z),
+      heading: 0,
+      speed: 0,
+      path: [],
+      seg: 0,
+      then: 'idle',
+      car: null,
+      driver: null,
+      waitT: 0,
+      idleFace: 0,
+      stop: null,
+      dest: null,
+      hp: maxHp,
+      maxHp,
+      brave: Math.min(1, rnd.next() * (build === 'athletic' || build === 'heavy' ? 1.25 : 0.95)),
+      mood: 'calm',
+      moodT: 0,
+      threat: new THREE.Vector3(),
+      vx: 0,
+      vz: 0,
+      atkCd: 0,
+      diveCd: 0,
+      deadT: 0,
+      role: r.id >= 1_000_000 ? 'stroller' : 'resident',
+      ctl: null,
+      weapon: null,
+      site: -1,
+    };
     model.root.position.copy(a.pos);
     this.actors.set(r.id, a);
     return a;
@@ -458,7 +554,8 @@ export class Population {
   }
 
   private retire(a: Actor): void {
-    if (a.r.id >= 1_000_000) this.strollers--;
+    if (a.role === 'stroller') this.strollers--;
+    a.model.hold(null);
     a.model.dispose();
     this.group.remove(a.model.root);
     this.actors.delete(a.r.id);
@@ -509,6 +606,7 @@ export class Population {
       return;
     }
     const m = a.model;
+    if (this.react(a, dt, far)) return;
     if (a.path.length && a.seg < a.path.length - 1) {
       const b = a.path[a.seg + 1];
       const dx = b.x - a.pos.x;
@@ -590,6 +688,7 @@ export class Population {
         a.pos.z += (dz / d) * (0.8 - d);
       }
     }
+    this.dodge(a);
     // Step aside from cars driving at them.
     for (const v of this.vehicles.near(a.pos.x, a.pos.z, 3)) {
       if (v.speed < 2) continue;
@@ -604,12 +703,416 @@ export class Population {
         a.pos.z -= s * side * 0.25;
       }
     }
+    this.finish(a, dt, far);
+  }
+
+  /** Common tail: cars hitting them, ground, animation, leaving the view. */
+  private finish(a: Actor, dt: number, far: boolean): void {
+    if (a.mood !== 'dead') this.struck(a);
+    if (!this.actors.has(a.r.id)) return;
+    const m = a.model;
     const gy = this.query.groundY(a.pos.x, a.pos.z);
     a.pos.y += (gy - a.pos.y) * Math.min(1, dt * 10);
     m.root.position.copy(a.pos);
     m.root.rotation.y = a.heading;
     m.update(dt, a.speed / 4.6);
     if (far) this.retire(a);
+  }
+
+  // ------------------------------------------------------------- reactions
+
+  /** Fleeing, fighting, diving, flying and lying dead. Returns true when handled. */
+  private react(a: Actor, dt: number, far: boolean): boolean {
+    if (a.ctl) {
+      if (a.mood === 'dead') this.deadStep(a, dt);
+      else if (a.mood === 'dive' || a.mood === 'thrown') this.slide(a, dt);
+      else a.ctl(a, dt);
+      if (this.actors.has(a.r.id)) this.finish(a, dt, far && a.role !== 'cop');
+      return true;
+    }
+    if (a.mood === 'calm') return false;
+    a.moodT -= dt;
+    a.atkCd -= dt;
+    const pl = this.player;
+    switch (a.mood) {
+      case 'dead':
+        this.deadStep(a, dt);
+        break;
+      case 'dive':
+      case 'thrown':
+        this.slide(a, dt);
+        if (a.moodT <= 0) {
+          if (a.mood === 'thrown' && a.hp > 0) this.panic(a, a.threat, 10);
+          else this.calm(a);
+        }
+        break;
+      case 'flee': {
+        // Away from the danger, as fast as legs go.
+        const dx = a.pos.x - a.threat.x;
+        const dz = a.pos.z - a.threat.z;
+        const d = Math.hypot(dx, dz) || 1;
+        a.speed = Math.min(5.4 + a.brave * 0.6, a.speed + dt * 6);
+        this.move(a, dx / d, dz / d, a.speed * dt);
+        if (a.moodT <= 0 && d > 25) this.calm(a);
+        if (Math.random() < dt * 0.25) this.scream(a);
+        break;
+      }
+      case 'fight': {
+        if (!pl || pl.out || pl.inCar || a.moodT <= 0) {
+          this.calm(a);
+          break;
+        }
+        if (pl.armed && a.brave < 0.92) {
+          this.panic(a, pl.pos, 10);
+          break;
+        }
+        const dx = pl.pos.x - a.pos.x;
+        const dz = pl.pos.z - a.pos.z;
+        const d = Math.hypot(dx, dz) || 1;
+        if (d > 32) {
+          this.calm(a);
+          break;
+        }
+        if (d > 1.15) {
+          a.speed = Math.min(4.3, a.speed + dt * 6);
+          this.move(a, dx / d, dz / d, Math.min(d - 1, a.speed * dt));
+        } else {
+          a.speed = Math.max(0, a.speed - dt * 8);
+          a.heading = angleLerp(a.heading, Math.atan2(dx, dz), Math.min(1, dt * 10));
+          if (a.atkCd <= 0) {
+            const moves: CharAction[] = ['slap', 'punch', 'punch', 'kick'];
+            const mv = moves[Math.floor(Math.random() * moves.length)];
+            a.model.play(mv);
+            a.atkCd = 0.85 + Math.random() * 0.7;
+            const dmg = (mv === 'kick' ? 8 : mv === 'punch' ? 6 : 3) * (0.7 + a.brave * 0.6) * (a.maxHp / 95);
+            setTimeout(() => {
+              const p = this.player;
+              if (!p || a.mood !== 'fight' || !this.actors.has(a.r.id)) return;
+              if (Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < 1.7) this.hooks.strikePlayer?.(a, dmg);
+            }, 160);
+          }
+        }
+        break;
+      }
+    }
+    if (this.actors.has(a.r.id)) this.finish(a, dt, far);
+    return true;
+  }
+
+  /** Walk on in the world (straight line, buildings in the way). */
+  move(a: Actor, ux: number, uz: number, step: number): void {
+    const px = a.pos.x;
+    const pz = a.pos.z;
+    const r = this.query.resolve(px + ux * step, pz + uz * step, 0.35, px, pz);
+    a.pos.x = r.x;
+    a.pos.z = r.z;
+    if (step > 1e-4) a.heading = angleLerp(a.heading, Math.atan2(ux, uz), 0.25);
+  }
+
+  private slide(a: Actor, dt: number): void {
+    const px = a.pos.x;
+    const pz = a.pos.z;
+    const r = this.query.resolve(px + a.vx * dt, pz + a.vz * dt, 0.35, px, pz);
+    a.pos.x = r.x;
+    a.pos.z = r.z;
+    const k = Math.exp(-dt * (a.mood === 'dead' ? 4 : 3));
+    a.vx *= k;
+    a.vz *= k;
+    a.speed = 0;
+  }
+
+  private deadStep(a: Actor, dt: number): void {
+    a.deadT += dt;
+    if (Math.abs(a.vx) + Math.abs(a.vz) > 0.05) this.slide(a, dt);
+    a.speed = 0;
+    // Lie there a while, then fade away.
+    const LIE = 28;
+    if (a.deadT > LIE) a.model.setOpacity(Math.max(0, 1 - (a.deadT - LIE) / 2.5));
+    if (a.deadT > LIE + 2.5) this.retire(a);
+  }
+
+  /** Back to their day: walk to wherever they should be (or home). */
+  private calm(a: Actor): void {
+    a.mood = 'calm';
+    a.model.pose = 'none';
+    a.speed = Math.min(a.speed, 1.4);
+    const st = this.stateAt(a.r, this.minutes);
+    const to = st.kind === 'at' ? st.stop.place : st.to.place;
+    const route = this.net.routeWalk(a.pos.x, a.pos.z, to.x, to.z);
+    a.path = route ? route.line : [{ x: a.pos.x, z: a.pos.z }, to];
+    a.seg = 0;
+    a.then = to.indoor || a.role === 'stroller' ? 'vanish' : 'idle';
+    a.stop = st.kind === 'at' ? st.stop : st.to;
+    a.car = null;
+  }
+
+  private panic(a: Actor, from: { x: number; z: number }, t: number): void {
+    if (a.mood === 'dead') return;
+    if (a.mood !== 'flee') this.scream(a);
+    a.mood = 'flee';
+    a.moodT = t + Math.random() * 4;
+    a.threat.set(from.x, 0, from.z);
+    a.model.pose = 'none';
+  }
+
+  private scream(a: Actor): void {
+    const pl = this.player;
+    if (!pl) return;
+    const d = Math.hypot(pl.pos.x - a.pos.x, pl.pos.z - a.pos.z);
+    if (d < 40) this.onSound?.('scream', a.pos, Math.max(0.1, 1 - d / 40));
+  }
+
+  /** Sounds people make (screams, grunts), played by the game. */
+  onSound: ((kind: 'scream' | 'grunt' | 'thud', at: THREE.Vector3, volume: number) => void) | null = null;
+
+  /** Fight back or run, depending on who they are and what the player has. */
+  private decide(a: Actor, from: { x: number; z: number }): void {
+    const pl = this.player;
+    const scared = !pl || pl.inCar || pl.armed || a.hp < a.maxHp * 0.35 || a.brave < 0.42;
+    if (a.role === 'cop' || a.ctl) return;
+    if (scared) this.panic(a, from, 9);
+    else {
+      a.mood = 'fight';
+      a.moodT = 18 + a.brave * 14;
+      a.atkCd = 0.4 + Math.random() * 0.4;
+      a.model.pose = 'brace';
+      a.path = [];
+    }
+  }
+
+  // ---------------------------------------------------------- public API
+
+  /** People standing about or walking (not driving, not dead). */
+  *people(): IterableIterator<Actor> {
+    for (const a of this.actors.values()) if (!a.driver && a.mood !== 'dead' && a.model.root.visible) yield a;
+  }
+
+  /** Every actor including the dead (for bodies). */
+  all(): IterableIterator<Actor> {
+    return this.actors.values();
+  }
+
+  /** Hurts someone. Returns true if it killed them. */
+  hitPerson(a: Actor, damage: number, from: { x: number; z: number }, by: Attacker, push = 1.2): boolean {
+    if (a.mood === 'dead' || damage <= 0) return false;
+    a.hp -= damage;
+    const dx = a.pos.x - from.x;
+    const dz = a.pos.z - from.z;
+    const d = Math.hypot(dx, dz) || 1;
+    a.vx += (dx / d) * push;
+    a.vz += (dz / d) * push;
+    if (a.hp <= 0) {
+      this.kill(a);
+      this.hooks.hurt?.(a, by, true);
+      return true;
+    }
+    a.model.play('hit');
+    if (Math.random() < 0.6) this.onSound?.('grunt', a.pos, 0.6);
+    if (by === 'player') this.decide(a, from);
+    else if (by !== 'police') this.panic(a, from, 8);
+    this.hooks.hurt?.(a, by, false);
+    return false;
+  }
+
+  private kill(a: Actor): void {
+    a.hp = 0;
+    a.mood = 'dead';
+    a.deadT = 0;
+    a.model.pose = 'dead';
+    a.model.hold(null);
+    a.path = [];
+    this.onSound?.('thud', a.pos, 0.6);
+    if (a.role === 'resident' || a.role === 'clerk') this.deadUntil.set(a.r.id, this.minutes + 7 * 1440);
+  }
+
+  /** Violence nearby: people within `r` who can see it react. */
+  alarm(x: number, z: number, r: number, severe: boolean, except?: Actor): void {
+    for (const a of this.people()) {
+      if (a === except || a.ctl || a.mood === 'fight' || a.mood === 'flee') continue;
+      const d = Math.hypot(a.pos.x - x, a.pos.z - z);
+      if (d > r) continue;
+      if (severe || d < r * 0.4 || a.brave < 0.3) this.panic(a, { x, z }, 6 + Math.random() * 6);
+      else {
+        // Stop and stare.
+        a.idleFace = Math.atan2(x - a.pos.x, z - a.pos.z);
+        a.waitT = 0;
+      }
+    }
+  }
+
+  /** People (on foot or at a wheel) who can see a point. */
+  witnesses(x: number, z: number, r: number, except?: Actor): number {
+    let n = 0;
+    for (const a of this.people()) {
+      if (a === except || a.role === 'cop') continue;
+      const d = Math.hypot(a.pos.x - x, a.pos.z - z);
+      if (d < r && this.canSee(a.pos.x, a.pos.z, x, z)) n++;
+    }
+    for (const v of this.vehicles.near(x, z, r * 0.8)) {
+      if (v.occupant !== 'ai') continue;
+      if (Math.hypot(v.body.x - x, v.body.z - z) < r * 0.8 && this.canSee(v.body.x, v.body.z, x, z)) n++;
+    }
+    return n;
+  }
+
+  /** Line of sight at eye height, blocked by buildings. */
+  canSee(ax: number, az: number, bx: number, bz: number): boolean {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dz);
+    if (d < 1) return true;
+    return !this.query.rayHitsBuilding(ax, 1.6, az, dx / d, 0, dz / d, d - 0.5);
+  }
+
+  /** Someone placed by another system (clerks, officers, a thrown-out driver). */
+  spawnPerson(x: number, z: number, role: Actor['role'], look?: Appearance, seed?: number): Actor {
+    const id = this.specialId++;
+    const here: Place = { x, z, kind: 'park', indoor: false, spot: -1 };
+    const r: Resident = { id, seed: seed ?? id * 2654435761, home: here, work: null, workStart: 0, workEnd: 0, workDays: [], leisure: here, shop: here, outing: here, pool: null, car: -1, carLost: true };
+    const a = this.actor(r, x, z, look);
+    a.role = role;
+    a.then = 'idle';
+    a.idleFace = 0;
+    return a;
+  }
+
+  /** Spawns a resident (a clerk on shift) as an actor at a point, if not already out. */
+  spawnResident(r: Resident, x: number, z: number, face: number): Actor | null {
+    if (this.actors.has(r.id) || this.deadUntil.has(r.id)) return null;
+    const a = this.actor(r, x, z);
+    a.role = 'clerk';
+    a.then = 'idle';
+    a.idleFace = a.heading = face;
+    return a;
+  }
+
+  /** Takes someone off the street now. */
+  remove(a: Actor): void {
+    if (this.actors.get(a.r.id) === a) this.retire(a);
+  }
+
+  actorOf(r: Resident): Actor | null {
+    return this.actors.get(r.id) ?? null;
+  }
+
+  /** The driver of a car is pulled out and thrown to the ground (carjacking). */
+  ejectDriver(v: Vehicle, by: { x: number; z: number }): Actor {
+    const b = v.body;
+    const side = { x: b.x + Math.cos(b.yaw) * (b.hw + 0.7), z: b.z - Math.sin(b.yaw) * (b.hw + 0.7) };
+    let a: Actor | null = null;
+    for (const x of this.actors.values()) if (x.car === v && x.driver) a = x;
+    this.vehicles.drivers.delete(v);
+    if (v.occupant === 'ai') v.occupant = null;
+    if (a) {
+      a.driver = null;
+      a.car = null;
+      a.model.root.visible = true;
+      a.r.carLost = true;
+      a.pos.set(side.x, b.y, side.z);
+    } else a = this.spawnPerson(side.x, side.z, 'stroller', undefined, Math.floor(Math.random() * 1e9));
+    if (a.role === 'stroller') this.strollers++;
+    a.path = [];
+    a.mood = 'thrown';
+    a.moodT = 1.1;
+    a.threat.set(by.x, 0, by.z);
+    const dx = side.x - b.x;
+    const dz = side.z - b.z;
+    const d = Math.hypot(dx, dz) || 1;
+    a.vx = (dx / d) * 3.2;
+    a.vz = (dz / d) * 3.2;
+    a.heading = Math.atan2(-dx, -dz);
+    a.model.play('thrown', 1);
+    a.hp -= 6;
+    return a;
+  }
+
+  // ----------------------------------------------------------- cars
+
+  /** Jump clear of a car about to hit them, to whichever side is nearer. */
+  private dodge(a: Actor): void {
+    if (a.mood !== 'calm' && a.mood !== 'flee' && a.mood !== 'fight') return;
+    if (a.diveCd > 0) {
+      a.diveCd -= 1 / 60;
+      return;
+    }
+    for (const v of this.vehicles.near(a.pos.x, a.pos.z, 16)) {
+      const sp = v.speed;
+      if (sp < 5 || v.isTrailer) continue;
+      const b = v.body;
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      const lx = (a.pos.x - b.x) * c - (a.pos.z - b.z) * s;
+      const lz = (a.pos.x - b.x) * s + (a.pos.z - b.z) * c;
+      // Moving direction in car frame (reversing counts too).
+      const dirZ = v.forward >= 0 ? 1 : -1;
+      const ahead = lz * dirZ;
+      if (ahead < b.hd * 0.5 || ahead > b.hd + sp * 0.85) continue;
+      if (Math.abs(lx) > b.hw + 0.9) continue;
+      a.diveCd = 1.5;
+      // Some freeze.
+      if (Math.random() < 0.18 + Math.max(0, sp - 22) * 0.02) return;
+      const side = lx >= 0 ? 1 : -1;
+      const ux = c * side;
+      const uz = -s * side;
+      const need = b.hw + 1.1 - Math.abs(lx);
+      a.mood = 'dive';
+      a.moodT = 0.95;
+      a.vx = ux * Math.max(4.5, need * 3.4);
+      a.vz = uz * Math.max(4.5, need * 3.4);
+      a.heading = Math.atan2(ux, uz);
+      a.model.play('dive');
+      a.threat.set(b.x, 0, b.z);
+      a.path = a.path.length ? a.path : [];
+      return;
+    }
+  }
+
+  /** A car body overlapping them: damage by speed and where it hit. */
+  private struck(a: Actor): void {
+    for (const v of this.vehicles.near(a.pos.x, a.pos.z, 4)) {
+      const b = v.body;
+      if (Math.abs(b.y - a.pos.y) > 1.4) continue;
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      const lx = (a.pos.x - b.x) * c - (a.pos.z - b.z) * s;
+      const lz = (a.pos.x - b.x) * s + (a.pos.z - b.z) * c;
+      if (Math.abs(lx) > b.hw + 0.3 || Math.abs(lz) > b.hd + 0.3) continue;
+      // Velocity of the car at the contact point.
+      const vx = b.vx;
+      const vz = b.vz;
+      const rel = Math.hypot(vx - a.vx, vz - a.vz);
+      if (rel < 2.6) {
+        // Slow bump: just shoved aside.
+        const side = lx >= 0 ? 1 : -1;
+        a.pos.x += c * side * 0.15;
+        a.pos.z -= s * side * 0.15;
+        continue;
+      }
+      const front = Math.abs(lz) > b.hd * 0.6 && Math.abs(lx) < b.hw;
+      const k = front ? 1 : 0.55;
+      const dmg = Math.pow(rel - 2, 1.35) * 5.2 * k;
+      a.vx = vx * 0.9 + c * Math.sign(lx || 1) * rel * 0.35;
+      a.vz = vz * 0.9 - s * Math.sign(lx || 1) * rel * 0.35;
+      // The car loses a little momentum and gets a dent.
+      const m = Math.min(0.12, 75 / b.mass);
+      b.vx *= 1 - m;
+      b.vz *= 1 - m;
+      this.onSound?.('thud', a.pos, Math.min(1, rel / 15));
+      const by: Attacker = v.occupant === 'player' ? 'player' : 'car';
+      a.hp -= dmg;
+      const killed = a.hp <= 0;
+      if (killed) this.kill(a);
+      else {
+        a.mood = 'thrown';
+        a.moodT = 1.1;
+        a.threat.set(b.x, 0, b.z);
+        a.model.play('thrown', lx >= 0 ? 1 : -1);
+        a.model.pose = 'none';
+      }
+      this.hooks.runOver?.(a, v, killed);
+      this.hooks.hurt?.(a, by, killed);
+      return;
+    }
   }
 
   private junctionNear(x: number, z: number): number {
@@ -633,6 +1136,7 @@ export class Population {
   reset(): void {
     for (const a of [...this.actors.values()]) this.retire(a);
     for (const r of this.residents) r.carLost = false;
+    this.deadUntil.clear();
   }
 
   /** Marks the resident who owned a car as without it (the player took it). */

@@ -80,6 +80,8 @@ const PAD_GAME: Record<number, GameAction> = {
   11: 'headlights',
   14: 'engine',
   15: 'siren',
+  7: 'attack',
+  6: 'weaponWheel',
 };
 
 export class Input {

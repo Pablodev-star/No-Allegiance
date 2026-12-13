@@ -57,6 +57,12 @@ export interface SessionData {
   messages: Message[];
   stats: { distance: number; sprintTime: number; conversations: number; driven: number; crashes: number; stolen: number };
   vehicles: SavedVehicle[];
+  /** Weapon in hand (a WEAPONS id). */
+  equipped: string;
+  /** Rounds left in each gun's magazine. */
+  clips: Record<string, number>;
+  /** Residents who died: [resident id, world minute they return]. */
+  dead: [number, number][];
 }
 
 export interface SessionEvents {
@@ -100,7 +106,7 @@ export class GameSession {
       missions: { active: 'prologue', objective: 0, completed: [] },
       tutorialsDone: [],
       inventory: STARTING_INVENTORY.map((s) => ({ ...s })),
-      flags: {},
+      flags: { p4kit: true },
       waypoint: null,
       photos: [],
       messages: [
@@ -109,6 +115,9 @@ export class GameSession {
       ],
       stats: { distance: 0, sprintTime: 0, conversations: 0, driven: 0, crashes: 0, stolen: 0 },
       vehicles: [],
+      equipped: 'fists',
+      clips: { pistol: 12 },
+      dead: [],
     });
   }
 
@@ -159,7 +168,17 @@ export class GameSession {
               driving: v.driving === true,
             }))
         : [],
+      equipped: typeof r.equipped === 'string' ? r.equipped : 'fists',
+      dead: Array.isArray(r.dead) ? r.dead.filter((e) => Array.isArray(e) && Number.isFinite(e[0]) && Number.isFinite(e[1])).slice(0, 500) : [],
+      clips: r.clips && typeof r.clips === 'object' ? Object.fromEntries(Object.entries(r.clips).filter(([, v]) => typeof v === 'number' && v >= 0)) : {},
     };
+    // Saves from before weapons existed get the starting pistol once.
+    if (!d.flags.p4kit) {
+      d.flags.p4kit = true;
+      if (!d.inventory.some((x) => x.id === 'pistol')) d.inventory.splice(1, 0, { id: 'pistol', qty: 1 }, { id: 'ammoPistol', qty: 18 });
+      d.clips.pistol ??= 12;
+    }
+    if (!d.inventory.some((x) => x.id === d.equipped)) d.equipped = 'fists';
     return new GameSession(d);
   }
 

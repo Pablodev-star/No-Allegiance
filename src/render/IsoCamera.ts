@@ -80,6 +80,20 @@ export class IsoCamera {
     return out;
   }
 
+  /** Where a CSS pixel lands on the horizontal plane at height `y` (inverse of worldToScreen). */
+  screenToGround(cssX: number, cssY: number, cssW: number, cssH: number, y = 0, out = new THREE.Vector3()): THREE.Vector3 {
+    const marginW = (this.camera.right - this.camera.left) / this.pixelSize;
+    const marginH = (this.camera.top - this.camera.bottom) / this.pixelSize;
+    const tx = (cssX / cssW) * this.lowW;
+    const ty = ((cssH - cssY) / cssH) * this.lowH;
+    const nx = ((tx - this.subpixel.x + (marginW - this.lowW) / 2) / marginW) * 2 - 1;
+    const ny = ((ty - this.subpixel.y + (marginH - this.lowH) / 2) / marginH) * 2 - 1;
+    const p = this.tmp.set(nx, ny, -1).unproject(this.camera);
+    const d = this.camera.getWorldDirection(new THREE.Vector3());
+    const t = Math.abs(d.y) > 1e-6 ? (y - p.y) / d.y : 0;
+    return out.set(p.x + d.x * t, y, p.z + d.z * t);
+  }
+
   /** Converts a screen-space direction (x right, y up) to a world XZ direction for this yaw. */
   screenToWorldDir(x: number, y: number, out = new THREE.Vector2()): THREE.Vector2 {
     // Forward on the ground is the direction the camera looks at, projected.

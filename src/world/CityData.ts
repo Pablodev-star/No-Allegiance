@@ -22,7 +22,74 @@ export interface Collider extends OBB {
   /** Height of the collider's base (non-zero for things standing on a deck). */
   y0?: number;
   structure?: Structure;
+  /** Index in city.props, for props that can be knocked down. */
+  prop?: number;
+  /** Fence index and segment. */
+  fence?: number;
+  seg?: number;
+  /** Speed (m/s, for a 1.4 t car) that knocks it over. */
+  brk?: number;
+  /** Cars hit it, people walk past it. */
+  vehicleOnly?: boolean;
+  /** Knocked down: ignored until restored. */
+  dead?: boolean;
+  /** Turned off (e.g. a shop's solid box while its interior is open). */
+  off?: boolean;
 }
+
+/** Small street furniture: cars hit it, people step round it without noticing. */
+const PROP_LIGHT: Partial<Record<PropKind, [number, number, number]>> = {
+  bench: [1, 0.35, 1],
+  bin: [0.3, 0.3, 1],
+  hydrant: [0.2, 0.2, 0.8],
+  mailbox: [0.25, 0.25, 1.2],
+  picnic: [1, 0.8, 0.8],
+  cafeTable: [0.45, 0.45, 0.8],
+  umbrella: [0.15, 0.15, 2.2],
+  lounger: [0.4, 1, 0.5],
+  grill: [0.35, 0.35, 1],
+  cart: [0.6, 0.4, 1.1],
+  cone: [0.2, 0.2, 0.7],
+};
+
+/** Impact speed that knocks each kind of prop over (missing = never). */
+export const BREAK_SPEED: Partial<Record<PropKind | 'picket' | 'wood' | 'chain' | 'rail' | 'farm', number>> = {
+  cone: 1,
+  scarecrow: 2,
+  umbrella: 2,
+  lounger: 2,
+  cafeTable: 2.5,
+  bin: 3,
+  grill: 3,
+  cart: 3,
+  crate: 3,
+  barrel: 3,
+  mailbox: 4,
+  hay: 4,
+  surfRack: 4,
+  picket: 4,
+  farm: 4,
+  bench: 5,
+  picnic: 5,
+  stopSign: 5,
+  wood: 5,
+  rail: 5,
+  chain: 6,
+  hydrant: 6,
+  trough: 6,
+  swing: 6,
+  windsock: 6,
+  phone: 7,
+  lampPost: 7,
+  streetlight: 8,
+  vending: 8,
+  flagpole: 8,
+  busStop: 9,
+  treeFruit: 9,
+  palmShort: 12,
+  dumpster: 13,
+  pole: 14,
+};
 
 /** Collision footprints of solid props: [half width, half depth, height]. */
 const PROP_SOLID: Partial<Record<PropKind, [number, number, number]>> = {
@@ -73,21 +140,26 @@ export class CityQuery {
       if (!s.solid) continue;
       add({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, rot: s.rot, h: structureHeight(s), y0: s.y, structure: s });
     }
-    for (const p of city.props) {
-      const c = PROP_SOLID[p.k];
-      if (!c) continue;
-      add({ x: p.x, z: p.z, hw: c[0] * p.s, hd: c[1] * p.s, rot: p.r, h: c[2] * p.s, y0: p.y });
-    }
+    city.props.forEach((p, i) => {
+      const light = PROP_LIGHT[p.k];
+      const c = PROP_SOLID[p.k] ?? light;
+      if (!c) return;
+      add({ x: p.x, z: p.z, hw: c[0] * p.s, hd: c[1] * p.s, rot: p.r, h: c[2] * p.s, y0: p.y, prop: i, brk: BREAK_SPEED[p.k], vehicleOnly: !!light && !PROP_SOLID[p.k] });
+    });
     for (const b of city.boats) add({ x: b.x, z: b.z, hw: b.len / 2, hd: b.len * 0.16, rot: b.rot, h: 3 });
-    for (const f of city.fences) {
-      if (f.kind !== 'wall') continue;
-      for (let i = 0; i < f.pts.length - 1; i++) {
-        const a = f.pts[i];
-        const b = f.pts[i + 1];
+    city.fences.forEach((f, fi) => {
+      const brk = BREAK_SPEED[f.kind as 'picket'];
+      if (f.kind !== 'wall' && !brk) return;
+      const pts = f.closed ? [...f.pts, f.pts[0]] : f.pts;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
         const len = Math.hypot(b.x - a.x, b.z - a.z);
-        add({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, hw: len / 2, hd: 0.25, rot: Math.atan2(-(b.z - a.z), b.x - a.x), h: 2 });
+        if (len < 0.05) continue;
+        if (f.kind === 'wall') add({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, hw: len / 2, hd: 0.25, rot: Math.atan2(-(b.z - a.z), b.x - a.x), h: 2 });
+        else add({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, hw: len / 2, hd: 0.12, rot: Math.atan2(-(b.z - a.z), b.x - a.x), h: f.h ?? 1.2, fence: fi, seg: i, brk, vehicleOnly: true });
       }
-    }
+    });
     for (const d of city.decks) {
       const o = { x: d.x, z: d.z, hw: d.w / 2, hd: d.d / 2, rot: d.rot, y: d.y };
       this.decks.insert(o, obbBox(o));
@@ -137,12 +209,25 @@ export class CityQuery {
 
   private near(b: BBox): Set<Collider> {
     this.tmp.clear();
-    return this.colliders.query(b, this.tmp);
+    this.colliders.query(b, this.tmp);
+    for (const c of this.tmp) if (c.dead || c.off) this.tmp.delete(c);
+    return this.tmp;
+  }
+
+  /** Every collider near a box, knocked-down ones included (for restoring them). */
+  allNear(x0: number, z0: number, x1: number, z1: number, out = new Set<Collider>()): Set<Collider> {
+    return this.colliders.query({ x0, z0, x1, z1 }, out);
+  }
+
+  /** Adds a collider at runtime (interior walls). */
+  addCollider(c: Collider): void {
+    this.colliders.insert(c, obbBox(c));
   }
 
   /** Solid thing whose footprint (expanded by `pad`) contains the point. */
   buildingAt(x: number, z: number, pad = 0): Collider | null {
     for (const c of this.near({ x0: x - pad, z0: z - pad, x1: x + pad, z1: z + pad })) {
+      if (c.vehicleOnly) continue;
       const l = toLocal(c, x, z);
       if (Math.abs(l.u) < c.hw + pad && Math.abs(l.v) < c.hd + pad) return c;
     }
@@ -188,6 +273,7 @@ export class CityQuery {
   resolve(x: number, z: number, r: number, prevX: number, prevZ: number): { x: number; z: number } {
     for (let pass = 0; pass < 2; pass++)
       for (const c of this.near({ x0: x - r - 1, z0: z - r - 1, x1: x + r + 1, z1: z + r + 1 })) {
+        if (c.vehicleOnly) continue;
         const l = toLocal(c, x, z);
         const cu = Math.max(-c.hw, Math.min(c.hw, l.u));
         const cv = Math.max(-c.hd, Math.min(c.hd, l.v));

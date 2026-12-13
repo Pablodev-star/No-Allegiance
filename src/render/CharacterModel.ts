@@ -274,6 +274,14 @@ export class CharacterModel {
   private phase = 0;
   private idleT = Math.random() * 10;
   appearance!: Appearance;
+  /** Right hand: weapons are parented here (barrel along +z before the hand turn). */
+  private hand = new THREE.Group();
+  private held: THREE.Object3D | null = null;
+  private act: { kind: CharAction; t: number; dur: number; dir: number } | null = null;
+  /** Held pose layered over walking/idle. */
+  pose: CharPose = 'none';
+  private fall = 0;
+  private opacity = 1;
 
   constructor(a: Appearance) {
     this.set(a);
@@ -295,6 +303,7 @@ export class CharacterModel {
   }
 
   dispose(): void {
+    if (this.held) this.hand.remove(this.held);
     this.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.materials.forEach((m) => m.dispose());
     this.textures.forEach((t) => t.dispose());
@@ -384,6 +393,11 @@ export class CharacterModel {
     };
     const armL = mkArm(1);
     const armR = mkArm(-1);
+    this.hand = new THREE.Group();
+    this.hand.position.set(0, -0.64, 0.03);
+    this.hand.rotation.x = Math.PI / 2;
+    armR.add(this.hand);
+    if (this.held) this.hand.add(this.held);
 
     // Neck + head.
     this.box(body, 0.16, 0.08, 0.16, 0, shoulderY + 0.1, 0, skin);
@@ -488,6 +502,34 @@ export class CharacterModel {
   update(dt: number, speed: number): void {
     const r = this.rig;
     this.idleT += dt;
+    // Dead or knocked flat: fall on the back and lie still.
+    const down = this.pose === 'dead';
+    this.fall = down ? Math.min(1, this.fall + dt * 2.2) : Math.max(0, this.fall - dt * 3);
+    if (this.fall > 0 || r.root.rotation.x !== 0) {
+      const e = this.fall < 1 ? 1 - (1 - this.fall) ** 3 : 1;
+      r.root.rotation.x = -Math.PI / 2 * e;
+      r.root.position.y = 0.16 * e;
+      if (down) {
+        const k = 1 - Math.exp(-dt * 6);
+        r.armL.rotation.x += (-2.6 - r.armL.rotation.x) * k;
+        r.armR.rotation.x += (-0.4 - r.armR.rotation.x) * k;
+        r.armL.rotation.z += (0.5 - r.armL.rotation.z) * k;
+        r.armR.rotation.z += (-0.9 - r.armR.rotation.z) * k;
+        r.legL.rotation.x += (-0.25 - r.legL.rotation.x) * k;
+        r.legR.rotation.x += (0.1 - r.legR.rotation.x) * k;
+        r.legL.rotation.z = 0.12;
+        r.legR.rotation.z = -0.18;
+        r.body.position.y = 0;
+        r.body.rotation.set(0, 0, 0);
+        r.head.rotation.y += (0.6 - r.head.rotation.y) * k;
+        return;
+      }
+      if (this.fall === 0) {
+        r.root.rotation.x = 0;
+        r.root.position.y = 0;
+        r.legL.rotation.z = r.legR.rotation.z = 0;
+      }
+    }
     if (speed > 0.05) {
       this.phase += dt * (5 + speed * 3.5);
       const swing = Math.min(1, speed) * 0.7 + Math.max(0, speed - 1) * 0.25;
@@ -517,8 +559,176 @@ export class CharacterModel {
       r.head.rotation.y += (glance - r.head.rotation.y) * k * 0.5;
     }
     r.torso.scale.y = 1 + Math.sin(this.idleT * 1.6) * 0.012;
+    r.body.rotation.y = 0;
+    r.body.rotation.z = 0;
+    r.root.rotation.z = 0;
+    r.head.rotation.x = 0;
+    if (r.root.rotation.x === 0) r.root.position.y = 0;
+    this.applyPose();
+    this.applyAction(dt);
+  }
+
+  /** Starts a one-shot move. `dir` picks a side for dives and throws (+1 left, −1 right). */
+  play(kind: CharAction, dir = 1): void {
+    this.act = { kind, t: 0, dur: ACTION_TIME[kind], dir };
+  }
+
+  get acting(): CharAction | null {
+    return this.act?.kind ?? null;
+  }
+
+  /** Puts something in the right hand (or empties it). The object is not disposed here. */
+  hold(obj: THREE.Object3D | null): void {
+    if (this.held === obj) return;
+    if (this.held) this.hand.remove(this.held);
+    this.held = obj;
+    if (obj) this.hand.add(obj);
+  }
+
+  /** Fades the whole character (dead bodies melt away). */
+  setOpacity(o: number): void {
+    if (o === this.opacity) return;
+    this.opacity = o;
+    for (const m of this.materials) {
+      m.transparent = o < 1;
+      m.opacity = o;
+      m.depthWrite = o >= 1;
+    }
+  }
+
+  private applyPose(): void {
+    const r = this.rig;
+    switch (this.pose) {
+      case 'aim':
+        r.armR.rotation.x = -1.5;
+        r.armR.rotation.z = 0.08;
+        break;
+      case 'aim2':
+        r.armR.rotation.x = -1.45;
+        r.armR.rotation.z = 0.12;
+        r.armL.rotation.x = -1.35;
+        r.armL.rotation.z = -0.5;
+        r.body.rotation.y = 0.12;
+        break;
+      case 'hands':
+        r.armR.rotation.x = r.armL.rotation.x = -2.9;
+        r.armR.rotation.z = -0.25;
+        r.armL.rotation.z = 0.25;
+        break;
+      case 'cuffed':
+        r.armR.rotation.x = r.armL.rotation.x = 0.45;
+        r.armR.rotation.z = 0.3;
+        r.armL.rotation.z = -0.3;
+        r.body.rotation.x = 0.15;
+        break;
+      case 'brace':
+        r.armR.rotation.x = r.armL.rotation.x = -1.1;
+        r.armR.rotation.z = 0.5;
+        r.armL.rotation.z = -0.5;
+        break;
+    }
+  }
+
+  private applyAction(dt: number): void {
+    const a = this.act;
+    if (!a) return;
+    a.t += dt;
+    const u = Math.min(1, a.t / a.dur);
+    if (u >= 1) {
+      this.act = null;
+      return;
+    }
+    const r = this.rig;
+    const bump = Math.sin(Math.PI * u);
+    // Quick in, slower out.
+    const snap = u < 0.35 ? u / 0.35 : 1 - (u - 0.35) / 0.65;
+    switch (a.kind) {
+      case 'slap':
+        r.armR.rotation.x = -1.2 * bump;
+        r.armR.rotation.z = (-1.3 + 2 * u) * bump;
+        r.body.rotation.y = (-0.35 + 0.7 * u) * bump;
+        break;
+      case 'punch':
+        r.armR.rotation.x = -1.6 * snap;
+        r.armR.rotation.z = 0.15 * snap;
+        r.armL.rotation.x = -0.9;
+        r.body.rotation.y = -0.45 * snap;
+        r.body.rotation.x = 0.12 * snap;
+        break;
+      case 'kick':
+        r.legR.rotation.x = -1.55 * snap;
+        r.legL.rotation.x = 0.15 * snap;
+        r.body.rotation.x = -0.28 * snap;
+        r.armL.rotation.z = 0.5 * snap;
+        r.armR.rotation.z = -0.5 * snap;
+        break;
+      case 'swing':
+        r.armR.rotation.x = -1.3 * bump;
+        r.armL.rotation.x = -1.1 * bump;
+        r.armR.rotation.z = (-1.4 + 2.2 * u) * bump;
+        r.body.rotation.y = (-0.8 + 1.4 * u) * bump;
+        break;
+      case 'stab':
+        r.armR.rotation.x = -1.4 * snap;
+        r.body.rotation.x = 0.2 * snap;
+        break;
+      case 'shoot':
+        r.armR.rotation.x += 0.3 * (1 - u);
+        r.armL.rotation.x += this.pose === 'aim2' ? 0.2 * (1 - u) : 0;
+        break;
+      case 'throw':
+        r.armR.rotation.x = u < 0.45 ? 2.6 * (u / 0.45) : 2.6 - 3.9 * ((u - 0.45) / 0.55);
+        r.body.rotation.y = -0.3 * bump;
+        break;
+      case 'hit':
+        r.body.rotation.x = -0.35 * bump;
+        r.head.rotation.x = -0.35 * bump;
+        r.armL.rotation.z = 0.4 * bump;
+        r.armR.rotation.z = -0.4 * bump;
+        break;
+      case 'dive': {
+        // Leap forward, land on the belly, push back up.
+        const k = u < 0.3 ? u / 0.3 : u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+        r.root.rotation.x = 1.35 * k;
+        r.root.position.y = 0.35 * Math.sin(Math.PI * Math.min(1, u / 0.6));
+        r.armL.rotation.x = r.armR.rotation.x = -2.4 * k;
+        break;
+      }
+      case 'thrown': {
+        const k = u < 0.25 ? u / 0.25 : u < 0.65 ? 1 : 1 - (u - 0.65) / 0.35;
+        r.root.rotation.z = -a.dir * 1.45 * k;
+        r.root.position.y = 0.2 * k;
+        r.armL.rotation.z = 1.2 * k;
+        r.armR.rotation.z = -1.2 * k;
+        break;
+      }
+      case 'grab':
+        r.armR.rotation.x = r.armL.rotation.x = -1.5 * bump;
+        r.armR.rotation.z = 0.25 * bump;
+        r.armL.rotation.z = -0.25 * bump;
+        r.body.rotation.x = 0.2 * bump;
+        break;
+    }
   }
 }
+
+export type CharAction = 'slap' | 'punch' | 'kick' | 'swing' | 'stab' | 'shoot' | 'throw' | 'hit' | 'dive' | 'thrown' | 'grab';
+/** Held poses: one-handed aim, two-handed aim, hands up, cuffed, guard. `dead` lies flat. */
+export type CharPose = 'none' | 'aim' | 'aim2' | 'hands' | 'cuffed' | 'brace' | 'dead';
+
+const ACTION_TIME: Record<CharAction, number> = {
+  slap: 0.38,
+  punch: 0.32,
+  kick: 0.5,
+  swing: 0.48,
+  stab: 0.3,
+  shoot: 0.14,
+  throw: 0.5,
+  hit: 0.35,
+  dive: 0.95,
+  thrown: 1.1,
+  grab: 0.6,
+};
 
 /** Head-and-shoulders pixel portrait (48x48) for dialogue boxes, saves and the phone. */
 export function drawPortrait(a: Appearance, size = 48, bg = '#2c2752'): HTMLCanvasElement {

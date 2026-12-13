@@ -48,6 +48,10 @@ export class Driver {
   private parkT = 0;
   private parkFrom: { x: number; z: number; yaw: number } | null = null;
   private tmp = { x: 0, z: 0, tx: 0, tz: 1 };
+  /** Police in a hurry: scales cruising speed (1 = law-abiding). */
+  boost = 1;
+  /** Runs red lights, stop signs and yields; doesn't wait for pedestrians. */
+  reckless = false;
 
   constructor(
     private net: RoadNet,
@@ -213,7 +217,7 @@ export class Driver {
     // --------------------------------------------------------------- speed
     const lane = isLane(pc.path) ? pc.path : null;
     let vMax = (lane ? lane.speed : (pc.path as Connector).to.speed * 0.55) * this.temper;
-    vMax = Math.min(vMax, v.spec.perf.top * 0.8);
+    vMax = Math.min(vMax * this.boost, v.spec.perf.top * Math.min(0.97, 0.8 * this.boost));
     // Bends ahead.
     for (let i = 2; i < pts.length - 2; i++) {
       const a = pts[i - 2];
@@ -225,13 +229,13 @@ export class Driver {
       const wz = e.z - m.z;
       const ang = Math.abs(Math.atan2(ux * wz - uz * wx, ux * wx + uz * wz));
       const k = ang / 4;
-      if (k > 0.002) vMax = Math.min(vMax, Math.sqrt(3.2 / k) + pts[i].d * 0.32);
+      if (k > 0.002) vMax = Math.min(vMax, Math.sqrt((3.2 * Math.min(1.8, this.boost)) / k) + pts[i].d * 0.32);
     }
     // Stop line ahead (lights, stop signs, roundabout yield).
     let stopAt = Infinity;
     this.waiting = '';
     let dLeft = pc.s1 - this.s;
-    for (let i = 0; i < Math.min(3, this.pieces.length); i++) {
+    for (let i = 0; i < (this.reckless ? 0 : Math.min(3, this.pieces.length)); i++) {
       const p = this.pieces[i].path;
       if (i > 0) dLeft += this.pieces[i].s1;
       if (!isLane(p) || p.to < 0) continue;
@@ -306,7 +310,7 @@ export class Driver {
       }
     }
     // People crossing in front.
-    if (view.walkers) {
+    if (view.walkers && !this.reckless) {
       for (const w of view.walkers(b.x, b.z, 22)) {
         for (const p of pts) {
           if (p.d > 18) break;

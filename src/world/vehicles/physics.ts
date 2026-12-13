@@ -503,6 +503,17 @@ function toLocalB(b: Body, x: number, z: number): [number, number] {
 }
 
 /** Resolves a body against an immovable box; returns the impact if any. */
+/** Closing speed (m/s, ≥ 0) if the body touches a static box, else null. Changes nothing. */
+export function closingSpeed(b: Body, box: Box): number | null {
+  const ct = boxContact(bodyBox(b), box);
+  if (!ct) return null;
+  const rx = ct.px - b.x;
+  const rz = ct.pz - b.z;
+  const vpx = b.vx + b.w * rz;
+  const vpz = b.vz - b.w * rx;
+  return Math.max(0, -(vpx * ct.nx + vpz * ct.nz));
+}
+
 export function collideStatic(b: Body, box: Box, restitution = 0.18, friction = 0.35): Impact | null {
   const ct = boxContact(bodyBox(b), box);
   if (!ct) return null;

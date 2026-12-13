@@ -1,3 +1,4 @@
+import { ITEMS } from '@/data/items';
 import { h } from '../core/dom';
 import { icon } from '../components/icons';
 import { meter, actionKey } from '../components';
@@ -48,6 +49,14 @@ export class HUD {
   private visible = false;
   private lastWeather = '';
   private phoneBadge: HTMLElement;
+  private stars: HTMLElement;
+  private starIcons: HTMLElement[] = [];
+  private shownStars = -1;
+  private weaponIcon: HTMLElement;
+  private weaponAmmo: HTMLElement;
+  private weaponName: HTMLElement;
+  private shownWeapon = '';
+  private blinkT = 0;
 
   constructor(private app: App) {
     this.mini = h('canvas.hud-minimap__canvas', { attrs: { width: MINI, height: MINI } }) as HTMLCanvasElement;
@@ -74,8 +83,16 @@ export class HUD {
     this.objDist = h('div.hud-objective__dist');
     this.objective = h('div.hud-objective', null, h('div.hud-objective__eyebrow', null, icon('mission'), h('span', { text: 'Objective' })), this.objTitle, this.objText, this.objDist);
     this.phoneBadge = h('span.hud-phone__badge');
-    const stars = h('div.hud-wanted', { attrs: { title: 'Wanted level (Phase 4)' } });
-    for (let i = 0; i < 5; i++) stars.append(icon('starEmpty', 'hud-wanted__star'));
+    const stars = h('div.hud-wanted', { attrs: { title: 'Wanted level' } });
+    this.stars = stars;
+    for (let i = 0; i < 5; i++) {
+      const st = h('span.hud-wanted__slot', null, icon('starEmpty', 'hud-wanted__star'));
+      this.starIcons.push(st);
+      stars.append(st);
+    }
+    this.weaponIcon = h('span.hud-weapon__iconwrap', null, icon('fist', 'hud-weapon__icon'));
+    this.weaponAmmo = h('span.hud-weapon__ammo', { text: '∞' });
+    this.weaponName = h('span.hud-weapon__name');
 
     this.root = h(
       'div.hud',
@@ -86,7 +103,7 @@ export class HUD {
         h('div.hud-clock', null, this.weatherIcon, this.clock, this.weatherLabel),
         h('div.hud-money', null, this.moneyDelta, this.money),
         stars,
-        h('div.hud-weapon', null, icon('fist', 'hud-weapon__icon'), h('span.hud-weapon__ammo', { text: '∞' })),
+        h('div.hud-weapon', null, this.weaponIcon, h('div.hud-weapon__text', null, this.weaponName, this.weaponAmmo)),
       ),
       this.objective,
       this.gps,
@@ -184,6 +201,27 @@ export class HUD {
     this.stamina.set(d.stamina / staminaMax);
     this.root.classList.toggle('is-low-health', d.health < 25);
     this.root.querySelector('.hud-vital--stamina')?.classList.toggle('is-full', d.stamina >= staminaMax);
+    // Wanted stars: filled up to the level; they flash while the police can't see you.
+    const wanted = sb.wanted;
+    if (wanted.stars !== this.shownStars) {
+      if (wanted.stars > this.shownStars && this.shownStars >= 0) this.stars.classList.add('is-up');
+      setTimeout(() => this.stars.classList.remove('is-up'), 900);
+      this.shownStars = wanted.stars;
+      this.starIcons.forEach((el, i) => el.replaceChildren(icon(i < wanted.stars ? 'star' : 'starEmpty', 'hud-wanted__star')));
+      this.stars.classList.toggle('is-wanted', wanted.stars > 0);
+    }
+    this.blinkT += dt;
+    const blink = wanted.stars > 0 && !wanted.seen && wanted.unseen > 1.5;
+    this.stars.classList.toggle('is-blink', blink && Math.floor(this.blinkT * (2 + wanted.escapeProgress * 4)) % 2 === 0);
+    // Weapon in hand and its ammo.
+    const wpn = sb.combat.weapon;
+    const ammo = sb.combat.ammoOf();
+    if (wpn.id !== this.shownWeapon) {
+      this.shownWeapon = wpn.id;
+      this.weaponIcon.replaceChildren(icon(ITEMS[wpn.item]?.icon ?? 'fist', 'hud-weapon__icon'));
+      this.weaponName.textContent = wpn.name;
+    }
+    this.weaponAmmo.textContent = wpn.kind === 'melee' ? '∞' : wpn.kind === 'gun' ? (sb.combat.reloadT > 0 ? 'RELOADING' : `${ammo.clip} / ${ammo.spare}`) : `×${ammo.clip}`;
     // Vehicle bars: only while in a vehicle.
     const car = sb.drive.inVehicle ? sb.drive.car : null;
     this.vehicleRows.classList.toggle('is-shown', !!car);
