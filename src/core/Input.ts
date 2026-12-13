@@ -137,6 +137,10 @@ export class Input {
     for (const [code, actions] of this.codeToActions) {
       if (actions.includes(action) && this.down.has(code)) return true;
     }
+    // Held gamepad buttons bound to a game action (PAD_GAME).
+    for (const [i, a] of Object.entries(PAD_GAME)) {
+      if (a === action && this.down.has(`Pad${i}`)) return true;
+    }
     return false;
   }
 
