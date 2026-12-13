@@ -75,6 +75,11 @@ const PAD_GAME: Record<number, GameAction> = {
   4: 'cameraLeft',
   5: 'cameraRight',
   13: 'journal',
+  1: 'handbrake',
+  2: 'horn',
+  11: 'headlights',
+  14: 'engine',
+  15: 'siren',
 };
 
 export class Input {
@@ -89,6 +94,8 @@ export class Input {
   device: InputDevice = 'keyboard';
   mouse = { x: 0, y: 0, dx: 0, dy: 0, buttons: 0 };
   padAxes = { lx: 0, ly: 0, rx: 0, ry: 0 };
+  /** Analogue triggers (left = brake, right = throttle), 0..1. */
+  padTriggers = { l: 0, r: 0 };
   enabled = true;
 
   constructor(target: HTMLElement | Window, bindings: Record<GameAction, Binding>) {
@@ -172,6 +179,7 @@ export class Input {
     if (!pad) return;
     const dead = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
     this.padAxes = { lx: dead(pad.axes[0] ?? 0), ly: dead(pad.axes[1] ?? 0), rx: dead(pad.axes[2] ?? 0), ry: dead(pad.axes[3] ?? 0) };
+    this.padTriggers = { l: pad.buttons[6]?.value ?? 0, r: pad.buttons[7]?.value ?? 0 };
     if (Math.hypot(this.padAxes.lx, this.padAxes.ly) > 0.5) this.setDevice('gamepad');
     pad.buttons.forEach((b, i) => {
       const was = this.padPrev[i] ?? false;

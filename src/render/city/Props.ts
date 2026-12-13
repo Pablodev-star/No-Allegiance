@@ -82,26 +82,6 @@ function palm(trunkH: number, fronds: number, crownScale: number): MeshBuilder {
   return p;
 }
 
-export function buildCarGeo(): { body: MeshBuilder; fixed: MeshBuilder } {
-  const body = new MeshBuilder();
-  const fixed = new MeshBuilder();
-  const glass = hex(0x22303f);
-  const tire = hex(0x15151a);
-  body.box(-2.15, 0.38, -0.92, 2.15, 1.05, 0.92, { color: WHITE });
-  body.box(-1.05, 1.05, -0.82, 0.95, 1.62, 0.82, { color: WHITE });
-  fixed.box(-1.0, 1.06, -0.84, 0.9, 1.56, 0.84, { color: glass, top: false });
-  fixed.box(0.9, 1.06, -0.75, 1.32, 1.5, 0.75, { color: glass, top: false });
-  fixed.box(-1.4, 1.06, -0.75, -1.0, 1.5, 0.75, { color: glass, top: false });
-  for (const x of [-1.35, 1.35]) for (const z of [-0.93, 0.93]) fixed.box(x - 0.38, 0, z - 0.12, x + 0.38, 0.72, z + 0.12, { color: tire });
-  fixed.box(2.14, 0.62, -0.8, 2.18, 0.86, -0.45, { color: hex(0xfff3c4) });
-  fixed.box(2.14, 0.62, 0.45, 2.18, 0.86, 0.8, { color: hex(0xfff3c4) });
-  fixed.box(-2.18, 0.62, -0.8, -2.14, 0.86, -0.45, { color: hex(0xc83030) });
-  fixed.box(-2.18, 0.62, 0.45, -2.14, 0.86, 0.8, { color: hex(0xc83030) });
-  fixed.box(2.12, 0.32, -0.95, 2.22, 0.5, 0.95, { color: STEEL });
-  fixed.box(-2.22, 0.32, -0.95, -2.12, 0.5, 0.95, { color: STEEL });
-  return { body, fixed };
-}
-
 function lampHead(base: MeshBuilder, lamp: MeshBuilder, h: number, arm: number): void {
   base.box(-0.12, 0, -0.12, 0.12, h, 0.12, { color: METAL });
   base.box(-0.09, h - 0.2, -0.09, 0.09, h, arm, { color: METAL });
@@ -331,12 +311,6 @@ export function propGeo(k: PropKind): PropGeo {
       base.box(-0.3, 1.2, 0.31, 0.3, 1.6, 0.33, { color: hex(0x1f2a3a) });
       base.box(0.36, 0.7, -0.08, 0.46, 1.1, 0.08, { color: hex(0x1f1f24) });
       break;
-    case 'car': {
-      const g = buildCarGeo();
-      tint.merge(g.body, new THREE.Matrix4());
-      base.merge(g.fixed, new THREE.Matrix4());
-      break;
-    }
     case 'boatTrailer':
       base.box(-3, 0.25, -0.9, 3, 0.4, 0.9, { color: STEEL });
       for (const z of [-0.95, 0.95]) base.box(-0.8, 0, z - 0.12, 0.2, 0.6, z + 0.12, { color: hex(0x1f1f24) });

@@ -719,3 +719,10 @@
     bottom: calc(var(--u) * 100);
   }
 }
+
+.banner--down .banner__title {
+  color: #ff5a5a;
+}
+.banner--down .banner__band {
+  background: rgba(20, 0, 0, 0.72);
+}

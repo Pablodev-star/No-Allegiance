@@ -28,7 +28,35 @@ export type SfxName =
   | 'tab'
   | 'type'
   | 'step'
-  | 'start';
+  | 'start'
+  | 'crash'
+  | 'bump'
+  | 'scrape'
+  | 'doorOpen'
+  | 'doorClose'
+  | 'hatch'
+  | 'engineStart'
+  | 'engineStop'
+  | 'sputter'
+  | 'tick'
+  | 'tock'
+  | 'explosion'
+  | 'fuel'
+  | 'land'
+  | 'splash'
+  | 'alarm';
+
+/** A running engine voice for one vehicle. */
+export interface EngineVoice {
+  set(rpm: number, load: number, gain: number): void;
+  stop(): void;
+}
+
+/** A simple looping sound (tyres, siren, horn, fire). */
+export interface LoopVoice {
+  set(gain: number, param?: number): void;
+  stop(): void;
+}
 
 export type MusicTrack = 'menu' | 'creator' | 'game' | 'intro' | null;
 type Bus = 'music' | 'sfx' | 'ambience' | 'ui' | 'voice';
@@ -383,11 +411,228 @@ export class AudioEngine {
       case 'step':
         this.noise('sfx', t, 0.06, 0.05 * v, 'bandpass', 500 * p, 1.5);
         break;
+      case 'crash':
+        this.noise('sfx', t, 0.5 * p, 0.5 * v, 'lowpass', 2600, 0.8, 300);
+        this.noise('sfx', t + 0.02, 0.22, 0.32 * v, 'bandpass', 3200, 2, 1200);
+        this.tone('sfx', 'sine', 90 * p, t, 0.35, 0.5 * v, 40);
+        for (let i = 0; i < 3; i++) this.tone('sfx', 'square', 1800 + Math.random() * 2400, t + 0.05 + Math.random() * 0.25, 0.05, 0.03 * v);
+        break;
+      case 'bump':
+        this.noise('sfx', t, 0.14, 0.22 * v, 'lowpass', 900 * p, 0.8, 200);
+        this.tone('sfx', 'sine', 70 * p, t, 0.14, 0.25 * v, 45);
+        break;
+      case 'scrape':
+        this.noise('sfx', t, 0.25, 0.12 * v, 'bandpass', 2400 * p, 4, 1600 * p);
+        break;
+      case 'doorOpen':
+        this.noise('sfx', t, 0.08, 0.12 * v, 'bandpass', 1400, 2);
+        this.tone('sfx', 'square', 320, t, 0.03, 0.03 * v);
+        break;
+      case 'doorClose':
+        this.noise('sfx', t, 0.12, 0.3 * v, 'lowpass', 700, 1, 200);
+        this.tone('sfx', 'sine', 95, t, 0.12, 0.3 * v, 60);
+        break;
+      case 'hatch':
+        this.noise('sfx', t, 0.18, 0.16 * v, 'bandpass', 900 * p, 1.5, 500);
+        break;
+      case 'engineStart':
+        for (let i = 0; i < 3; i++) this.noise('sfx', t + i * 0.11, 0.09, 0.14 * v, 'bandpass', 380, 3);
+        this.tone('sfx', 'sawtooth', 40 * p, t + 0.3, 0.55, 0.12 * v, 70 * p, 0.05);
+        break;
+      case 'engineStop':
+        this.tone('sfx', 'sawtooth', 55 * p, t, 0.4, 0.08 * v, 28);
+        break;
+      case 'sputter':
+        for (let i = 0; i < 5; i++) this.noise('sfx', t + i * 0.13 + Math.random() * 0.05, 0.07, 0.16 * v, 'lowpass', 500, 2);
+        break;
+      case 'tick':
+        this.tone('sfx', 'square', 2200, t, 0.012, 0.04 * v);
+        break;
+      case 'tock':
+        this.tone('sfx', 'square', 1700, t, 0.012, 0.035 * v);
+        break;
+      case 'explosion':
+        this.noise('sfx', t, 2.2, 0.9 * v, 'lowpass', 1800, 0.7, 80);
+        this.noise('sfx', t, 0.25, 0.6 * v, 'highpass', 900);
+        this.tone('sfx', 'sine', 60, t, 1.4, 0.9 * v, 28);
+        break;
+      case 'fuel':
+        this.noise('sfx', t, 0.5, 0.08 * v, 'bandpass', 700, 3);
+        this.tone('sfx', 'sine', 240, t, 0.5, 0.03 * v, 260);
+        break;
+      case 'land':
+        this.noise('sfx', t, 0.2, 0.3 * v, 'lowpass', 500, 1, 120);
+        this.tone('sfx', 'sine', 60, t, 0.2, 0.35 * v, 35);
+        break;
+      case 'splash':
+        this.noise('sfx', t, 1.1, 0.45 * v, 'lowpass', 2400, 0.7, 300);
+        break;
+      case 'alarm':
+        for (let i = 0; i < 6; i++) this.tone('sfx', 'square', i % 2 ? 900 : 1150, t + i * 0.22, 0.2, 0.05 * v);
+        break;
       case 'start':
         this.noise('sfx', t, 1.2, 0.15 * v, 'bandpass', 200, 1.2, 5000);
         [110, 165, 220].forEach((f) => this.tone('sfx', 'sawtooth', f, t + 0.2, 1.5, 0.05 * v, f * 1.01, 0.1));
         break;
     }
+  }
+
+  // ----------------------------------------------------------------- vehicles
+
+  /** Two detuned oscillators and a noise rumble through a load-driven filter. */
+  engine(kind: 'small' | 'car' | 'muscle' | 'super' | 'truck'): EngineVoice {
+    const silent: EngineVoice = { set: () => {}, stop: () => {} };
+    if (!this.ctx) return silent;
+    const ctx = this.ctx;
+    const base = { small: 38, car: 32, muscle: 24, super: 34, truck: 18 }[kind];
+    const span = { small: 120, car: 100, muscle: 90, super: 190, truck: 50 }[kind];
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    o1.type = 'sawtooth';
+    o2.type = kind === 'super' ? 'sawtooth' : 'square';
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.Q.value = kind === 'muscle' ? 4 : 2;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.45;
+    o1.connect(f);
+    o2.connect(g2).connect(f);
+    const n = ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    n.loop = true;
+    const nf = ctx.createBiquadFilter();
+    nf.type = 'bandpass';
+    nf.Q.value = 1.4;
+    const ng = ctx.createGain();
+    ng.gain.value = 0.35;
+    n.connect(nf).connect(ng).connect(f);
+    f.connect(g).connect(this.buses.sfx);
+    o1.start();
+    o2.start();
+    n.start(0, Math.random());
+    let alive = true;
+    return {
+      set: (rpm, load, gain) => {
+        if (!alive) return;
+        const t = ctx.currentTime;
+        const hz = base + rpm * span;
+        o1.frequency.setTargetAtTime(hz, t, 0.04);
+        o2.frequency.setTargetAtTime(hz * 0.502, t, 0.04);
+        nf.frequency.setTargetAtTime(hz * 3, t, 0.05);
+        f.frequency.setTargetAtTime(260 + load * 1400 + rpm * 900, t, 0.06);
+        g.gain.setTargetAtTime(gain * (0.05 + 0.05 * load), t, 0.08);
+      },
+      stop: () => {
+        if (!alive) return;
+        alive = false;
+        const t = ctx.currentTime;
+        g.gain.setTargetAtTime(0, t, 0.08);
+        for (const s of [o1, o2, n]) s.stop(t + 0.5);
+      },
+    };
+  }
+
+  /** Looping vehicle sounds; `param` drives pitch/rate where it applies. */
+  loop(kind: 'skid' | 'police' | 'ambulance' | 'horn' | 'fire' | 'jingle'): LoopVoice {
+    const silent: LoopVoice = { set: () => {}, stop: () => {} };
+    if (!this.ctx) return silent;
+    const ctx = this.ctx;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(this.buses.sfx);
+    const sources: AudioScheduledSourceNode[] = [];
+    let setParam: (p: number, t: number) => void = () => {};
+    if (kind === 'skid' || kind === 'fire') {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      n.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = kind === 'skid' ? 'bandpass' : 'lowpass';
+      f.frequency.value = kind === 'skid' ? 1700 : 700;
+      f.Q.value = kind === 'skid' ? 5 : 0.7;
+      n.connect(f).connect(out);
+      n.start(0, Math.random());
+      sources.push(n);
+      if (kind === 'skid') setParam = (p, t) => f.frequency.setTargetAtTime(1300 + p * 900, t, 0.05);
+      if (kind === 'fire') {
+        const lfo = ctx.createOscillator();
+        const lg = ctx.createGain();
+        lfo.type = 'square';
+        lfo.frequency.value = 7;
+        lg.gain.value = 0.4;
+        lfo.connect(lg).connect(out.gain);
+        lfo.start();
+        sources.push(lfo);
+      }
+    } else if (kind === 'police' || kind === 'ambulance') {
+      const o = ctx.createOscillator();
+      o.type = kind === 'police' ? 'sawtooth' : 'square';
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 2400;
+      const lfo = ctx.createOscillator();
+      const lg = ctx.createGain();
+      if (kind === 'police') {
+        o.frequency.value = 950;
+        lfo.type = 'triangle';
+        lfo.frequency.value = 0.28;
+        lg.gain.value = 380;
+      } else {
+        o.frequency.value = 860;
+        lfo.type = 'square';
+        lfo.frequency.value = 1.25;
+        lg.gain.value = 100;
+      }
+      lfo.connect(lg).connect(o.frequency);
+      o.connect(f).connect(out);
+      o.start();
+      lfo.start();
+      sources.push(o, lfo);
+      setParam = (p, t) => lfo.frequency.setTargetAtTime(kind === 'police' ? (p > 0.5 ? 2.6 : 0.28) : 1.25, t, 0.1);
+    } else if (kind === 'horn') {
+      for (const hz of [392, 494]) {
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.value = hz;
+        const f = ctx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.value = 1400;
+        o.connect(f).connect(out);
+        o.start();
+        sources.push(o);
+      }
+      setParam = (p, t) => {
+        // Bigger vehicles honk lower.
+        for (let i = 0; i < 2; i++) (sources[i] as OscillatorNode).frequency.setTargetAtTime([392, 494][i] * p, t, 0.01);
+      };
+    } else {
+      // Ice cream van chime: a little arpeggio on a loop.
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      const notes = [784, 988, 1175, 988, 784, 659, 784, 880];
+      const t0 = ctx.currentTime;
+      for (let k = 0; k < 400; k++) o.frequency.setValueAtTime(notes[k % notes.length], t0 + k * 0.22);
+      o.connect(out);
+      o.start();
+      sources.push(o);
+    }
+    let alive = true;
+    return {
+      set: (gain, param) => {
+        if (!alive) return;
+        const t = ctx.currentTime;
+        out.gain.setTargetAtTime(gain * (kind === 'skid' ? 0.16 : kind === 'horn' ? 0.06 : kind === 'fire' ? 0.18 : kind === 'jingle' ? 0.05 : 0.045), t, 0.04);
+        if (param !== undefined) setParam(param, t);
+      },
+      stop: () => {
+        if (!alive) return;
+        alive = false;
+        out.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+        for (const s of sources) s.stop(ctx.currentTime + 0.4);
+      },
+    };
   }
 
   // ----------------------------------------------------------------- ambience

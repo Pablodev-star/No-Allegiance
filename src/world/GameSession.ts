@@ -18,6 +18,20 @@ export interface Message {
   read: boolean;
 }
 
+/** A vehicle the player has taken: kept in the world and in saves. */
+export interface SavedVehicle {
+  spec: string;
+  paint: { primary: number; secondary: number };
+  x: number;
+  z: number;
+  yaw: number;
+  fuel: number;
+  health: number;
+  condition: 'ok' | 'wrecked' | 'burning' | 'exploded' | 'sunk';
+  /** The player was sitting in it. */
+  driving: boolean;
+}
+
 export interface SessionData {
   version: number;
   id: string;
@@ -41,7 +55,8 @@ export interface SessionData {
   waypoint: { x: number; z: number } | null;
   photos: string[];
   messages: Message[];
-  stats: { distance: number; sprintTime: number; conversations: number };
+  stats: { distance: number; sprintTime: number; conversations: number; driven: number; crashes: number; stolen: number };
+  vehicles: SavedVehicle[];
 }
 
 export interface SessionEvents {
@@ -92,7 +107,8 @@ export class GameSession {
         { id: 'm1', from: 'Unknown', text: 'Welcome to Solmera. Find Marisol at the pier. She has your key.', time: 16 * 60 + 2, read: false },
         { id: 'm2', from: 'Carrier', text: 'SolTel: You have 12 min of prepaid credit remaining. Top up at any Kwik-Stop!', time: 15 * 60 + 40, read: true },
       ],
-      stats: { distance: 0, sprintTime: 0, conversations: 0 },
+      stats: { distance: 0, sprintTime: 0, conversations: 0, driven: 0, crashes: 0, stolen: 0 },
+      vehicles: [],
     });
   }
 
@@ -127,6 +143,22 @@ export class GameSession {
       photos: Array.isArray(r.photos) ? r.photos.filter((p) => typeof p === 'string').slice(0, 8) : [],
       messages: Array.isArray(r.messages) ? r.messages : base.messages,
       stats: { ...base.stats, ...(r.stats ?? {}) },
+      vehicles: Array.isArray(r.vehicles)
+        ? r.vehicles
+            .filter((v) => v && typeof v.spec === 'string' && Number.isFinite(v.x) && Number.isFinite(v.z))
+            .slice(0, 4)
+            .map((v) => ({
+              spec: v.spec,
+              paint: { primary: num(v.paint?.primary, 0xffffff), secondary: num(v.paint?.secondary, 0x222222) },
+              x: v.x,
+              z: v.z,
+              yaw: num(v.yaw, 0),
+              fuel: Math.max(0, num(v.fuel, 0.5)),
+              health: Math.min(100, Math.max(0, num(v.health, 100))),
+              condition: (['ok', 'wrecked', 'burning', 'exploded', 'sunk'] as const).includes(v.condition) ? (v.condition === 'burning' ? 'wrecked' : v.condition) : 'ok',
+              driving: v.driving === true,
+            }))
+        : [],
     };
     return new GameSession(d);
   }

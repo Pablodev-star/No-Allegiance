@@ -38,7 +38,6 @@ const PROP_SOLID: Partial<Record<PropKind, [number, number, number]>> = {
   pole: [0.2, 0.2, 8],
   stopSign: [0.1, 0.1, 2.4],
   flagpole: [0.15, 0.15, 8],
-  car: [2.15, 0.98, 1.7],
   dumpster: [1, 0.7, 1.4],
   busStop: [2, 0.8, 2.6],
   pump: [0.5, 0.35, 1.8],
@@ -122,6 +121,18 @@ export class CityQuery {
 
   district(x: number, z: number): District {
     return DISTRICTS[districtAt(x, z)];
+  }
+
+  /** Solid things whose bounds touch the box (shared set: copy if you keep it). */
+  collidersNear(x0: number, z0: number, x1: number, z1: number): Set<Collider> {
+    return this.near({ x0, z0, x1, z1 });
+  }
+
+  /** Decks, piers and bridge slabs whose bounds touch the box. */
+  decksNear(x0: number, z0: number, x1: number, z1: number, out: (OBB & { y: number })[] = []): (OBB & { y: number })[] {
+    out.length = 0;
+    for (const d of this.decks.query({ x0, z0, x1, z1 })) out.push(d);
+    return out;
   }
 
   private near(b: BBox): Set<Collider> {

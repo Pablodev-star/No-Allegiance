@@ -225,15 +225,3 @@ export const WAYS: Way[] = [
   { name: 'Keys Loop', type: 'street', sidewalks: true, pts: ['B2', [770, 566], [826, 624], [790, 690], [706, 684], [662, 624], 'B2'] },
 ];
 
-/** Closed routes (node ids / points) that ambient traffic drives around, right-hand traffic. */
-export const TRAFFIC_ROUTES: string[][] = [
-  ['H2', 'H3', 'H4', 'H5', 'H6', 'O1', 'O2', 'A3', 'M3', 'A2', 'A1', 'A0', 'H2'],
-  ['M1', 'M2', 'M3', 'M4', 'M6', 'HR2', 'S2', 'A3', 'S1', 'S0', 'M1'],
-  ['O2', 'O3', 'S2', 'A3', 'O2'],
-  ['H4', 'FL1', 'FL6', 'FL5', 'W2', 'H6', 'H5', 'H4'],
-  ['A2', 'C1', 'C2', 'C3', 'A1', 'A2'],
-  ['A0', 'R2', 'R4', 'HR1', 'M6', 'M4', 'M3', 'A2', 'A1', 'A0'],
-  ['H3', 'V1', 'V2', 'FL2', 'FL1', 'H4', 'H3'],
-  ['O5', 'L0', 'HR2', 'S2', 'O3', 'O5'],
-  ['H0', 'H2', 'H3', 'H4', 'H5', 'H6', 'H5', 'H4', 'H3', 'H2', 'H0'],
-];

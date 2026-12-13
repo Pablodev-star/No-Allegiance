@@ -14,13 +14,13 @@ describe('map generation', () => {
     expect(again.props.length).toBe(city.props.length);
   });
 
-  it('has land, an irregular road network and traffic', () => {
+  it('has land, an irregular road network and parking', () => {
     const landCells = city.land.reduce((a, b) => a + b, 0);
     expect(landCells).toBeGreaterThan(MASK_RES * MASK_RES * 0.25);
     expect(city.roads.length).toBeGreaterThan(40);
     expect(new Set(city.roads.map((r) => r.type)).size).toBe(5);
     expect(city.junctions.some((j) => j.island > 0)).toBe(true);
-    expect(city.carLoops.length).toBeGreaterThan(5);
+    expect(city.parking.length).toBeGreaterThan(200);
   });
 
   it('fills every district with something different', () => {

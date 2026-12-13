@@ -169,7 +169,6 @@ export type PropKind =
   | 'windsock'
   | 'runwayLight'
   | 'pump'
-  | 'car'
   | 'boatTrailer'
   | 'cone'
   | 'swing'
@@ -239,9 +238,18 @@ export interface Pool {
   d: number;
 }
 
-export interface CarLoop {
-  points: P2[];
-  length: number;
+export type ParkKind = 'lot' | 'home' | 'work' | 'fuel' | 'police' | 'dealer';
+
+/** A parking space; `home` is the structure index of the house it belongs to (or −1). */
+export interface ParkSpot {
+  x: number;
+  z: number;
+  /** Vehicle yaw (nose along (sin, cos)). */
+  yaw: number;
+  kind: ParkKind;
+  /** Whether a car is parked here when the world is fresh. */
+  filled: boolean;
+  home: number;
 }
 
 export interface Landmarks {
@@ -277,13 +285,13 @@ export interface CityData {
   marks: Mark[];
   structures: Structure[];
   props: Prop[];
+  parking: ParkSpot[];
   fences: Fence[];
   powerLines: P2[][];
   decks: Deck[];
   boats: StaticBoat[];
   pools: Pool[];
   reserves: Reserve[];
-  carLoops: CarLoop[];
   boatPaths: { cx: number; cz: number; rx: number; rz: number; speed: number }[];
   landmarks: Landmarks;
   spawn: { x: number; z: number };

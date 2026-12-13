@@ -8,14 +8,13 @@ import {
   obbCorners,
   toWorld,
   vertexFrames,
-  offsetPath,
   pointInPolygon,
   dist,
   sampleAt,
   pathLength,
   yawFacing,
 } from './geom';
-import { WORLD_SIZE, HALF, DISTRICT_LIST, MAIN_COAST, KEYS_COAST, NODES, WAYS, ROAD_SPECS, TRAFFIC_ROUTES, type CoastPoint, type CoastKind, type DistrictId, type RoadType } from './layout';
+import { WORLD_SIZE, HALF, DISTRICT_LIST, MAIN_COAST, KEYS_COAST, NODES, WAYS, ROAD_SPECS, type CoastPoint, type CoastKind, type DistrictId } from './layout';
 import type {
   CityData,
   CoastRing,
@@ -26,12 +25,13 @@ import type {
   Structure,
   Prop,
   PropKind,
+  ParkKind,
+  ParkSpot,
   Fence,
   Deck,
   StaticBoat,
   Pool,
   Reserve,
-  CarLoop,
   GroundKind,
   Landmarks,
   BoatKind,
@@ -64,7 +64,6 @@ const SHOP_WALLS = [0xe8e0d0, 0xd9cbb0, 0xf0ede4, 0xc96f5a, 0x7aa0b8, 0xe0b060, 
 const BRICK = [0xa65a46, 0xb86d52, 0x8f4f40, 0xc27a5a];
 const TRIMS = [0xf6f2ea, 0xffffff, 0xe9e2d0, 0x2f3540];
 const ACCENTS = [0xd94848, 0x2f8f6f, 0x2f6fb5, 0xe0a030, 0x7a4fb0, 0xe06a8a, 0x3aa0a0];
-const CAR_COLORS = [0xe8e4dc, 0x1f1f24, 0xc8322f, 0x2f6fb5, 0xf2c14a, 0x3f9b62, 0x9aa3ad, 0xff7a3d, 0x5b3fa0, 0x2ec4a8, 0xd6d0c4, 0x7a2f2f];
 const CROPS = [0x7fae4a, 0xd8c05a, 0x9b7a4e, 0x9fca5a, 0x6f9a3f, 0xc9a54a, 0x8fb85a];
 
 interface SignChoice {
@@ -247,6 +246,7 @@ class Generator {
   marks: Mark[] = [];
   structures: Structure[] = [];
   props: Prop[] = [];
+  spots: ParkSpot[] = [];
   fences: Fence[] = [];
   powerLines: P2[][] = [];
   decks: Deck[] = [];
@@ -271,7 +271,6 @@ class Generator {
     this.streetFurniture();
     this.beaches();
     this.wilds();
-    const carLoops = this.traffic();
     const L = this.lm as Landmarks;
     return {
       seed: this.seed,
@@ -284,13 +283,13 @@ class Generator {
       marks: this.marks,
       structures: this.structures,
       props: this.props,
+      parking: this.spots,
       fences: this.fences,
       powerLines: this.powerLines,
       decks: this.decks,
       boats: this.boats,
       pools: this.pools,
       reserves: this.reserves,
-      carLoops,
       boatPaths: [
         { cx: 790, cz: -260, rx: 50, rz: 150, speed: 0.035 },
         { cx: 160, cz: 740, rx: 210, rz: 26, speed: 0.025 },
@@ -395,8 +394,16 @@ class Generator {
     };
     for (const [k, pts] of Object.entries(sides)) if (!gaps.includes(k as 'front')) this.fences.push({ pts, kind, color });
   }
-  car(f: Frame, u: number, v: number, r: number): void {
-    this.P('car', f, u, v, r, 1, this.rng.pick(CAR_COLORS));
+  /**
+   * A parking space. Vehicles are spawned on these at run time (and residents
+   * park their own cars on them), so empty spaces are recorded too.
+   * `r` is the frame-relative yaw of the car's long axis (local x).
+   */
+  car(f: Frame, u: number, v: number, r: number, kind: ParkKind = 'lot', filled = true, home = -1, flip = true): void {
+    const p = toWorld(f, u, v);
+    let yaw = f.rot + r + Math.PI / 2;
+    if (flip && this.rng.chance(0.5)) yaw += Math.PI;
+    this.spots.push({ x: p.x, z: p.z, yaw, kind, filled, home });
   }
   /** Asphalt lot with painted stalls. Rows run along local x; cars nose towards the aisle. */
   parking(f: Frame, u: number, v: number, w: number, d: number, fill = 0.55, layer = 3): void {
@@ -417,7 +424,7 @@ class Generator {
     const u0 = -(n * SW) / 2;
     for (const row of rows) {
       for (let k = 0; k <= n; k++) this.mark(lot, u0 + k * SW, row.v, 0.14, SD - 0.4);
-      for (let k = 0; k < n; k++) if (this.rng.chance(fill)) this.car(lot, u0 + (k + 0.5) * SW, row.v + this.rng.range(-0.2, 0.2), row.dir > 0 ? -Math.PI / 2 : Math.PI / 2);
+      for (let k = 0; k < n; k++) this.car(lot, u0 + (k + 0.5) * SW, row.v + this.rng.range(-0.15, 0.15), row.dir > 0 ? -Math.PI / 2 : Math.PI / 2, 'lot', this.rng.chance(fill), -1, false);
     }
     if (w > 40) for (let k = -1; k <= 1; k += 2) this.P('lampPost', lot, (k * w) / 4, 0, 0, 1);
   }
@@ -615,7 +622,7 @@ class Generator {
     const pol: Frame = { x: 352, z: 74, rot: 0 };
     this.S(pol, 0, 0, { kind: 'police', w: 28, d: 16, h: 7.5, floors: 2, wall: 0xd9d9d4, roofColor: 0x5a5f6b, accent: 0x2f4a6b, sign: { text: 'POLICE', bg: 0x173a6b, fg: 0xffffff } });
     this.parking(pol, -22, -2, 16, 28, 0.7);
-    for (let k = 0; k < 3; k++) this.P('car', pol, -22 + this.rng.range(-3, 3), -10 + k * 8, Math.PI / 2, 1, 0x1f1f24);
+    for (let k = 0; k < 3; k++) this.car(pol, -22 + this.rng.range(-1, 1), -10 + k * 8, Math.PI / 2, 'police', true, -1, false);
   }
 
   mall(): void {
@@ -635,7 +642,7 @@ class Generator {
     for (const u of [-4, 12])
       for (const v of [3, 9]) {
         this.P('pump', f, u, v, 0, 1, brand.bg);
-        if (this.rng.chance(0.35)) this.car(f, u + (this.rng.chance(0.5) ? 3 : -3), v, 0);
+        this.car(f, u + (this.rng.chance(0.5) ? 3 : -3), v, 0, 'fuel', this.rng.chance(0.35));
       }
     this.S(f, 20, 18, { kind: 'sign', w: 2.6, d: 0.8, h: 8, solid: true, enterable: false, sign: { text: `${brand.text} 2.99`, bg: brand.bg, fg: brand.fg, at: 'pole' } }, false);
     this.P('vending', f, -2, -8, 0, 1, 0xd94848);
@@ -1018,13 +1025,14 @@ class Generator {
     const hu = -g * rng.range(1, 2.5);
     const roof = rng.chance(0.55) ? 'gable' : 'hip';
     this.S(f, hu, v, { kind: modest ? 'bungalow' : 'house', w: hw, d: hd, h: floors * 3.1, floors, roof, wall: rng.pick(HOUSE_WALLS), roofColor: rng.pick(HOUSE_ROOFS), trim: rng.pick(TRIMS.slice(0, 3)), accent: rng.pick(ACCENTS) });
+    const houseIdx = this.structures.length - 1;
     // Driveway to the road, garage and car.
     const du = hu + g * (hw / 2 + 2.2);
     const driveLen = D / 2 - (v - hd / 2) + toRoad;
     if (Math.abs(du) < w / 2 - 1.5) {
       this.pad('concrete', f, du, D / 2 + toRoad - driveLen / 2, 3.6, driveLen, 3);
       if (!modest && rng.chance(0.45) && Math.abs(du + g * 1.4) + 3.2 < w / 2) this.S(f, du + g * 0.6, v - hd / 2 + 3.6, { kind: 'garage', w: 6, d: 7, h: 3, roof: 'flat', wall: 0xf0ede4, roofColor: 0x8a8f96 });
-      if (rng.chance(0.6)) this.car(f, du, D / 2 - 4.5, Math.PI / 2 + (rng.chance(0.5) ? 0 : Math.PI));
+      this.car(f, du, D / 2 - 4.5, Math.PI / 2, 'home', rng.chance(0.6), houseIdx);
       if (modest && rng.chance(0.25)) this.P('boatTrailer', f, du, v, Math.PI / 2, 1, rng.pick([0xf4f1ea, 0x3aa0a0, 0xd94848]));
     }
     this.pad('concrete', f, hu, D / 2 - front / 2, 1.3, front, 3);
@@ -1138,7 +1146,7 @@ class Generator {
       const p = toWorld(f, w / 4, fv + 6);
       this.pools.push({ x: p.x, z: p.z, rot: f.rot, w: 9, d: 5 });
     }
-    for (let k = 0; k < 3; k++) this.car(f, rng.range(-w / 3, w / 3), fv + 6, 0);
+    for (let k = 0; k < 3; k++) this.car(f, (k - 1) * (w / 4), fv + 6, 0);
   }
 
   lotBeachBar(f: Frame, w: number, D: number): void {
@@ -1158,7 +1166,7 @@ class Generator {
     const sign = rng.chance(0.5) ? rng.pick([sc('STORAGE', 0xe0a030, 0x1f1f24), sc('SUPPLY CO', 0x2f4a6b, 0xffffff), sc('LUMBER', 0x6b4a3a, 0xf3e3a6), sc('MOVERS', 0xd94848, 0xffffff), sc('ICE CO', 0x5ab8ff, 0xffffff)]) : undefined;
     this.S(f, 0, -4, { kind: 'warehouse', w: w - 6, d: D - 14, h: rng.range(6.5, 9), roof: rng.chance(0.5) ? 'gable' : 'flat', wall: metal ? rng.pick([0xb8c4cc, 0xc9d0d6, 0xd6d0c4, 0x8fa8a0, 0xc2a888]) : rng.pick(BRICK), roofColor: 0x8a8f96, accent: rng.pick(ACCENTS), sign: sign ? { ...sign } : undefined, variant: metal ? 1 : 0 });
     for (let k = 0; k < rng.int(3, 8); k++) this.P(rng.pick<PropKind>(['crate', 'pallet', 'barrel', 'pallet']), f, rng.range(-w / 2 + 2, w / 2 - 2), D / 2 - rng.range(2, 6), rng.range(0, 3), 1, rng.pick([0xd94848, 0x2f6fb5, 0x3f9b62, 0xffb347]));
-    if (rng.chance(0.5)) this.car(f, rng.range(-w / 3, w / 3), D / 2 - 4, 0);
+    this.car(f, rng.range(-w / 3, w / 3), D / 2 - 4, 0, 'work', rng.chance(0.5));
     this.P('dumpster', f, -w / 2 + 2, D / 2 - 2, 0, 1, 0x2f4a6b);
     if (rng.chance(0.5)) this.fenceRect(f, 0, 0, w, D, 'chain', ['front']);
   }
@@ -1169,11 +1177,11 @@ class Generator {
     const s = rng.pick([sc('AUTO REPAIR', 0x2f4a6b, 0xffd24a), sc('CAR WASH', 0x5ab8ff, 0xffffff), sc('BODY SHOP', 0xd94848, 0xffffff), sc('USED CARS', 0xffd24a, 0xd94848)]);
     if (s.text === 'USED CARS') {
       this.S(f, -w / 2 + 6, -D / 2 + 5, { kind: 'shop', w: 9, d: 7, h: 3.4, wall: 0xf0ede4, roofColor: 0xa8a49c, accent: s.bg, sign: s });
-      for (let u = -w / 2 + 4; u < w / 2 - 2; u += 3.2) for (const v of [2, 9]) this.car(f, u, v, Math.PI / 2);
+      for (let u = -w / 2 + 4; u < w / 2 - 2; u += 3.2) for (const v of [2, 9]) this.car(f, u, v, Math.PI / 2, 'dealer', true, -1, false);
       for (let k = 0; k < 6; k++) this.P('flagpole', f, -w / 2 + k * (w / 5), D / 2 - 0.5, 0, 0.6);
     } else {
       this.S(f, 0, -D / 2 + 8, { kind: s.text === 'CAR WASH' ? 'carwash' : 'garage', w: w - 6, d: 14, h: 5, wall: rng.pick(SHOP_WALLS), roofColor: 0x8a8f96, accent: s.bg, sign: s, variant: 2 });
-      for (let k = 0; k < 3; k++) if (rng.chance(0.6)) this.car(f, -w / 2 + 5 + k * 9, 6, Math.PI / 2);
+      for (let k = 0; k < 3; k++) this.car(f, -w / 2 + 5 + k * 9, 6, Math.PI / 2, 'work', rng.chance(0.6));
       for (let k = 0; k < 4; k++) this.P('tire', f, w / 2 - 2, -2 + k * 1.2, 0, 1);
     }
   }
@@ -1184,8 +1192,11 @@ class Generator {
     const u = rng.range(-w / 2 + 3.5, -w / 2 + 5);
     this.S(f, u, -1, { kind: 'trailer', w: 4.4, d: rng.range(14, 18), h: 3, roof: rng.chance(0.4) ? 'shed' : 'flat', wall: rng.pick([0xf6f2ea, 0xd5e6ee, 0xf3e3a6, 0xdde8cc, 0xe8d3b0, 0xc9d9e8]), roofColor: 0xd6d0c4, accent: rng.pick(ACCENTS) });
     const pu = u + 6;
-    if (rng.chance(0.6)) this.car(f, pu, D / 2 - 4, Math.PI / 2);
-    else if (rng.chance(0.5)) this.P('boatTrailer', f, pu, D / 2 - 6, Math.PI / 2, 1, rng.pick([0xf4f1ea, 0x3aa0a0, 0xd94848, 0x2f6fb5]));
+    const parked = rng.chance(0.6);
+    this.car(f, pu, D / 2 - 4, Math.PI / 2, 'home', parked, this.structures.length - 1);
+    if (parked) {
+      /* car on the pad */
+    } else if (rng.chance(0.5)) this.P('boatTrailer', f, pu, D / 2 - 6, Math.PI / 2, 1, rng.pick([0xf4f1ea, 0x3aa0a0, 0xd94848, 0x2f6fb5]));
     if (rng.chance(0.5)) this.P('grill', f, pu, -2, 0, 1);
     for (let k = 0; k < rng.int(0, 3); k++) this.P(rng.pick<PropKind>(['tire', 'barrel', 'crate', 'bin']), f, rng.range(pu - 2, w / 2 - 1), rng.range(-D / 2 + 2, D / 2 - 6), rng.range(0, 6), 1);
     if (rng.chance(0.4)) this.fenceRect(f, 0, 0, w - 0.5, D - 0.5, 'chain', ['front']);
@@ -1212,7 +1223,8 @@ class Generator {
     this.disc('lawn', toWorld(f, 0, dv).x, toWorld(f, 0, dv).z, 3.6, 3, 0xb8e090);
     this.S(f, 0, dv, { kind: 'fountain', w: 4, d: 4, h: 1.6, solid: true, enterable: false }, false);
     this.pad('concrete', f, 0, (dv + D / 2) / 2 + 2, 4.5, D / 2 - dv, 3);
-    for (let k = 0; k < 2; k++) this.car(f, (k ? 1 : -1) * 6, dv, 0);
+    const mansion = this.structures.length - 2;
+    for (let k = 0; k < 2; k++) this.car(f, (k ? 1 : -1) * 6, dv, 0, 'home', true, this.structures[mansion]?.kind === 'mansion' ? mansion : -1);
     // Pool + pool house behind.
     const pp = toWorld(f, mw / 4, -D / 2 + 5);
     this.pools.push({ x: pp.x, z: pp.z, rot: f.rot, w: 12, d: 5 });
@@ -1404,33 +1416,5 @@ class Generator {
       this.Pw(kind, x, z, rng.range(0, 6), rng.range(0.8, 1.35), rng.pick([0xe06a8a, 0xffd24a, 0xffffff]));
       if (kind !== 'bush' && kind !== 'rock') this.reserve({ x, z, hw: 1.6, hd: 1.6, rot: 0 });
     }
-  }
-
-  // ---------------------------------------------------------------- traffic
-  traffic(): CarLoop[] {
-    const loops: CarLoop[] = [];
-    const LANE: Record<RoadType, number> = { highway: 7.1, avenue: 2.8, street: 2.2, rural: 1.8, dirt: 1.2 };
-    for (const route of TRAFFIC_ROUTES) {
-      const pts: P2[] = [];
-      let ok = true;
-      for (let i = 0; i < route.length - 1; i++) {
-        const u = route[i];
-        const v = route[i + 1];
-        const seg = this.roads.find((r) => r.a === u && r.b === v) ?? this.roads.find((r) => r.a === v && r.b === u);
-        if (!seg) {
-          ok = false;
-          break;
-        }
-        const path = seg.a === u ? seg.pts : [...seg.pts].reverse();
-        const lane = offsetPath(path, LANE[seg.type]);
-        for (const p of lane) if (!pts.length || dist(pts[pts.length - 1], p) > 1.5) pts.push(p);
-      }
-      if (!ok || pts.length < 3) continue;
-      if (dist(pts[0], pts[pts.length - 1]) < 1.5) pts.pop();
-      let length = 0;
-      for (let k = 0; k < pts.length; k++) length += dist(pts[k], pts[(k + 1) % pts.length]);
-      loops.push({ points: pts, length });
-    }
-    return loops;
   }
 }
