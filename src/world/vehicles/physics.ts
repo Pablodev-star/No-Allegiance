@@ -176,6 +176,12 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
 
   const L = b.zf - b.zr;
   const mu = p.grip * surf.grip;
+  // Lever arms from the centre of gravity, which sits where the static load
+  // split puts it (a nose-heavy car has its CG towards the front axle, so the
+  // front saturates first and it understeers instead of spinning).
+  const cgZ = b.zr + b.front * L;
+  const armF = b.zf - cgZ;
+  const armR = b.zr - cgZ;
   // ------------------------------------------------------ load transfer
   const shift = (m * b.ax * p.cg) / Math.max(1.5, L);
   const Nf = Math.max(0.15 * m * G, m * G * b.front - shift);
@@ -207,8 +213,8 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
   const roll = (0.012 + surf.drag * 0.02) * m * G * sgn + 0.42 * vf * Math.abs(vf) * (m / 1400) * (45 / Math.max(30, p.top)) ** 2 * 0.6;
   // ------------------------------------------------------------- lateral
   const Ca = 7.5;
-  const vlatF = vs + b.w * b.zf;
-  const vlatR = vs + b.w * b.zr;
+  const vlatF = vs + b.w * armF;
+  const vlatR = vs + b.w * armR;
   const sd = Math.sin(b.steer);
   const cd = Math.cos(b.steer);
   const vlongW = vf * cd + vlatF * sd;
@@ -218,6 +224,11 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
   const aR = Math.atan2(vlatR, denom);
   // Rear grip falls away with the handbrake and with power on a sliding tail.
   let rearMu = mu;
+  // Stability margin: the rear holds a little more than the front, so ordinary
+  // corners grip (and push wide when overdone). Once the handbrake has broken
+  // the tail loose the margin fades, so a held slide can be steered on power.
+  const stab = hand ? 1 : 1 + 0.32 * (1 - clamp((b.drift - 0.25) / 0.5, 0, 1));
+  rearMu *= stab;
   if (hand) rearMu *= 0.42;
   if (b.drift > 0.2 && c.throttle > 0.3 && drive !== 'fwd') rearMu *= 0.86;
   let Fyf = -mu * Nf * Math.tanh(aF * Ca);
@@ -229,7 +240,7 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
     return [fxC, clamp(fy, -rem, rem)];
   };
   [Fxf, Fyf] = circle(Fxf, Fyf, mu * Nf * 1.05);
-  [Fxr, Fyr] = circle(Fxr, Fyr, (hand ? rearMu : mu) * Nr * 1.05);
+  [Fxr, Fyr] = circle(Fxr, Fyr, rearMu * Nr * 1.05);
   if (inAir) {
     Fxf = Fxr = Fyf = Fyr = 0;
   }
@@ -238,7 +249,7 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
   const Fs = Fxf * sd + Fyf * cd;
   const Ftot = Ff + Fxr - (inAir ? 0 : roll);
   const Stot = Fs + Fyr;
-  let torque = b.zf * Fs + b.zr * Fyr;
+  let torque = armF * Fs + armR * Fyr;
   // Yaw damping keeps spins readable.
   torque -= b.w * b.inertia * (0.35 + (assist > 0 && !hand ? 0.5 * b.drift : 0));
 
@@ -492,6 +503,17 @@ function toLocalB(b: Body, x: number, z: number): [number, number] {
 }
 
 /** Resolves a body against an immovable box; returns the impact if any. */
+/** Closing speed (m/s, ≥ 0) if the body touches a static box, else null. Changes nothing. */
+export function closingSpeed(b: Body, box: Box): number | null {
+  const ct = boxContact(bodyBox(b), box);
+  if (!ct) return null;
+  const rx = ct.px - b.x;
+  const rz = ct.pz - b.z;
+  const vpx = b.vx + b.w * rz;
+  const vpz = b.vz - b.w * rx;
+  return Math.max(0, -(vpx * ct.nx + vpz * ct.nz));
+}
+
 export function collideStatic(b: Body, box: Box, restitution = 0.18, friction = 0.35): Impact | null {
   const ct = boxContact(bodyBox(b), box);
   if (!ct) return null;

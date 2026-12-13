@@ -979,3 +979,26 @@ export function pickPaint(spec: VehicleSpec, rand: () => number): { primary: num
 
 /** Trailers a semi can pull: one or two. */
 export const TRAILER_SETS: string[][] = [['box48'], ['box28'], ['tanker'], ['box28', 'box28']];
+
+/** How valuable (and well locked) a vehicle is: 0 = beater … 4 = supercar. */
+export function vehicleTier(spec: VehicleSpec): number {
+  switch (spec.cls) {
+    case 'sedan':
+    case 'wagon':
+    case 'suv':
+      return 1;
+    case 'coupe':
+    case 'muscle':
+    case 'limo':
+    case 'ambulance':
+      return 2;
+    case 'luxury':
+    case 'sports':
+    case 'police':
+      return 3;
+    case 'super':
+      return 4;
+    default:
+      return 0;
+  }
+}

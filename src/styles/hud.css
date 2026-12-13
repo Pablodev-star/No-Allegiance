@@ -791,3 +791,164 @@
 :root[data-hud='minimal'] .hud-gps__info {
   display: none;
 }
+
+/* --- Phase 4: wanted level, weapon, lock minigame, weapon wheel -------- */
+
+.hud-wanted.is-wanted {
+  opacity: 1;
+}
+.hud-wanted.is-wanted .hud-wanted__star {
+  color: var(--warn);
+}
+.hud-wanted.is-blink .hud-wanted__star {
+  color: var(--paper-dim);
+  opacity: 0.35;
+}
+.hud-wanted.is-up {
+  animation: starsUp 0.9s steps(6);
+}
+@keyframes starsUp {
+  0%, 40% { transform: scale(1.35); filter: brightness(1.6); }
+  100% { transform: none; }
+}
+.hud-weapon__text {
+  display: grid;
+  justify-items: end;
+}
+.hud-weapon__name {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.hud-weapon__iconwrap {
+  display: grid;
+}
+
+.lock {
+  position: absolute;
+  left: 50%;
+  bottom: 24%;
+  width: min(70vw, calc(var(--u) * 140));
+  transform: translateX(-50%);
+  display: grid;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 3) calc(var(--u) * 4);
+  background: rgba(7, 6, 13, 0.82);
+  clip-path: var(--corners-s);
+  opacity: 0;
+  visibility: hidden;
+  text-align: center;
+}
+.lock.is-on {
+  opacity: 1;
+  visibility: visible;
+}
+.lock.is-bad {
+  background: rgba(90, 10, 24, 0.88);
+}
+.lock.is-good {
+  background: rgba(14, 70, 30, 0.88);
+}
+.lock__label {
+  font-size: var(--fs-m);
+  color: var(--paper);
+  text-transform: uppercase;
+}
+.lock__bar {
+  position: relative;
+  height: calc(var(--u) * 7);
+  background: var(--ink-600);
+  box-shadow: inset 0 0 0 var(--u) var(--ink-950);
+}
+.lock__red,
+.lock__green {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.lock__red {
+  background: var(--bad);
+}
+.lock__green {
+  background: var(--good);
+}
+.lock__marker {
+  position: absolute;
+  top: calc(var(--u) * -1.5);
+  bottom: calc(var(--u) * -1.5);
+  width: calc(var(--u) * 1.5);
+  margin-left: calc(var(--u) * -0.75);
+  background: var(--paper);
+  box-shadow: 0 0 0 var(--u) var(--ink-950);
+}
+.lock__pips {
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--u) * 2);
+}
+.lock__pip {
+  width: calc(var(--u) * 3);
+  height: calc(var(--u) * 3);
+  background: var(--ink-500);
+}
+.lock__pip.is-done {
+  background: var(--good);
+}
+.lock__hint {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.wheel {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(7, 6, 13, 0.25) 0%, rgba(7, 6, 13, 0.7) 70%);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s steps(3);
+}
+.wheel.is-on {
+  opacity: 1;
+  visibility: visible;
+}
+.wheel__slot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: var(--u);
+  min-width: calc(var(--u) * 26);
+  padding: calc(var(--u) * 2);
+  background: rgba(22, 19, 42, 0.9);
+  clip-path: var(--corners-s);
+  color: var(--paper-dim);
+}
+.wheel__slot.is-current {
+  box-shadow: inset 0 0 0 var(--u) var(--ink-400);
+}
+.wheel__slot.is-sel {
+  background: var(--accent);
+  color: var(--paper);
+  transform: translate(-50%, -50%) scale(1.12);
+}
+.wheel__icon {
+  width: calc(var(--u) * 9) !important;
+  height: calc(var(--u) * 9) !important;
+}
+.wheel__name {
+  font-size: var(--fs-s);
+  text-transform: uppercase;
+}
+.wheel__ammo {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.wheel__center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: var(--fs-l);
+  color: var(--paper);
+  text-transform: uppercase;
+}

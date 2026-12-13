@@ -56,6 +56,8 @@ export class Vehicle {
   hazard = false;
   /** 0 off, 1 lights, 2 lights + siren. */
   siren = 0;
+  /** Stability help for AI (police at five stars drive like the player can). */
+  assist = 0;
   horn = false;
   /** Headlights: auto follows the time of day, or forced on/off by the player. */
   headMode: 'auto' | 'on' | 'off' = 'auto';

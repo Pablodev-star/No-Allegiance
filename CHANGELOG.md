@@ -2,6 +2,35 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] — Phase 4: Crime, combat and police
+
+### Added
+- Fighting on foot: one attack key throws a random slap, punch or kick at whoever is nearest, or where you face.
+- People have hidden health that varies a little from person to person. Hit them and they fight back or run, depending on how brave they are and on whether you are in a car or armed.
+- Death: people fall with an animation, lie there for a while, then fade out. A week of game time later they are back in their routine as if nothing happened.
+- Pedestrians dive out of the way of fast cars, towards the nearest side. A hit still hurts, depending on speed and on where they were struck, and can kill.
+- Weapons, all with their own voxel models: fists, ball bat, knife, pistol, revolver, SMG, pump shotgun, assault rifle, sniper rifle, dynamite and TNT charges. Guns aim at the mouse, with generous hit chances for the player and fairer ones for NPCs. Clips, reloading and ammo live in the inventory.
+- A weapon wheel (hold `C`) that slows time while it is open.
+- A new game starts with a basic pistol and a few rounds; older saves get them too.
+- Wanted stars. Crimes only count if someone notices: a passer-by, the owner, the victim, a driver going past or the police. Witnesses call it in after a short delay. Each crime has its own star cap, so knocking down a lamp post is worth one star, a spree of vandalism two at most.
+- Escaping: get away from the scene, out of sight, and the stars wear off over time (slower for worse crimes). Calm driving, changing cars unseen and hiding indoors all help; being seen resets the clock. The game cannot be saved while you are wanted.
+- Police that scale with the stars: a few patrol cars that follow the rules at one star; faster, siren-on, light-running units at more; roadblocks ahead of you, flanking and boxing you in at four; at five, many units that drift, ram, dodge traffic and cut you off. Officers get out and run at you with long stamina, and they shoot at three stars or more.
+- Being arrested: officers who reach you cuff you, and the last save is loaded, so anything gained while wanted is lost.
+- Breakable street furniture: fences, lamp posts, benches, bins, hydrants (with a jet of water), signs and more topple when hit hard enough for what they are; otherwise the car stops and takes a little damage. Broken things count as vandalism and come back later.
+- Car theft is harder: a lock-picking minigame with a moving marker. Tap in the green to open it, tap in the red to start again. Pricier cars have a smaller green, more red, a faster marker and sometimes two locks in a row. Being seen while picking is a crime too.
+- Carjacking: walk up to an occupied car that is stopped or crawling and you pull the driver out and take it. Always reported, but no minigame. Expensive cars add a star, whether stolen quietly and seen, or carjacked.
+- Walk-in shops, with no loading: every shop, store, diner, restaurant and bar has a furnished interior. Step inside and the roof and walls near the camera are cut away.
+- Opening hours per kind of place, with an OPEN / CLOSED sign at the door; the lights go off when it closes, and if you are still inside you are shown out with a quick fade.
+- Clerks are residents with real shifts: weekday and weekend crews, early and late. The one on shift stands at the till, and on their day off you might see them at the beach. Regulars drop in when their routine says so.
+- Buying at the counter through dialogue choices, priced against your money: weapons and ammunition at the gun store and pawn shops, explosives at the fireworks store, snacks, drinks and bandages at marts, pharmacies, diners and bars.
+- New sounds: punches, slaps, gunshots per weapon, ricochets, reloads, screams, a radio squawk when the police are called, cuffs, the lock minigame and purchases.
+- New controls: attack (`F` / left mouse), weapon wheel (`C`), reload (`Z`), with gamepad buttons.
+
+### Changed
+- Driving: drifting takes more than a normal turn now, for you and for AI drivers.
+- While driving, the camera slowly turns to follow the car's heading instead of being rotated with `Q` / `R`.
+- Cars that are hit keep their momentum and slide on instead of stopping dead.
+
 ## [0.3.0] — Phase 3: Driving and the living city
 
 ### Added

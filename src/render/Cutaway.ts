@@ -11,11 +11,15 @@ export const CUTAWAY = {
   uCutDepth: { value: 0 },
   uCutRadius: { value: 0 },
   uCutMinY: { value: 0.45 },
+  /** Room cut: centre x/z and cos/sin of the building's yaw. */
+  uRoomA: { value: new THREE.Vector4() },
+  /** Room cut: half width, half depth, wall cut height, roof line (0 = off). */
+  uRoomB: { value: new THREE.Vector4() },
 };
 
 const VERT_PARS = /* glsl */ `
 varying vec3 vCutView;
-varying float vCutWorldY;
+varying vec3 vCutWorld;
 `;
 
 const VERT_MAIN = /* glsl */ `
@@ -25,14 +29,16 @@ const VERT_MAIN = /* glsl */ `
   cutW = instanceMatrix * cutW;
   #endif
   cutW = modelMatrix * cutW;
-  vCutWorldY = cutW.y;
+  vCutWorld = cutW.xyz;
   vCutView = (viewMatrix * cutW).xyz;
 }
 `;
 
 const FRAG_PARS = /* glsl */ `
 varying vec3 vCutView;
-varying float vCutWorldY;
+varying vec3 vCutWorld;
+uniform vec4 uRoomA;
+uniform vec4 uRoomB;
 uniform vec2 uCutCenter;
 uniform float uCutDepth;
 uniform float uCutRadius;
@@ -45,7 +51,16 @@ float cutBayer(vec2 p) {
 `;
 
 const FRAG_MAIN = /* glsl */ `
-if (uCutRadius > 0.0 && vCutWorldY > uCutMinY && vCutView.z > uCutDepth) {
+if (uRoomB.x > 0.0 && vCutWorld.y > uRoomB.z) {
+  vec2 rd = vCutWorld.xz - uRoomA.xy;
+  float rlx = rd.x * uRoomA.z - rd.y * uRoomA.w;
+  float rlz = rd.x * uRoomA.w + rd.y * uRoomA.z;
+  float ex = abs(rlx) - uRoomB.x;
+  float ez = abs(rlz) - uRoomB.y;
+  // The shell (walls, roof, what sits on it) goes; what stands inside stays.
+  if (ex < 0.14 && ez < 0.14 && (ex > -0.4 || ez > -0.4 || vCutWorld.y > uRoomB.w)) discard;
+}
+if (uCutRadius > 0.0 && vCutWorld.y > uCutMinY && vCutView.z > uCutDepth) {
   float cutD = length(vCutView.xy - uCutCenter) / uCutRadius;
   if (cutD < 0.72 + cutBayer(gl_FragCoord.xy) * 0.28) discard;
 }
@@ -91,4 +106,14 @@ export function setCutaway(camera: THREE.Camera, at: THREE.Vector3, radius: numb
 
 export function disableCutaway(): void {
   CUTAWAY.uCutRadius.value = 0;
+}
+
+/** Opens up one building (box in world space) so its interior shows. */
+export function setRoomCut(x: number, z: number, rot: number, hw: number, hd: number, cutY: number, roofY: number): void {
+  CUTAWAY.uRoomA.value.set(x, z, Math.cos(rot), Math.sin(rot));
+  CUTAWAY.uRoomB.value.set(hw, hd, cutY, roofY);
+}
+
+export function clearRoomCut(): void {
+  CUTAWAY.uRoomB.value.set(0, 0, 0, 0);
 }

@@ -3,7 +3,8 @@ import type { App } from '@/App';
 import type { GameSession, SavedVehicle } from './GameSession';
 import type { Interactable } from './Sandbox';
 import { Vehicle, LOW_FUEL, LOW_HEALTH } from './vehicles/Vehicle';
-import { VEHICLE_BY_ID, vehicleName } from './vehicles/catalog';
+import { VEHICLE_BY_ID, vehicleName, vehicleTier } from './vehicles/catalog';
+import type { CrimeKind } from './crime/Wanted';
 import type { VehicleSystem } from './vehicles/VehicleSystem';
 import type { HitResult } from './vehicles/Vehicle';
 import { clamp } from '@/core/math';
@@ -19,7 +20,15 @@ export interface DriverHost {
   shake(amount: number): void;
   /** Opens the pump attendant's conversation for this car. */
   refuel(car: Vehicle): void;
+  /** Runs the lock minigame for a locked car; `done` when it opens. */
+  lockpick(v: Vehicle, done: () => void): void;
+  crime(kind: CrimeKind, x: number, z: number, bonus?: number): void;
+  /** Plays a one-shot move on the player's character. */
+  act(kind: 'grab'): void;
 }
+
+/** Most a car can be moving and still be carjacked (m/s). */
+export const JACK_SPEED = 2.2;
 
 type Phase = 'foot' | 'enter' | 'drive' | 'exit';
 
@@ -56,6 +65,10 @@ export class PlayerVehicle {
   private pumps: { x: number; z: number }[];
   private offs: (() => void)[] = [];
   private healthWarned = false;
+  /** Cars whose lock the player has beaten. */
+  private unlocked = new WeakSet<Vehicle>();
+  /** The current entry is a carjacking. */
+  private jacking = false;
 
   constructor(
     private app: App,
@@ -70,7 +83,17 @@ export class PlayerVehicle {
       verb: 'Steal',
       label: '',
       enabled: () => this.phase === 'foot' && !!this.near,
-      onInteract: () => this.near && this.enter(this.near),
+      onInteract: () => {
+        const v = this.near;
+        if (!v) return;
+        if (v.occupant === 'ai') this.enter(v, true);
+        else if (v.playerOwned || this.unlocked.has(v) || !v.drivable) this.enter(v);
+        else
+          this.host.lockpick(v, () => {
+            this.unlocked.add(v);
+            if (this.near === v || Math.hypot(v.body.x - this.host.pos.x, v.body.z - this.host.pos.z) < 4) this.enter(v);
+          });
+      },
     };
     this.hoodIt = {
       id: 'veh:hood',
@@ -145,14 +168,16 @@ export class PlayerVehicle {
       }
     }
     if (bp < 3.2 && this.pumpCar()) out.push(this.pumpIt);
-    const v = this.sys.closest(p.x, p.z, 7, (o) => !o.isTrailer && o.occupant === null && o.view !== null && o.condition !== 'exploded' && o.condition !== 'sunk');
+    const jackable = (o: Vehicle) => o.occupant === 'ai' && o.speed < JACK_SPEED && o.condition === 'ok' && !o.tractor && !o.isTrailer && o.spec.cls !== 'semi';
+    const v = this.sys.closest(p.x, p.z, 7, (o) => !o.isTrailer && (o.occupant === null || jackable(o)) && o.view !== null && o.condition !== 'exploded' && o.condition !== 'sunk');
     this.near = v;
     if (!v) return out;
-    const enterable = v.drivable && (!v.engineOn || v.playerOwned) && v.spec.doors.length > 0;
+    const jack = v.occupant === 'ai';
+    const enterable = v.drivable && (!v.engineOn || v.playerOwned || jack) && v.spec.doors.length > 0;
     if (enterable) {
-      const d = this.nearestDoor(v);
+      const d = jack ? 0 : this.nearestDoor(v);
       this.doorPoint(v, d, this.enterIt.position);
-      this.enterIt.verb = v.playerOwned ? 'Get in' : 'Steal';
+      this.enterIt.verb = jack ? 'Carjack' : v.playerOwned || this.unlocked.has(v) ? 'Get in' : 'Steal';
       this.enterIt.label = vehicleName(v.spec);
       out.push(this.enterIt);
     }
@@ -208,18 +233,23 @@ export class PlayerVehicle {
 
   // ------------------------------------------------------------ enter/exit
 
-  enter(v: Vehicle): void {
+  enter(v: Vehicle, jack = false): void {
     if (this.phase !== 'foot') return;
     this.car = v;
     this.phase = 'enter';
     this.t = 0;
-    this.door = this.nearestDoor(v);
+    this.jacking = jack;
+    // Carjackers go for the driver's door.
+    this.door = jack ? 0 : this.nearestDoor(v);
     this.from.copy(this.host.pos);
     this.doorPoint(v, this.door, this.stand);
     v.controls.handbrake = true;
     if (!v.playerOwned) {
       this.session.data.stats.stolen++;
       this.app.bus.emit('vehicle:stolen', v.spec.id);
+      const bonus = vehicleTier(v.spec) >= 3 ? 1 : 0;
+      // Carjacking is always reported (the driver calls it in); quiet theft only if seen.
+      if (!jack) this.host.crime('theft', v.body.x, v.body.z, bonus);
     }
   }
 
@@ -365,6 +395,27 @@ export class PlayerVehicle {
     if (t < dt * 1.5) {
       v.view?.openDoor(this.door, true);
       this.app.audio.play('doorOpen');
+      if (this.jacking) {
+        v.controls = { throttle: 0, brake: 1, steer: 0, handbrake: true };
+        this.sys.drivers.delete(v);
+        this.host.act('grab');
+      }
+    }
+    // Carjacking: drag the driver out, throw them down, then get in.
+    if (this.jacking) {
+      v.controls.brake = 1;
+      if (t > 0.3 && v.occupant === 'ai') {
+        this.app.world.population.ejectDriver(v, p);
+        this.app.audio.play('grunt', { volume: 0.7 });
+        this.app.audio.play('thud', { volume: 0.5 });
+        this.host.crime('carjack', v.body.x, v.body.z, vehicleTier(v.spec) >= 3 ? 1 : 0);
+      }
+      if (t < 0.75) return;
+      if (t < 0.75 + dt * 1.5) {
+        this.jacking = false;
+        this.t -= 0.75 - dt * 2;
+      }
+      return;
     }
     if (t > 0.42 && v.occupant !== 'player') {
       v.occupant = 'player';

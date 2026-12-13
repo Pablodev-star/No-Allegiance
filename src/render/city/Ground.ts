@@ -560,10 +560,11 @@ export class GroundBuilder {
 
 // ------------------------------------------------------------------ fences
 /** Appends a fence to `solid` (opaque parts) and `chain` (see-through mesh). */
-export function buildFence(f: Fence, solid: MeshBuilder, chain: MeshBuilder): void {
+export function buildFence(f: Fence, solid: MeshBuilder, chain: MeshBuilder, skip?: (seg: number) => boolean): void {
   const pts = f.closed ? [...f.pts, f.pts[0]] : f.pts;
   const col = f.color !== undefined ? hex(f.color) : null;
   for (let i = 0; i < pts.length - 1; i++) {
+    if (skip?.(i)) continue;
     const a = pts[i];
     const b = pts[i + 1];
     const len = dist(a, b);

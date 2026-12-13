@@ -123,6 +123,14 @@ export class CityScene {
   private cloudData: { x: number; z: number; s: number }[] = [];
   private atlas = new SignAtlas();
   private mats = new Map<string, THREE.Material>();
+  /** Instance slots of each prop (by index in city.props), for knocking them down. */
+  private propSlots: { mesh: THREE.InstancedMesh; i: number; m: THREE.Matrix4; fx: boolean }[][] = [];
+  private tintMats = new Map<number, THREE.Material>();
+  /** Fences, rebuilt per chunk when a segment is broken. */
+  private fenceChunks = new Map<string, { fences: number[]; meshes: THREE.Mesh[] }>();
+  private fenceOf: string[] = [];
+  private brokenFence = new Map<number, Set<number>>();
+  private chainMat!: THREE.Material;
 
   constructor(readonly city: CityData) {
     this.buildGround();
@@ -281,13 +289,18 @@ export class CityScene {
       M.makeRotationY(b.rot).setPosition(b.x, 0, b.z);
       tmp.merge(chunkAt(b.x, b.z).kit, M);
     }
-    for (const f of this.city.fences) {
-      if (f.pts.length < 2) continue;
-      const c = chunkAt(f.pts[0].x, f.pts[0].z);
-      buildFence(f, c.kit.g('plain'), c.chain);
-    }
     // All atlas entries exist now: the sign material can take its texture.
     const chainMat = new THREE.MeshBasicMaterial({ map: CHAIN, color: 0xb8c0c8, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
+    this.chainMat = chainMat;
+    this.city.fences.forEach((f, i) => {
+      if (f.pts.length < 2) return;
+      const key = `${Math.floor((f.pts[0].x + HALF) / CHUNK)},${Math.floor((f.pts[0].z + HALF) / CHUNK)}`;
+      let c = this.fenceChunks.get(key);
+      if (!c) this.fenceChunks.set(key, (c = { fences: [], meshes: [] }));
+      c.fences.push(i);
+      this.fenceOf[i] = key;
+    });
+    for (const key of this.fenceChunks.keys()) this.buildFenceChunk(key);
     for (const c of chunks.values()) {
       for (const [k, mb] of c.kit.entries()) {
         if (mb.empty) continue;
@@ -298,15 +311,84 @@ export class CityScene {
     }
   }
 
+  private buildFenceChunk(key: string): void {
+    const c = this.fenceChunks.get(key)!;
+    for (const m of c.meshes) {
+      this.group.remove(m);
+      m.geometry.dispose();
+    }
+    c.meshes = [];
+    const solid = new MeshBuilder();
+    const chain = new MeshBuilder();
+    for (const i of c.fences) {
+      const broken = this.brokenFence.get(i);
+      buildFence(this.city.fences[i], solid, chain, broken ? (k) => broken.has(k) : undefined);
+    }
+    if (!solid.empty) c.meshes.push(this.add(solid.build(), this.kitMat('plain')));
+    if (!chain.empty) c.meshes.push(this.add(chain.build(), this.chainMat, false));
+    for (const m of c.meshes) {
+      m.receiveShadow = true;
+      m.castShadow = m.userData.castShadow !== false;
+    }
+  }
+
+  /** Shows or hides one segment of a fence (knocked down by a car or a blast). */
+  setFenceBroken(fence: number, seg: number, broken: boolean): void {
+    let set = this.brokenFence.get(fence);
+    if (!set) this.brokenFence.set(fence, (set = new Set()));
+    if (broken === set.has(seg)) return;
+    if (broken) set.add(seg);
+    else set.delete(seg);
+    const key = this.fenceOf[fence];
+    if (key) this.buildFenceChunk(key);
+  }
+
+  /** Hides (knocked over) or restores a prop's instances. */
+  setPropHidden(index: number, hidden: boolean): void {
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (const s of this.propSlots[index] ?? []) {
+      s.mesh.setMatrixAt(s.i, hidden ? zero : s.m);
+      s.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /** A loose copy of a prop (same geometry and colours) to animate as it falls. */
+  propCopy(index: number): THREE.Group | null {
+    const slots = this.propSlots[index];
+    if (!slots) return null;
+    const g = new THREE.Group();
+    const p = this.city.props[index];
+    for (const s of slots) {
+      if (s.fx) continue;
+      let mat = s.mesh.material as THREE.Material;
+      if (s.mesh.instanceColor) {
+        const hexc = p.c ?? 0xffffff;
+        let m = this.tintMats.get(hexc);
+        if (!m) {
+          m = toon({ vertexColors: true, color: hexc });
+          this.tintMats.set(hexc, m);
+        }
+        mat = m;
+      }
+      const mesh = new THREE.Mesh(s.mesh.geometry, mat);
+      mesh.castShadow = true;
+      g.add(mesh);
+    }
+    g.position.set(p.x, p.y ?? 0, p.z);
+    g.rotation.y = p.r;
+    g.scale.setScalar(p.s);
+    return g;
+  }
+
   // --------------------------------------------------------------- props
   private buildProps(): void {
-    const groups = new Map<string, Prop[]>();
-    for (const p of this.city.props) {
+    const groups = new Map<string, { p: Prop; idx: number }[]>();
+    this.city.props.forEach((p, idx) => {
       const key = `${p.k}|${Math.floor((p.x + HALF) / PROP_CHUNK)},${Math.floor((p.z + HALF) / PROP_CHUNK)}`;
       let g = groups.get(key);
       if (!g) groups.set(key, (g = []));
-      g.push(p);
-    }
+      g.push({ p, idx });
+    });
     const geos = new Map<PropKind, { g: PropGeo; base?: THREE.BufferGeometry; tint?: THREE.BufferGeometry; lamp?: THREE.BufferGeometry; pool?: THREE.BufferGeometry }>();
     const getGeo = (k: PropKind) => {
       let e = geos.get(k);
@@ -341,12 +423,13 @@ export class CityScene {
       const e = getGeo(k);
       const mk = (geo: THREE.BufferGeometry, mat: THREE.Material, tinted: boolean, fx = false) => {
         const mesh = new THREE.InstancedMesh(geo, mat, items.length);
-        items.forEach((p, i) => {
+        items.forEach(({ p, idx }, i) => {
           q.setFromAxisAngle(up, p.r);
           pos.set(p.x, p.y ?? 0, p.z);
           scl.setScalar(p.s);
           m.compose(pos, q, scl);
           mesh.setMatrixAt(i, m);
+          (this.propSlots[idx] ??= []).push({ mesh, i, m: m.clone(), fx });
           if (tinted) mesh.setColorAt(i, col.setHex(p.c ?? 0xffffff));
         });
         mesh.instanceMatrix.needsUpdate = true;

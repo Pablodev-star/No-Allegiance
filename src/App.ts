@@ -77,6 +77,8 @@ export class App {
   private fpsTime = 0;
   private autosaveTimer = 0;
   ready = false;
+  /** Slow motion during gameplay (the weapon wheel). */
+  timeScale = 1;
 
   constructor(readonly root: HTMLElement) {
     const canvas = root.querySelector<HTMLCanvasElement>('#world')!;
@@ -267,9 +269,18 @@ export class App {
     return true;
   }
 
+  /** Saving is locked while the police are after the player. */
+  get canSave(): boolean {
+    return !this.sandbox?.wanted.active;
+  }
+
   saveGame(slot: SlotId, notify = true): SaveMeta | null {
     const s = this.session;
     if (!s || !this.sandbox) return null;
+    if (!this.canSave) {
+      if (notify) this.notify.toast({ kind: 'warning', title: 'Can\'t save now', body: 'Lose the police first.', icon: 'star' });
+      return null;
+    }
     this.sandbox.writeToSession();
     const thumb = this.renderer.capture(this.scene, this.rig, 192);
     const d = this.cityQuery.district(s.data.position.x, s.data.position.z);
@@ -388,11 +399,12 @@ export class App {
     }
 
     const paused = this.screens.pausesGame;
+    const gdt = this.mode === 'game' ? dt * this.timeScale : dt;
     if (this.mode === 'game' && this.sandbox) {
-      this.sandbox.update(paused ? 0 : dt, paused);
+      this.sandbox.update(paused ? 0 : gdt, paused);
       if (!paused && this.settings.gameplay.autosave) {
         this.autosaveTimer += dt;
-        if (this.autosaveTimer > 180) {
+        if (this.autosaveTimer > 180 && this.canSave) {
           this.autosaveTimer = 0;
           this.saveGame('auto', true);
         }
@@ -401,7 +413,7 @@ export class App {
       this.director.update(dt);
     }
 
-    const worldDt = this.mode === 'game' && paused ? 0 : dt;
+    const worldDt = this.mode === 'game' && paused ? 0 : gdt;
     if (this.view === 'studio' && this.studio) {
       this.studio.update(dt);
       this.renderer.fade = 0;

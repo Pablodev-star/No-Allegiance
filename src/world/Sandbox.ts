@@ -17,8 +17,19 @@ import { DialogueScreen } from '@/ui/screens/DialogueScreen';
 import { nextWeather } from './weather';
 import { PlayerVehicle } from './PlayerVehicle';
 import { Gps } from './Gps';
-import { vehicleName } from './vehicles/catalog';
+import { vehicleName, vehicleTier } from './vehicles/catalog';
 import type { Vehicle } from './vehicles/Vehicle';
+import { Combat } from './combat/Combat';
+import { Wanted, type CrimeKind } from './crime/Wanted';
+import { Police } from './police/Police';
+import { Destruction } from './Destruction';
+import { LockMinigame } from '@/ui/hud/LockMinigame';
+import { WeaponWheel } from '@/ui/hud/WeaponWheel';
+import { WEAPONS } from '@/data/weapons';
+import type { Actor } from './people/Population';
+import { Interiors, type Shop } from './interiors/Interiors';
+import { clockText, type StockItem } from './interiors/shops';
+import { shopDialogue, type ShopOffer } from '@/data/dialogues';
 
 export interface Interactable {
   id: string;
@@ -79,6 +90,22 @@ export class Sandbox {
   private downTimer = 0;
   private hurtCooldown = 0;
   private camLead = new THREE.Vector2();
+  readonly combat: Combat;
+  readonly wanted: Wanted;
+  readonly police: Police;
+  readonly destruction: Destruction;
+  readonly interiors: Interiors;
+  private lock: LockMinigame;
+  private wheel: WeaponWheel;
+  private lockCar: Vehicle | null = null;
+  private lockReport = 0;
+  private bustT = 0;
+  /** Seconds the player has been out of trouble driving calmly. */
+  private calmT = 0;
+  /** Camera yaw that follows the car while driving. */
+  private carYaw = 0;
+  private following = false;
+  private settle = 0;
 
   constructor(
     private app: App,
@@ -122,7 +149,84 @@ export class Sandbox {
       freeSpot: (x, z) => this.freeSpot(x, z),
       shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k)),
       refuel: (car) => this.refuel(car),
+      lockpick: (v, done) => this.startLock(v, done),
+      crime: (kind, x, z, bonus) => this.crime(kind, x, z, undefined, bonus),
+      act: (k) => this.player.play(k),
     });
+    // Crime, combat and the police.
+    const pop = app.world.population;
+    pop.deadUntil.clear();
+    for (const [id, until] of d.dead) pop.deadUntil.set(id, until);
+    this.wanted = new Wanted(pop);
+    this.combat = new Combat(app, session, {
+      pos: this.pos,
+      get heading() {
+        return self.heading;
+      },
+      set heading(v: number) {
+        self.heading = v;
+      },
+      model: this.player,
+      canAct: () => this.canAct(),
+      crime: (kind, x, z, victim) => this.crime(kind, x, z, victim),
+      hurtPlayer: (n, cause) => this.hurt(n, cause),
+      shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k * app.settings.accessibility.screenShake)),
+      blast: (x, z, r) => this.destruction.blast(x, z, r, true),
+    });
+    this.destruction = new Destruction(app);
+    this.destruction.onBreak = (_c, player, x, z) => player && this.crime('vandal', x, z);
+    this.interiors = new Interiors(app, {
+      pos: this.pos,
+      inCar: () => this.drive.inVehicle,
+      armed: () => this.combat.showingGun,
+      watched: () => this.wanted.recentlySeen,
+    });
+    this.interiors.events = {
+      closed: (shop) => {
+        const p = shop.prof;
+        const next = p.days.some((d) => d) ? `Opens again at ${clockText(p.open)}.` : '';
+        app.notify.toast({ kind: 'info', title: `${p.name} is closing`, body: `You were shown out. ${next}`, icon: 'lock' });
+      },
+      entered: (shop) => {
+        const p = shop.prof;
+        app.notify.toast({ kind: 'info', title: p.name, body: `Open ${clockText(p.open)}–${clockText(p.close % 1440)}`, icon: 'pin', duration: 2.5, silent: true });
+      },
+    };
+    this.police = new Police(app, this.wanted, {
+      pos: this.pos,
+      car: () => (this.drive.inVehicle ? this.drive.car : null),
+      hidden: () => this.isHidden(),
+      bust: () => this.busted(),
+      fire: (from, yaw, w) => this.combat.npcFire(WEAPONS[w], from, yaw),
+    });
+    this.wanted.events = {
+      changed: (n, prev) => {
+        if (n > prev) {
+          app.audio.play('radio', { volume: 0.6 });
+          if (prev === 0) app.notify.toast({ kind: 'warning', title: 'Wanted', body: 'Someone called the cops. Lose them to save the game again.', icon: 'star', duration: 4 });
+        }
+      },
+      escaped: () => {
+        app.audio.play('success');
+        app.notify.toast({ kind: 'success', title: 'You lost them', body: 'The police have given up the search.', icon: 'starEmpty' });
+      },
+    };
+    pop.hooks = {
+      strikePlayer: (_a, dmg) => {
+        if (this.drive.inVehicle) return;
+        this.hurt(dmg, 'fight');
+        this.player.play('hit');
+        app.audio.play('punch', { volume: 0.7, pitch: 0.85 });
+      },
+      runOver: (a, v, killed) => {
+        if (v.occupant !== 'player') return;
+        this.crime(killed ? (a.role === 'cop' ? 'killCop' : 'kill') : a.role === 'cop' ? 'assaultCop' : 'runOver', a.pos.x, a.pos.z, a);
+        pop.alarm(a.pos.x, a.pos.z, 30, true, a);
+      },
+    };
+    pop.onSound = (kind, _at, vol) => app.audio.play(kind, { volume: vol, pitch: kind === 'scream' ? 0.85 + Math.random() * 0.5 : 0.8 + Math.random() * 0.4 });
+    this.lock = new LockMinigame(app.layers.hud, app.audio);
+    this.wheel = new WeaponWheel(app.layers.hud);
     this.gps = new Gps(app.world.roads);
     this.gps.onCue = (text, urgent) => {
       if (this.cueCool > 0 && !urgent) return;
@@ -396,12 +500,13 @@ export class Sandbox {
    */
   onPress(game: string[]): void {
     const c = this.app.settings.controls;
-    if (game.includes('cameraLeft')) {
+    const turnable = !this.drive.driving;
+    if (game.includes('cameraLeft') && turnable) {
       this.yawTarget += Math.PI / 2;
       this.app.bus.emit('tut:camera', null);
       this.app.audio.play('whoosh', { volume: 0.4 });
     }
-    if (game.includes('cameraRight')) {
+    if (game.includes('cameraRight') && turnable) {
       this.yawTarget -= Math.PI / 2;
       this.app.bus.emit('tut:camera', null);
       this.app.audio.play('whoosh', { volume: 0.4 });
@@ -416,7 +521,13 @@ export class Sandbox {
         this.app.audio.play('tab', { pitch: zin ? 1.2 : 0.8, volume: 0.5 });
       }
     }
-    if (this.downTimer > 0) return;
+    if (this.downTimer > 0 || this.bustT > 0) return;
+    // Lock minigame: tap to pick, anything that moves you away gives up.
+    if (this.lock.active) {
+      if (game.includes('interact') || game.includes('attack')) this.lock.tap();
+      return;
+    }
+    if (game.includes('reload') && !this.drive.inVehicle) this.combat.reload();
     if (this.drive.onPress(game)) return;
     if (this.drive.inVehicle) return;
     if (game.includes('sprint') && c.toggleSprint) this.sprintToggle = !this.sprintToggle;
@@ -453,8 +564,10 @@ export class Sandbox {
       s.data.weather = next;
     }
 
+    this.updateCrime(dt);
+
     // Movement (camera-relative, isometric).
-    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.downTimer > 0;
+    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.downTimer > 0 || this.bustT > 0 || this.lock.active || this.wheel.open;
     const mv = blocked ? { x: 0, y: 0 } : app.input.moveVector();
     const moving = Math.hypot(mv.x, mv.y) > 0.01;
     const c = app.settings.controls;
@@ -483,7 +596,7 @@ export class Sandbox {
     this.speed += (target - this.speed) * damp(10, dt);
     if (moving) {
       const dir = rig.screenToWorldDir(mv.x, mv.y);
-      const want = Math.atan2(dir.x, dir.y);
+      const want = this.combat.aimYaw ?? Math.atan2(dir.x, dir.y);
       this.heading = angleLerp(this.heading, want, damp(14, dt));
       const prevX = this.pos.x;
       const prevZ = this.pos.z;
@@ -503,8 +616,12 @@ export class Sandbox {
         app.audio.play('step', { pitch: 0.8 + Math.random() * 0.4, volume: this.sprinting ? 1 : 0.6 });
       }
     }
+    if (!moving && this.combat.aimYaw !== null) this.heading = angleLerp(this.heading, this.combat.aimYaw, damp(20, dt));
     this.drive.update(dt);
     this.drive.footCollide(dt);
+    this.combat.update(dt);
+    this.destruction.update(dt);
+    this.interiors.update(dt, app.world.minutes);
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
     const gy = car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
@@ -535,7 +652,7 @@ export class Sandbox {
     }
     this.cutAmount = clamp(this.cutAmount + (this.occluded ? dt * 5 : -dt * 3), 0, 1);
     const open = 1 - (1 - this.cutAmount) ** 3;
-    setCutaway(app.rig.camera, this.cutPoint, rig.viewHeight * 0.24 * open);
+    setCutaway(app.rig.camera, this.cutPoint, rig.viewHeight * (this.interiors.current ? 0.16 : 0.24) * open);
     this.fill.position.set(this.pos.x, 5, this.pos.z);
     this.fill.intensity = 14 + app.env.state.night * 26;
 
@@ -558,7 +675,29 @@ export class Sandbox {
     rig.target.x += (fx - rig.target.x) * k;
     rig.target.z += (fz - rig.target.z) * k;
     rig.target.y = 1 + this.groundY;
-    rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(10, dt));
+    if (car && this.drive.driving) {
+      // Behind the car: the view turns to face where the car is going, lagging
+      // behind and rate-limited so fast spins and slides don't whip it round.
+      const b = car.body;
+      if (car.forward > 2.5) this.carYaw = angleLerp(this.carYaw, b.yaw + Math.PI, damp(1.4, dt));
+      let d = this.carYaw - rig.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const max = 1.1 * dt;
+      rig.yaw += clamp(d * damp(2.2, dt), -max, max);
+      this.yawTarget = rig.yaw;
+      this.following = true;
+    } else {
+      if (this.following) {
+        // Back on foot: settle on the nearest of the four isometric angles.
+        this.following = false;
+        this.settle = 1.5;
+        this.yawTarget = Math.PI / 4 + Math.round((rig.yaw - Math.PI / 4) / (Math.PI / 2)) * (Math.PI / 2);
+      }
+      this.carYaw = rig.yaw;
+      this.settle -= dt;
+      rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(this.settle > 0 ? 3 : 10, dt));
+    }
     rig.viewHeight += (zoom - rig.viewHeight) * damp(this.drive.driving ? 2.5 : 8, dt);
     // Impact shake (integer pixels).
     if (this.shakeAmt > 0.01 && !app.reduceMotion) {
@@ -612,12 +751,150 @@ export class Sandbox {
     this.updateInteraction(dt);
   }
 
+  // ------------------------------------------------------------ crime
+
+  /** On foot, free to swing or shoot. */
+  private canAct(): boolean {
+    return !this.drive.inVehicle && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.wheel.open && this.app.screens.top?.pausesGame !== true;
+  }
+
+  /** A crime by the player: witnesses may report it. */
+  crime(kind: CrimeKind, x: number, z: number, victim?: Actor, bonus = 0): void {
+    this.calmT = 0;
+    this.wanted.report(kind, x, z, { victim, bonus });
+  }
+
+  private startLock(v: Vehicle, done: () => void): void {
+    this.lockCar = v;
+    this.lockReport = 0;
+    this.player.pose = 'brace';
+    this.heading = Math.atan2(v.body.x - this.pos.x, v.body.z - this.pos.z);
+    this.lock.start(
+      vehicleTier(v.spec),
+      vehicleName(v.spec),
+      () => {
+        this.lockCar = null;
+        this.player.pose = 'none';
+        done();
+      },
+      () => {
+        this.lockCar = null;
+        this.player.pose = 'none';
+      },
+    );
+  }
+
+  /** Wanted level, police, the lock minigame and the weapon wheel. */
+  private updateCrime(dt: number): void {
+    const app = this.app;
+    const car = this.drive.inVehicle ? this.drive.car : null;
+    // People around react to the player.
+    app.world.population.player = { pos: this.pos, inCar: !!car, armed: this.combat.showingGun, out: this.downTimer > 0 || this.bustT > 0, car };
+    // Picking a lock: anyone watching sees a car being broken into.
+    if (this.lock.active) {
+      this.lock.update(dt);
+      const v = this.lockCar;
+      const mv = app.input.moveVector();
+      if (!v || Math.hypot(mv.x, mv.y) > 0.5 || Math.hypot(v.body.x - this.pos.x, v.body.z - this.pos.z) > 4 || v.occupant !== null) this.lock.cancel();
+      else {
+        this.lockReport -= dt;
+        if (this.lockReport <= 0) {
+          this.lockReport = 1.5;
+          this.crime('theftAttempt', v.body.x, v.body.z, undefined, vehicleTier(v.spec) >= 3 ? 1 : 0);
+        }
+      }
+    }
+    // Weapon wheel: hold to open (time slows), release to equip.
+    const wantWheel = app.input.isDown('weaponWheel') && this.canActOrWheel();
+    if (wantWheel && !this.wheel.open) {
+      const c = this.combat;
+      this.wheel.show(c.owned(), c.weapon.id, (w) => {
+        if (w.kind === 'melee') return '∞';
+        const a = c.ammoOf(w);
+        return w.kind === 'gun' ? `${a.clip} / ${a.spare}` : `×${a.clip}`;
+      });
+      app.timeScale = 0.25;
+      app.audio.play('whoosh', { volume: 0.4 });
+    } else if (this.wheel.open && !wantWheel) {
+      const w = this.wheel.close();
+      app.timeScale = 1;
+      if (w && w.id !== this.combat.weapon.id) this.combat.equip(w.id);
+    }
+    if (this.wheel.open) {
+      const m = app.input.mouse;
+      const mv = app.input.moveVector();
+      if (Math.hypot(mv.x, mv.y) > 0.3) this.wheel.point(mv.x, -mv.y);
+      else this.wheel.point((m.x - app.renderer.cssWidth / 2) / 120, (m.y - app.renderer.cssHeight / 2) / 120);
+    }
+    // Police and the escape clock.
+    this.police.update(dt);
+    const calm = !car || (car.speed < 15 && this.calmT > 2);
+    this.calmT = car && car.speed > 15 ? 0 : this.calmT + dt;
+    this.wanted.update(dt, this.pos.x, this.pos.z, this.isHidden(), calm);
+    // Busted: hands cuffed, then the last save is loaded.
+    if (this.bustT > 0) {
+      this.bustT -= dt;
+      if (this.bustT <= 0) this.afterBust();
+    }
+  }
+
+  private canActOrWheel(): boolean {
+    return !this.drive.inVehicle && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && this.app.screens.top?.pausesGame !== true;
+  }
+
+  /** Caught by the police. */
+  private busted(): void {
+    if (this.bustT > 0 || this.downTimer > 0) return;
+    const app = this.app;
+    this.bustT = 4;
+    if (this.drive.inVehicle) this.drive.forceOut();
+    this.player.root.visible = true;
+    this.player.pose = 'cuffed';
+    this.lock.cancel();
+    app.audio.play('cuffs');
+    setTimeout(() => app.audio.play('busted'), 300);
+    app.notify.banner('down', 'Busted', 'Arrested');
+  }
+
+  private afterBust(): void {
+    const app = this.app;
+    this.player.pose = 'none';
+    this.wanted.clear();
+    this.police.reset();
+    this.interiors.reset();
+    const latest = app.saves.latest();
+    if (latest) {
+      // Everything since the last save is lost (stolen cars and cash included).
+      this.bustT = 0.01;
+      setTimeout(() => app.loadGame(latest.slot), 0);
+      return;
+    }
+    // No save to go back to: released from the station, lighter in the wallet.
+    const s = this.session;
+    let best = app.city.spawn;
+    let bd = Infinity;
+    for (const st of app.city.structures) {
+      if (st.kind !== 'police') continue;
+      const d = Math.hypot(st.x - this.pos.x, st.z - this.pos.z);
+      if (d < bd) {
+        bd = d;
+        best = { x: st.x + Math.sin(st.rot) * (st.d / 2 + 4), z: st.z + Math.cos(st.rot) * (st.d / 2 + 4) };
+      }
+    }
+    const at = this.freeSpot(best.x, best.z);
+    this.pos.set(at.x, 0, at.z);
+    app.rig.target.set(at.x, 1, at.z);
+    const fine = Math.floor(s.data.money * 0.3);
+    s.addMoney(-fine);
+    app.notify.toast({ kind: 'info', title: 'Released on bail', body: fine > 0 ? `Fine: ${formatMoney(fine)}` : 'They let you go with a warning.', icon: 'lock' });
+  }
+
   private updateInteraction(dt: number): void {
     const app = this.app;
     let best: Interactable | null = null;
     let bestD = Infinity;
-    if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0) {
-      for (const it of [...this.interactables, ...this.drive.interactables()]) {
+    if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -681,6 +958,72 @@ export class Sandbox {
     d.cameraYaw = this.yawTarget;
     d.weather = this.app.env.weather;
     d.vehicles = this.drive.save();
+    d.dead = [...this.app.world.population.deadUntil.entries()];
+  }
+
+  /** Inside a shop you walked into unseen. */
+  private isHidden(): boolean {
+    return !this.drive.inVehicle && !!this.interiors.current && this.interiors.hidden;
+  }
+
+  private shopTalk: Interactable | null = null;
+
+  /** The clerk of the shop you're standing in, when they're there to serve. */
+  private shopInteractables(): Interactable[] {
+    const shop = this.interiors.current;
+    if (!shop) return [];
+    const clerk = this.interiors.clerkOf(shop);
+    if (!clerk) return [];
+    const it = (this.shopTalk ??= {
+      id: 'shop',
+      position: new THREE.Vector3(),
+      radius: 2.6,
+      verb: 'Buy',
+      label: 'Clerk',
+      enabled: () => true,
+      onInteract: () => {},
+    });
+    it.position.copy(clerk.pos);
+    it.label = `${shop.prof.name} clerk`;
+    it.verb = shop.prof.stock.length ? 'Buy' : 'Talk';
+    it.onInteract = () => this.shop(shop, clerk);
+    return [it];
+  }
+
+  /** Buying at the counter, through the clerk. */
+  private shop(shop: Shop, clerk: Actor): void {
+    const s = this.session;
+    const prof = shop.prof;
+    const offers: ShopOffer[] = prof.stock.map((st: StockItem) => {
+      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+      const single = w && (w.kind === 'melee' || w.kind === 'gun');
+      return {
+        label: st.label,
+        price: st.price,
+        blocked: single && s.hasItem(st.item) ? 'owned' : undefined,
+        group: single ? 'arms' : st.item.startsWith('ammo') ? 'ammo' : 'goods',
+      };
+    });
+    SPEAKERS.clerk.name = clerk.model.appearance ? `${prof.name.charAt(0)}${prof.name.slice(1).toLowerCase()} clerk` : 'Clerk';
+    SPEAKERS.clerk.appearance = { ...clerk.model.appearance };
+    const hour = (this.app.world.minutes % 1440) / 60;
+    const hello = hour < 12 ? 'Morning!' : hour < 18 ? 'Afternoon.' : 'Evening.';
+    const greeting = prof.category === 'guns' ? `${hello} Everything on the wall is legal, the paperwork is quick.` : prof.category === 'bar' ? `${hello} What are we drinking?` : prof.category === 'food' || prof.category === 'cafe' ? `${hello} For here or to go?` : `${hello} What can I get you?`;
+    this.openDialogue(shopDialogue(prof.name, offers, s.data.money, greeting), (emits) => {
+      const e = emits.find((x) => x.startsWith('buy:'));
+      if (!e) return;
+      const st = prof.stock[Number(e.slice(4))];
+      if (!st || s.data.money < st.price) return;
+      if (!s.addItem(st.item, st.qty)) {
+        this.app.notify.toast({ kind: 'warning', title: 'No room', body: 'Your pockets are full.', icon: 'bag' });
+        return;
+      }
+      s.addMoney(-st.price);
+      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+      if (w?.clip && !(w.id in s.data.clips)) s.data.clips[w.id] = 0;
+      this.app.audio.play('buy');
+      this.app.notify.toast({ kind: 'money', title: `-${formatMoney(st.price)}`, body: st.label, icon: ITEMS[st.item]?.icon ?? 'bag', silent: true });
+    });
   }
 
   /** Talk to the pump attendant and pay for fuel. */
@@ -720,7 +1063,9 @@ export class Sandbox {
   private blackOut(cause: string): void {
     this.downTimer = 4.5;
     this.player.root.visible = this.drive.phase === 'foot';
-    const why = cause === 'explosion' ? 'Caught in the blast' : cause === 'crash' ? 'Wrapped around the wreck' : cause === 'vehicle' ? 'Hit by a car' : 'Hurt too badly';
+    if (this.drive.phase === 'foot') this.player.pose = 'dead';
+    this.lock.cancel();
+    const why = cause === 'shot' ? 'Shot down' : cause === 'fight' ? 'Beaten up' : cause === 'explosion' ? 'Caught in the blast' : cause === 'crash' ? 'Wrapped around the wreck' : cause === 'vehicle' ? 'Hit by a car' : 'Hurt too badly';
     this.app.notify.banner('down', 'Blacked Out', why);
   }
 
@@ -742,6 +1087,10 @@ export class Sandbox {
     this.pos.set(at.x, 0, at.z);
     this.app.rig.target.set(at.x, 1, at.z);
     this.player.root.visible = true;
+    this.player.pose = 'none';
+    this.wanted.clear();
+    this.police.reset();
+    this.interiors.reset();
     const fee = Math.min(s.data.money, 100);
     s.addMoney(-fee);
     s.setHealth(100);
@@ -754,6 +1103,17 @@ export class Sandbox {
   dispose(): void {
     this.writeToSession();
     this.offs.forEach((f) => f());
+    this.app.timeScale = 1;
+    this.combat.dispose();
+    this.police.dispose();
+    this.destruction.dispose();
+    this.interiors.dispose();
+    this.lock.destroy();
+    this.wheel.destroy();
+    const pop = this.app.world.population;
+    pop.hooks = {};
+    pop.onSound = null;
+    pop.player = null;
     this.drive.dispose();
     this.app.rig.shake.set(0, 0);
     this.prompt.destroy();

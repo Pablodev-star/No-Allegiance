@@ -28,7 +28,7 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 - [x] Thousands of instanced decorations, fences, utility wires and a layered ground
 - [x] Large plots kept free for the international airport and the hospital
 
-## Phase 3: Driving and city simulation ✅ (current)
+## Phase 3: Driving and city simulation ✅
 
 - [x] 26 original vehicles with detailed models, several paint colours each and weighted rarity (two rare supercars)
 - [x] Arcade driving physics with per-wheel suspension, weight transfer, handbrake drifts, tyre smoke and skid marks
@@ -44,15 +44,20 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 
 Radio stations, garages and the character animation work (run, jump, climb, fall, ragdoll-lite) moved to Phase 4.
 
-## Phase 4: Crime, combat and police
+## Phase 4: Crime, combat and police ✅ (current)
 
-- Melee and ranged combat, cover, lock-on
-- Wanted levels (the HUD stars come alive), police response with the Phase 3 police cars, chases, escapes
-- Fighting and robbing pedestrians; car alarms
-- Buying vehicles, garages and radio stations
-- Character animation: run, jump, climb, fall, ragdoll-lite
-- Three families: territory, reputation and turf wars
-- Heists and street crime
+- [x] Melee on one key (random slap, punch or kick) and ranged weapons aimed with the mouse
+- [x] Eleven weapons with their own models, a slow-motion weapon wheel, clips, reloading and ammo in the inventory
+- [x] Hidden health per person; people fight back or flee; death, bodies that fade, and a return to routine a week later
+- [x] Pedestrians dive away from fast cars; hits hurt by speed and angle
+- [x] Wanted stars that need a witness, with caps per crime, and escapes by distance, hiding and changing cars unseen
+- [x] Police that escalate from one patrol car to a five-star swarm with roadblocks, ramming and flanking; arrests that load the last save
+- [x] Breakable fences, lamp posts, benches, bins and hydrants
+- [x] A lock-picking minigame that scales with the car's value, and carjacking
+- [x] Harder drifting, a camera that follows the car's heading, and cars that keep their momentum when hit
+- [x] Walk-in shops, diners and bars with no loading: opening hours, clerks on real shifts, buying through dialogue
+
+Moved on: cover, lock-on, car alarms, robbing pedestrians and shops, buying vehicles, garages, radio stations, the new character animations (run, jump, climb, ragdoll-lite), the three families and heists. These come in Phase 5 alongside the story, together with a proper shop UI.
 
 ## Phase 5: Missions, economy, progression and saves
 
@@ -63,7 +68,7 @@ Radio stations, garages and the character animation work (run, jump, climb, fall
 
 ## Phase 6: Expansion and polish
 
-- Seamless interiors, with no loading screens, for houses, shops and other buildings (they are already built at real scale)
+- Seamless interiors for houses and the remaining buildings (shops, diners and bars got theirs in Phase 4)
 - Large sites on their reserved plots: Solmera International Airport and St. Agnes Medical Center
 - Boarding and driving the moored boats, and planes at Cutter Field
 - Full controller support and remapping, UI prompts per device

@@ -53,6 +53,7 @@ export const SPEAKERS: Record<string, Speaker> = {
     pitch: 1.05,
     appearance: { skin: 2, hair: 3, hairColor: 2, eyes: 1, brows: 1, mouth: 0, top: 2, topColor: 3, hat: 2, facialHair: 0, glasses: 0 },
   },
+  clerk: { id: 'clerk', name: 'Clerk', color: '#7ad0ff', pitch: 1.1 },
 };
 
 /** Price of a litre of fuel at every station in Solmera Bay. */
@@ -139,4 +140,50 @@ export const DIALOGUES: Record<string, DialogueDef> = {
 
 export function fillTokens(text: string, a: Appearance): string {
   return text.replace(/\{name\}/g, `${a.firstName} ${a.lastName}`).replace(/\{first\}/g, a.firstName).replace(/\{nick\}/g, a.nickname || a.firstName);
+}
+
+/** One thing on a shop's shelf, as the clerk offers it. */
+export interface ShopOffer {
+  label: string;
+  price: number;
+  /** Can't be bought (already owned): shown with the reason. */
+  blocked?: string;
+  /** Weapons vs supplies, for shops that sell both. */
+  group?: 'arms' | 'ammo' | 'goods';
+}
+
+/**
+ * Buying at the counter. Each purchase emits `buy:<index into offers>`; big
+ * catalogues are split into weapons and ammunition.
+ */
+export function shopDialogue(shop: string, offers: ShopOffer[], money: number, greeting: string): DialogueDef {
+  const lines: DialogueDef['lines'] = {
+    paid: { speaker: 'clerk', text: 'There you go. Pleasure doing business.', next: null },
+    bye: { speaker: 'clerk', text: 'No problem. Holler if you change your mind.', next: null },
+    owned: { speaker: 'clerk', text: "You've already got one of those. One per customer.", next: null },
+    broke: { speaker: 'clerk', text: 'Cash only, friend, and that is more cash than you have.', next: null },
+  };
+  const list = (idx: number[]): DialogueChoice[] => [
+    ...idx.map((i): DialogueChoice => {
+      const o = offers[i];
+      if (o.blocked) return { text: `${o.label} (${o.blocked})`, next: 'owned' };
+      if (o.price > money) return { text: `${o.label}: $${o.price} (can't afford)`, next: 'broke' };
+      return { text: `${o.label}: $${o.price}`, next: 'paid', emit: `buy:${i}` };
+    }),
+    { text: 'Nothing for now.', next: 'bye', tone: 'calm' },
+  ];
+  if (!offers.length) {
+    return { id: `shop:${shop}`, start: 'a', lines: { a: { speaker: 'clerk', text: `${greeting} Nothing on sale for you here yet, though. Come back another time.`, next: null } } };
+  }
+  const groups = (['arms', 'ammo', 'goods'] as const).map((g) => offers.map((o, i) => (o.group === g ? i : -1)).filter((i) => i >= 0)).filter((g) => g.length);
+  if (groups.length > 1 && offers.length > 6) {
+    const names: Record<string, string> = { arms: 'Show me the weapons.', ammo: 'I need ammunition.', goods: 'Anything else?' };
+    lines.a = {
+      speaker: 'clerk',
+      text: greeting,
+      choices: [...groups.map((g, k): DialogueChoice => ({ text: names[offers[g[0]].group!], next: `g${k}` })), { text: 'Just looking.', next: 'bye', tone: 'calm' }],
+    };
+    groups.forEach((g, k) => (lines[`g${k}`] = { speaker: 'clerk', text: 'Take your pick.', choices: list(g) }));
+  } else lines.a = { speaker: 'clerk', text: greeting, choices: list(offers.map((_, i) => i)) };
+  return { id: `shop:${shop}`, start: 'a', lines };
 }

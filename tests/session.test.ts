@@ -64,7 +64,9 @@ describe('GameSession', () => {
     expect(s.data.health).toBe(100);
     expect(s.data.position).toEqual(spawn);
     expect(s.data.weather).toBe('clear');
-    expect(s.data.inventory).toEqual([{ id: 'bandage', qty: 2 }]);
+    // Old saves get the starting pistol once (Phase 4 migration).
+    expect(s.data.inventory).toEqual([{ id: 'bandage', qty: 2 }, { id: 'pistol', qty: 1 }, { id: 'ammoPistol', qty: 18 }]);
+    expect(s.data.flags.p4kit).toBe(true);
     expect(s.data.photos.length).toBe(8);
     expect(s.data.missions.active).toBe('prologue');
     expect(s.data.missions.objective).toBe(0);

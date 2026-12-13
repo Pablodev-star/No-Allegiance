@@ -44,7 +44,28 @@ export type SfxName =
   | 'fuel'
   | 'land'
   | 'splash'
-  | 'alarm';
+  | 'alarm'
+  | 'swing'
+  | 'punch'
+  | 'slap'
+  | 'gunshot'
+  | 'shotgun'
+  | 'rifle'
+  | 'sniper'
+  | 'empty'
+  | 'reload'
+  | 'ricochet'
+  | 'fuse'
+  | 'scream'
+  | 'grunt'
+  | 'thud'
+  | 'snap'
+  | 'cuffs'
+  | 'minigame'
+  | 'fail'
+  | 'busted'
+  | 'radio'
+  | 'buy';
 
 /** A running engine voice for one vehicle. */
 export interface EngineVoice {
@@ -450,6 +471,92 @@ export class AudioEngine {
         break;
       case 'tock':
         this.tone('sfx', 'square', 1700, t, 0.012, 0.035 * v);
+        break;
+      case 'swing':
+        this.noise('sfx', t, 0.16, 0.09 * v, 'bandpass', 900 * p, 2, 2200);
+        break;
+      case 'punch':
+        this.noise('sfx', t, 0.09, 0.32 * v, 'lowpass', 900 * p, 1, 180);
+        this.tone('sfx', 'sine', 110 * p, t, 0.09, 0.3 * v, 55);
+        break;
+      case 'slap':
+        this.noise('sfx', t, 0.07, 0.35 * v, 'highpass', 1800 * p);
+        this.noise('sfx', t, 0.05, 0.2 * v, 'bandpass', 3000 * p, 1.5);
+        break;
+      case 'gunshot':
+        this.noise('sfx', t, 0.22, 0.55 * v, 'lowpass', 3800 * p, 0.7, 400);
+        this.noise('sfx', t, 0.04, 0.45 * v, 'highpass', 2200);
+        this.tone('sfx', 'sine', 140 * p, t, 0.12, 0.35 * v, 50);
+        break;
+      case 'shotgun':
+        this.noise('sfx', t, 0.45, 0.75 * v, 'lowpass', 2600 * p, 0.7, 200);
+        this.tone('sfx', 'sine', 80 * p, t, 0.25, 0.5 * v, 35);
+        this.noise('sfx', t + 0.35, 0.08, 0.12 * v, 'bandpass', 1300, 3);
+        this.noise('sfx', t + 0.46, 0.08, 0.12 * v, 'bandpass', 900, 3);
+        break;
+      case 'rifle':
+        this.noise('sfx', t, 0.16, 0.5 * v, 'lowpass', 4200 * p, 0.8, 600);
+        this.noise('sfx', t, 0.03, 0.4 * v, 'highpass', 3000);
+        this.tone('sfx', 'sine', 160 * p, t, 0.08, 0.3 * v, 60);
+        break;
+      case 'sniper':
+        this.noise('sfx', t, 0.9, 0.8 * v, 'lowpass', 3000 * p, 0.7, 120);
+        this.noise('sfx', t, 0.05, 0.6 * v, 'highpass', 2500);
+        this.noise('sfx', t + 0.6, 0.12, 0.12 * v, 'bandpass', 1500, 3);
+        break;
+      case 'empty':
+        this.tone('sfx', 'square', 1900, t, 0.015, 0.06 * v);
+        this.noise('sfx', t, 0.03, 0.08 * v, 'highpass', 3000);
+        break;
+      case 'reload':
+        this.noise('sfx', t, 0.06, 0.14 * v, 'bandpass', 1500, 3);
+        this.noise('sfx', t + 0.35, 0.05, 0.16 * v, 'bandpass', 2200, 3);
+        this.noise('sfx', t + 0.5, 0.07, 0.18 * v, 'bandpass', 1100, 3);
+        break;
+      case 'ricochet':
+        this.tone('sfx', 'sine', 2600 * p, t, 0.25, 0.05 * v, 900);
+        this.noise('sfx', t, 0.04, 0.1 * v, 'highpass', 3500);
+        break;
+      case 'fuse':
+        this.noise('sfx', t, 0.7, 0.08 * v, 'highpass', 4000);
+        break;
+      case 'scream':
+        this.tone('voice', 'sawtooth', 620 * p, t, 0.55, 0.05 * v, 880 * p, 0.04);
+        this.tone('voice', 'square', 640 * p, t, 0.5, 0.025 * v, 720 * p, 0.04);
+        break;
+      case 'grunt':
+        this.tone('voice', 'sawtooth', 140 * p, t, 0.16, 0.08 * v, 95 * p);
+        break;
+      case 'thud':
+        this.noise('sfx', t, 0.22, 0.4 * v, 'lowpass', 400, 1, 90);
+        this.tone('sfx', 'sine', 55, t, 0.2, 0.45 * v, 32);
+        break;
+      case 'snap':
+        this.noise('sfx', t, 0.3, 0.35 * v, 'bandpass', 1200 * p, 1.2, 400);
+        this.noise('sfx', t + 0.05, 0.4, 0.25 * v, 'lowpass', 700, 1, 120);
+        break;
+      case 'cuffs':
+        this.tone('sfx', 'square', 2400, t, 0.02, 0.05 * v);
+        this.tone('sfx', 'square', 2000, t + 0.08, 0.02, 0.05 * v);
+        this.noise('sfx', t + 0.12, 0.08, 0.12 * v, 'highpass', 3000);
+        break;
+      case 'minigame':
+        this.tone('ui', 'square', 660 * p, t, 0.05, 0.05 * v);
+        break;
+      case 'fail':
+        this.tone('ui', 'square', 220, t, 0.16, 0.08 * v, 140);
+        this.tone('ui', 'square', 160, t + 0.12, 0.2, 0.08 * v, 100);
+        break;
+      case 'busted':
+        [392, 330, 262, 196].forEach((f, i) => this.tone('sfx', 'square', f, t + i * 0.16, 0.3, 0.06 * v));
+        break;
+      case 'radio':
+        this.noise('voice', t, 0.35, 0.08 * v, 'bandpass', 1800, 3);
+        this.tone('voice', 'square', 900, t + 0.05, 0.25, 0.015 * v, 700);
+        break;
+      case 'buy':
+        this.tone('ui', 'triangle', 988, t, 0.06, 0.1 * v);
+        this.tone('ui', 'triangle', 1319, t + 0.06, 0.14, 0.1 * v);
         break;
       case 'explosion':
         this.noise('sfx', t, 2.2, 0.9 * v, 'lowpass', 1800, 0.7, 80);
