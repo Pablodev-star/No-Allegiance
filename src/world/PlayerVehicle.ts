@@ -109,7 +109,7 @@ export class PlayerVehicle {
       sink: (v) => v === this.car && this.phase === 'drive' && this.bail(true),
       fuelEmpty: (v) => v === this.car && this.app.notify.toast({ kind: 'warning', title: 'Out of fuel', body: 'The engine sputters and dies. Find a gas station.', icon: 'fuel' }),
     };
-    sys.walkers = (x, z, r) => (this.phase === 'foot' && Math.hypot(host.pos.x - x, host.pos.z - z) < r ? [{ x: host.pos.x, z: host.pos.z }] : []);
+    app.world.playerOnFoot = () => (this.phase === 'foot' ? host.pos : null);
     this.restore();
   }
 
@@ -471,6 +471,7 @@ export class PlayerVehicle {
     this.healthWarned = v.health < LOW_HEALTH;
     if (v.playerOwned) return;
     v.playerOwned = true;
+    this.app.world.population.carTaken(v);
     v.owner = -1;
     this.sys.drivers.delete(v);
     const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== v);
@@ -598,7 +599,7 @@ export class PlayerVehicle {
   dispose(): void {
     this.offs.forEach((f) => f());
     this.sys.events = {};
-    this.sys.walkers = () => [];
+    this.app.world.playerOnFoot = () => null;
     for (const v of [...this.sys.vehicles]) if (v.playerOwned) this.sys.remove(v);
     this.sys.player = null;
   }

@@ -5,6 +5,7 @@ import type { EnvState } from '@/render/CityScene';
 import { RoadNet } from './roads/RoadNet';
 import { VehicleSystem } from './vehicles/VehicleSystem';
 import { TrafficSignals } from '@/render/TrafficSignals';
+import { Population } from './people/Population';
 
 /**
  * The living part of the city: road network, vehicles (parked, AI traffic,
@@ -16,6 +17,9 @@ export class World {
   readonly roads: RoadNet;
   readonly vehicles: VehicleSystem;
   readonly signals: TrafficSignals;
+  readonly population: Population;
+  /** The player's position while on foot (null when driving or in menus). */
+  playerOnFoot: () => THREE.Vector3 | null = () => null;
   /** World clock in minutes since day 0 (never wraps). */
   minutes = 0;
 
@@ -27,7 +31,14 @@ export class World {
     this.roads = new RoadNet(city);
     this.vehicles = new VehicleSystem(city, query, this.roads, audio);
     this.signals = new TrafficSignals(this.roads);
-    this.group.add(this.vehicles.group, this.signals.group);
+    this.population = new Population(city, query, this.roads, this.vehicles);
+    this.group.add(this.vehicles.group, this.signals.group, this.population.group);
+    this.vehicles.walkers = (x, z, r) => {
+      const out = this.population.walkers(x, z, r);
+      const p = this.playerOnFoot();
+      if (p && Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) out.push(p);
+      return out;
+    };
   }
 
   /** Day of the week, 0 = Monday. */
@@ -43,5 +54,6 @@ export class World {
     v.gloom = gloom;
     v.update(dt, focus, listener, menu);
     this.signals.update(v.time);
+    if (dt > 0) this.population.update(dt, this.minutes, focus, v.time, this.playerOnFoot());
   }
 }

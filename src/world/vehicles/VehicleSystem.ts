@@ -146,6 +146,26 @@ export class VehicleSystem {
     return r;
   }
 
+  /** Keeps a space free (a resident's spot at work). */
+  reserveSpot(i: number): void {
+    const r = this.record(i);
+    if (!this.spotVehicle.has(i)) r.present = false;
+  }
+
+  /** Puts a resident's car on a space (copying it from their home space), or takes it away. */
+  setSpotCar(i: number, present: boolean, from: number): void {
+    const r = this.record(i);
+    if (present && from >= 0 && from !== i) {
+      const src = this.record(from);
+      r.spec = src.spec;
+      r.paint = src.paint;
+      r.fuel = src.fuel;
+      r.health = src.health;
+      r.owner = src.owner;
+    }
+    r.present = present;
+  }
+
   spotHasCar(i: number): boolean {
     return this.record(i).present || this.spotVehicle.has(i);
   }
