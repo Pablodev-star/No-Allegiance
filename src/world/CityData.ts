@@ -19,6 +19,8 @@ const toCell = (v: number): number => Math.max(0, Math.min(MASK_RES - 1, Math.fl
 
 export interface Collider extends OBB {
   h: number;
+  /** Height of the collider's base (non-zero for things standing on a deck). */
+  y0?: number;
   structure?: Structure;
 }
 
@@ -70,12 +72,12 @@ export class CityQuery {
     const add = (c: Collider) => this.colliders.insert(c, obbBox(c));
     for (const s of city.structures) {
       if (!s.solid) continue;
-      add({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, rot: s.rot, h: structureHeight(s), structure: s });
+      add({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, rot: s.rot, h: structureHeight(s), y0: s.y, structure: s });
     }
     for (const p of city.props) {
       const c = PROP_SOLID[p.k];
       if (!c) continue;
-      add({ x: p.x, z: p.z, hw: c[0] * p.s, hd: c[1] * p.s, rot: p.r, h: c[2] * p.s });
+      add({ x: p.x, z: p.z, hw: c[0] * p.s, hd: c[1] * p.s, rot: p.r, h: c[2] * p.s, y0: p.y });
     }
     for (const b of city.boats) add({ x: b.x, z: b.z, hw: b.len / 2, hd: b.len * 0.16, rot: b.rot, h: 3 });
     for (const f of city.fences) {
@@ -165,7 +167,7 @@ export class CityQuery {
       };
       slab(o.u, du, -c.hw, c.hw);
       slab(o.v, dv, -c.hd, c.hd);
-      slab(oy, dy, 0, c.h);
+      slab(oy, dy, c.y0 ?? 0, (c.y0 ?? 0) + c.h);
       if (t0 <= t1) return true;
     }
     return false;

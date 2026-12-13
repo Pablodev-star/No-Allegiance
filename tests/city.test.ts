@@ -92,6 +92,29 @@ describe('CityQuery', () => {
     expect(q.groundY(city.spawn.x, city.spawn.z)).toBe(0);
   });
 
+  it('lets you walk from the harbor quay out onto every finger dock', () => {
+    for (const z of [-160, -104, -48, 8]) {
+      let x = 490;
+      for (let i = 0; i < 160; i++) {
+        const p = q.resolve(x + 0.5, z, 0.4, x, z);
+        x = p.x;
+      }
+      expect(x).toBeGreaterThan(560);
+      expect(q.groundY(x, z)).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('stands the pier kiosks, benches and lamps on the deck', () => {
+    const { pier } = city.landmarks;
+    const onPier = (x: number, z: number) => Math.abs(x - pier.x) < 7 && z > pier.z0 && z < pier.z1 - 44;
+    const kiosks = city.structures.filter((s) => s.kind === 'kiosk' && onPier(s.x, s.z));
+    const props = city.props.filter((p) => (p.k === 'bench' || p.k === 'lampPost') && onPier(p.x, p.z));
+    expect(kiosks.length).toBeGreaterThan(0);
+    expect(props.length).toBeGreaterThan(0);
+    for (const s of kiosks) expect(s.y).toBeCloseTo(q.groundY(s.x, s.z));
+    for (const p of props) expect(p.y).toBeCloseTo(q.groundY(p.x, p.z));
+  });
+
   it('resolves collisions out of buildings', () => {
     const b = city.structures.find((s) => s.solid && s.kind === 'shop')!;
     const p = q.resolve(b.x, b.z, 0.5, b.x, b.z + b.d);

@@ -127,6 +127,8 @@ export interface Structure {
   /** Reserved for the interiors phase: every enterable building keeps real dimensions. */
   enterable: boolean;
   variant: number;
+  /** Base height above the ground, for buildings standing on a deck. */
+  y?: number;
 }
 
 export type PropKind =

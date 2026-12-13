@@ -372,9 +372,9 @@ class Generator {
     for (let i = 0; i < n; i++) poly.push({ x: x + Math.cos((-i / n) * Math.PI * 2) * r, z: z + Math.sin((-i / n) * Math.PI * 2) * r });
     this.pads.push({ kind, poly, layer, tint });
   }
-  P(k: PropKind, f: Frame, u: number, v: number, r = 0, s = 1, c?: number): void {
+  P(k: PropKind, f: Frame, u: number, v: number, r = 0, s = 1, c?: number, y?: number): void {
     const p = toWorld(f, u, v);
-    this.props.push({ k, x: p.x, z: p.z, r: f.rot + r, s, c });
+    this.props.push({ k, x: p.x, z: p.z, r: f.rot + r, s, c, y });
   }
   Pw(k: PropKind, x: number, z: number, r = 0, s = 1, c?: number): void {
     this.props.push({ k, x, z, r, s, c });
@@ -702,14 +702,15 @@ class Generator {
     const z0 = 452;
     const z1 = 690;
     this.lm.pier = { x, z0, z1, w: 14 };
-    this.decks.push({ x, z: (z0 + z1) / 2, rot: 0, w: 14, d: z1 - z0, y: 1.4, kind: 'wood', rails: true });
-    this.decks.push({ x, z: z1 - 22, rot: 0, w: 44, d: 44, y: 1.4, kind: 'wood', rails: true });
+    const deckY = 1.4;
+    this.decks.push({ x, z: (z0 + z1) / 2, rot: 0, w: 14, d: z1 - z0, y: deckY, kind: 'wood', rails: true });
+    this.decks.push({ x, z: z1 - 22, rot: 0, w: 44, d: 44, y: deckY, kind: 'wood', rails: true });
     this.reserve({ x, z: (z0 + z1) / 2 - 20, hw: 9, hd: (z1 - z0) / 2 + 20, rot: 0 });
     this.lm.wheel = { x: x + 8, z: z1 - 22, r: 16, rot: Math.PI / 2 };
     const f: Frame = { x, z: z1, rot: 0 };
-    for (let k = 0; k < 4; k++) this.S(f, -5, -70 - k * 30, { kind: 'kiosk', w: 4, d: 4, h: 3, wall: this.rng.pick([0xff6f61, 0x48c9b0, 0xffd24a, 0x5ab8ff]), roofColor: 0xf6f0e4, solid: true, variant: k, sign: { text: this.rng.pick(['FRIES', 'CORN DOGS', 'LEMONADE', 'CANDY', 'BAIT']), bg: 0xffffff, fg: 0xd94848 } }, false);
-    for (let k = 0; k < 7; k++) this.P('bench', f, 5.6, -40 - k * 22, -Math.PI / 2, 1);
-    for (let k = 0; k < 8; k++) this.P('lampPost', f, k % 2 ? 6.2 : -6.2, -16 - k * 26, 0, 1);
+    for (let k = 0; k < 4; k++) this.S(f, -5, -70 - k * 30, { kind: 'kiosk', w: 4, d: 4, h: 3, wall: this.rng.pick([0xff6f61, 0x48c9b0, 0xffd24a, 0x5ab8ff]), roofColor: 0xf6f0e4, solid: true, variant: k, y: deckY, sign: { text: this.rng.pick(['FRIES', 'CORN DOGS', 'LEMONADE', 'CANDY', 'BAIT']), bg: 0xffffff, fg: 0xd94848 } }, false);
+    for (let k = 0; k < 7; k++) this.P('bench', f, 5.6, -40 - k * 22, -Math.PI / 2, 1, undefined, deckY);
+    for (let k = 0; k < 8; k++) this.P('lampPost', f, k % 2 ? 6.2 : -6.2, -16 - k * 26, 0, 1, undefined, deckY);
     // Promenade plaza at the pier's foot + bus stop + Marisol's taco truck spot.
     const pf: Frame = { x, z: 428, rot: 0 };
     this.pad('plaza', pf, 0, 0, 40, 24, 3, { reserve: true });
@@ -721,6 +722,7 @@ class Generator {
   }
 
   harbor(): void {
+    const DOCKS = [-160, -104, -48, 8];
     this.lm.harbor = { x: 520, z: -80 };
     // Quay apron between Harbor Road and the water.
     this.pads.push({ kind: 'concrete', poly: [{ x: 462, z: -200 }, { x: 503, z: -200 }, { x: 503, z: 36 }, { x: 462, z: 36 }], layer: 2 });
@@ -733,15 +735,19 @@ class Generator {
       const x = rng.range(466, 498);
       const z = rng.range(-196, 32);
       if (Math.abs(z + 128) < 24 || Math.abs(z + 20) < 18 || Math.abs(z + 76) < 8) continue;
+      // Keep the landward ends of the docks clear.
+      if (x > 488 && DOCKS.some((dz) => Math.abs(z - dz) < 5)) continue;
       this.Pw(rng.pick<PropKind>(['crate', 'crate', 'barrel', 'pallet', 'buoy']), x, z, rng.range(0, 6), 1, rng.pick([0xd94848, 0xffb347, 0x2f6fb5, 0x3f9b62]));
     }
     for (let z = -190; z < 30; z += 16) this.Pw('bollard', 501, z, 0, 1);
     // Wooden finger docks with moored boats.
     const kinds: BoatKind[] = ['trawler', 'skiff', 'trawler', 'sail', 'skiff', 'tug', 'trawler', 'cruiser'];
     let bi = 0;
-    for (const z of [-160, -104, -48, 8]) {
+    for (const z of DOCKS) {
       const len = 86;
-      this.decks.push({ x: 503 + len / 2, z, rot: 0, w: len, d: 5, y: 1.1, kind: 'wood', rails: false });
+      // Start the dock 9 m inland so it overlaps walkable ground on the quay.
+      const inland = 9;
+      this.decks.push({ x: 503 - inland + (len + inland) / 2, z, rot: 0, w: len + inland, d: 5, y: 1.1, kind: 'wood', rails: false });
       for (let u = 14; u < len - 6; u += 24)
         for (const s of [-1, 1]) {
           if (!rng.chance(0.75)) continue;

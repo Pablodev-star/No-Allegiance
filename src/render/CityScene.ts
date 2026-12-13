@@ -274,7 +274,7 @@ export class CityScene {
       const tmp = new Kit();
       buildStructure(s, tmp, this.atlas);
       tmp.sinkBase();
-      M.makeRotationY(s.rot).setPosition(s.x, 0, s.z);
+      M.makeRotationY(s.rot).setPosition(s.x, s.y ?? 0, s.z);
       tmp.merge(chunkAt(s.x, s.z).kit, M);
     }
     for (const b of this.city.boats) {
