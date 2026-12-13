@@ -772,8 +772,14 @@ export class Population {
   private react(a: Actor, dt: number, far: boolean): boolean {
     if (a.ctl) {
       if (a.mood === 'dead') this.deadStep(a, dt);
-      else if (a.mood === 'dive' || a.mood === 'thrown') this.slide(a, dt);
-      else a.ctl(a, dt);
+      else if (a.mood === 'dive' || a.mood === 'thrown') {
+        this.slide(a, dt);
+        a.moodT -= dt;
+        if (a.moodT <= 0) {
+          a.mood = 'calm';
+          a.model.pose = 'none';
+        }
+      } else a.ctl(a, dt);
       if (this.actors.has(a.r.id)) this.finish(a, dt, far && a.role !== 'cop');
       return true;
     }
