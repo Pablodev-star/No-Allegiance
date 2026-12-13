@@ -7,14 +7,18 @@ import { MeshBuilder, hex } from '@/render/MeshBuilder';
 import { FX_LAYER } from '@/render/PixelRenderer';
 import { disableCutaway, setCutaway } from '@/render/Cutaway';
 import { defaultAppearance, type Appearance } from '@/data/appearance';
-import { DIALOGUES, SPEAKERS } from '@/data/dialogues';
+import { DIALOGUES, SPEAKERS, FUEL_PRICE, refuelDialogue, type DialogueDef } from '@/data/dialogues';
 import { ITEMS } from '@/data/items';
 import { MISSIONS } from '@/data/missions';
 import { angleLerp, clamp, damp, formatMoney } from '@/core/math';
 import type { InteractionPrompt } from '@/ui/systems/InteractionPrompt';
 import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
 import { DialogueScreen } from '@/ui/screens/DialogueScreen';
-import type { WeatherType } from '@/render/Environment';
+import { nextWeather } from './weather';
+import { PlayerVehicle } from './PlayerVehicle';
+import { Gps } from './Gps';
+import { vehicleName } from './vehicles/catalog';
+import type { Vehicle } from './vehicles/Vehicle';
 
 export interface Interactable {
   id: string;
@@ -28,8 +32,6 @@ export interface Interactable {
 }
 
 const ZOOMS = [28, 40, 56, 78];
-const WEATHER_CYCLE: WeatherType[] = ['clear', 'clear', 'cloudy', 'rain', 'clear', 'fog', 'storm', 'cloudy'];
-
 /**
  * PHASE 1 PLACEHOLDER GAMEPLAY. A minimal walkable slice of the city that
  * exists to exercise the HUD, tutorials, dialogue, interactions, missions and
@@ -59,7 +61,6 @@ export class Sandbox {
   private objectiveMarker: THREE.Group;
   private waypointMarker: THREE.Group;
   private weatherTimer = 240;
-  private weatherIndex = 0;
   private regenTimer = 0;
   private offs: (() => void)[] = [];
   dialogueOpen = false;
@@ -71,6 +72,13 @@ export class Sandbox {
   private toCamera = new THREE.Vector3();
   /** Soft light that follows the player so narrow, shadowed streets stay readable. */
   private fill = new THREE.PointLight(0xffe2c4, 0, 16, 1.4);
+  readonly drive: PlayerVehicle;
+  readonly gps: Gps;
+  private cueCool = 0;
+  private shakeAmt = 0;
+  private downTimer = 0;
+  private hurtCooldown = 0;
+  private camLead = new THREE.Vector2();
 
   constructor(
     private app: App,
@@ -100,6 +108,29 @@ export class Sandbox {
     this.waypointMarker = this.makeBeacon(0xff3e6c);
     this.group.add(this.objectiveMarker, this.waypointMarker);
     this.buildPrologue();
+    const self = this;
+    this.drive = new PlayerVehicle(app, session, {
+      pos: this.pos,
+      get heading() {
+        return self.heading;
+      },
+      set heading(v: number) {
+        self.heading = v;
+      },
+      setVisible: (v) => (this.player.root.visible = v),
+      hurt: (n, cause) => this.hurt(n, cause),
+      freeSpot: (x, z) => this.freeSpot(x, z),
+      shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k)),
+      refuel: (car) => this.refuel(car),
+    });
+    this.gps = new Gps(app.world.roads);
+    this.gps.onCue = (text, urgent) => {
+      if (this.cueCool > 0 && !urgent) return;
+      this.cueCool = 2;
+      app.audio.play(urgent ? 'notify' : 'tick', { volume: 0.7 });
+      app.notify.toast({ kind: 'info', title: text, icon: 'pin', silent: true, duration: 2.2 });
+    };
+    if (this.drive.car) app.rig.target.set(this.drive.car.body.x, 1, this.drive.car.body.z);
     this.offs.push(app.input.events.on('release', (p) => p.game.includes('interact') && (this.holdTime = 0)));
   }
 
@@ -308,17 +339,17 @@ export class Sandbox {
     n.face = Math.atan2(p.x - n.home.x, p.z - n.home.z);
   }
 
-  openDialogue(id: string, done?: () => void): void {
-    const def = DIALOGUES[id];
+  openDialogue(id: string | DialogueDef, done?: (emits: string[]) => void): void {
+    const def = typeof id === 'string' ? DIALOGUES[id] : id;
     if (!def) return;
     this.dialogueOpen = true;
     this.session.data.stats.conversations++;
-    this.app.bus.emit('dialogue:start', id);
+    this.app.bus.emit('dialogue:start', def.id);
     this.app.screens.push(
       new DialogueScreen(def, this.session.data.appearance, (emits) => {
         this.dialogueOpen = false;
-        for (const e of emits) this.app.bus.emit(e, id);
-        done?.();
+        for (const e of emits) this.app.bus.emit(e, def.id);
+        done?.(emits);
       }),
     );
   }
@@ -385,6 +416,9 @@ export class Sandbox {
         this.app.audio.play('tab', { pitch: zin ? 1.2 : 0.8, volume: 0.5 });
       }
     }
+    if (this.downTimer > 0) return;
+    if (this.drive.onPress(game)) return;
+    if (this.drive.inVehicle) return;
     if (game.includes('sprint') && c.toggleSprint) this.sprintToggle = !this.sprintToggle;
     if (game.includes('interact') && this.focused && !this.focused.hold) {
       this.focused.onInteract();
@@ -402,19 +436,25 @@ export class Sandbox {
       return;
     }
     s.data.playTime += dt;
-    s.data.clock = (s.data.clock + dt) % (24 * 60);
+    s.data.clock += dt;
+    this.app.world.minutes = s.data.clock;
+    this.hurtCooldown -= dt;
+    if (this.downTimer > 0) {
+      this.downTimer -= dt;
+      if (this.downTimer <= 0) this.respawn();
+    }
 
-    // Weather slowly cycles during free roam.
+    // Weather drifts from one state to a neighbouring one (fog mostly at dawn).
     this.weatherTimer -= dt;
     if (this.weatherTimer <= 0) {
-      this.weatherTimer = 200 + Math.random() * 160;
-      this.weatherIndex = (this.weatherIndex + 1) % WEATHER_CYCLE.length;
-      app.env.setWeather(WEATHER_CYCLE[this.weatherIndex]);
-      s.data.weather = WEATHER_CYCLE[this.weatherIndex];
+      const next = nextWeather(app.env.weather, (s.data.clock / 60) % 24, Math.random);
+      this.weatherTimer = next === 'storm' ? 90 + Math.random() * 120 : 180 + Math.random() * 220;
+      app.env.setWeather(next);
+      s.data.weather = next;
     }
 
     // Movement (camera-relative, isometric).
-    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true;
+    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.downTimer > 0;
     const mv = blocked ? { x: 0, y: 0 } : app.input.moveVector();
     const moving = Math.hypot(mv.x, mv.y) > 0.01;
     const c = app.settings.controls;
@@ -463,12 +503,15 @@ export class Sandbox {
         app.audio.play('step', { pitch: 0.8 + Math.random() * 0.4, volume: this.sprinting ? 1 : 0.6 });
       }
     }
+    this.drive.update(dt);
+    this.drive.footCollide(dt);
     // Follow the walking surface (piers and docks stand above the ground).
-    const gy = app.cityQuery.groundY(this.pos.x, this.pos.z);
+    const car = this.drive.car;
+    const gy = car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
     this.groundY += (gy - this.groundY) * damp(12, dt);
     this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
     this.player.root.rotation.y = this.heading;
-    this.player.update(dt, this.speed / 4.6);
+    this.player.update(dt, this.drive.phase === 'enter' ? 1 : this.speed / 4.6);
 
     // NPCs idle and turn towards the player when close.
     for (const n of this.npcs) {
@@ -496,13 +539,33 @@ export class Sandbox {
     this.fill.position.set(this.pos.x, 5, this.pos.z);
     this.fill.intensity = 14 + app.env.state.night * 26;
 
-    // Camera follow.
+    // Camera follow: in a car it looks ahead along the velocity and pulls back with speed.
     const smooth = 3 + (1 - c.cameraSmoothing) * 12;
-    rig.target.x += (this.pos.x - rig.target.x) * damp(smooth, dt);
-    rig.target.z += (this.pos.z - rig.target.z) * damp(smooth, dt);
+    let zoom = ZOOMS[this.zoomIndex];
+    if (car && this.drive.driving) {
+      const b = car.body;
+      const sp = car.speed;
+      this.camLead.x += (b.vx * 0.55 - this.camLead.x) * damp(1.6, dt);
+      this.camLead.y += (b.vz * 0.55 - this.camLead.y) * damp(1.6, dt);
+      const lim = 6 + zoom * 0.18;
+      const ll = Math.hypot(this.camLead.x, this.camLead.y);
+      if (ll > lim) this.camLead.multiplyScalar(lim / ll);
+      zoom *= 1 + Math.min(0.55, sp / 55);
+    } else this.camLead.multiplyScalar(1 - damp(3, dt));
+    const fx = this.pos.x + this.camLead.x;
+    const fz = this.pos.z + this.camLead.y;
+    const k = damp(this.drive.driving ? Math.max(smooth, 6) : smooth, dt);
+    rig.target.x += (fx - rig.target.x) * k;
+    rig.target.z += (fz - rig.target.z) * k;
     rig.target.y = 1 + this.groundY;
     rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(10, dt));
-    rig.viewHeight += (ZOOMS[this.zoomIndex] - rig.viewHeight) * damp(8, dt);
+    rig.viewHeight += (zoom - rig.viewHeight) * damp(this.drive.driving ? 2.5 : 8, dt);
+    // Impact shake (integer pixels).
+    if (this.shakeAmt > 0.01 && !app.reduceMotion) {
+      const a = Math.round(this.shakeAmt * 4);
+      rig.shake.set(Math.round((Math.random() * 2 - 1) * a), Math.round((Math.random() * 2 - 1) * a));
+    } else rig.shake.set(0, 0);
+    this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.2);
 
     // District changes.
     const dist = app.cityQuery.district(this.pos.x, this.pos.z);
@@ -517,9 +580,11 @@ export class Sandbox {
     if (obj?.target) this.objectiveMarker.position.set(obj.target.x, 0, obj.target.z);
     const wp = s.data.waypoint;
     this.waypointMarker.visible = !!wp;
+    this.cueCool -= dt;
+    this.gps.update(dt, this.pos, this.heading, wp, this.drive.driving ? 'drive' : 'walk');
     if (wp) {
       this.waypointMarker.position.set(wp.x, 0, wp.z);
-      if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < 3) {
+      if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < (this.drive.driving ? 14 : 3)) {
         s.setWaypoint(null);
         app.notify.toast({ kind: 'info', title: 'Waypoint reached', icon: 'pin' });
       }
@@ -551,8 +616,8 @@ export class Sandbox {
     const app = this.app;
     let best: Interactable | null = null;
     let bestD = Infinity;
-    if (!this.dialogueOpen) {
-      for (const it of this.interactables) {
+    if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0) {
+      for (const it of [...this.interactables, ...this.drive.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -615,11 +680,82 @@ export class Sandbox {
     d.heading = this.heading;
     d.cameraYaw = this.yawTarget;
     d.weather = this.app.env.weather;
+    d.vehicles = this.drive.save();
+  }
+
+  /** Talk to the pump attendant and pay for fuel. */
+  private refuel(car: Vehicle): void {
+    const s = this.session;
+    const missing = car.spec.fuel.cap - car.fuel;
+    const name = vehicleName(car.spec).split(' ').slice(1).join(' ') || 'ride';
+    this.openDialogue(refuelDialogue(name, missing, s.data.money), (emits) => {
+      const e = emits.find((x) => x.startsWith('fuel:'));
+      if (!e) return;
+      const litres = Math.min(missing, Number(e.slice(5)) || 0);
+      const cost = Math.min(s.data.money, Math.ceil(litres * FUEL_PRICE));
+      if (litres <= 0 || cost <= 0) return;
+      s.addMoney(-cost);
+      car.fuel = Math.min(car.spec.fuel.cap, car.fuel + litres);
+      car.lowFuelWarned = false;
+      this.app.audio.play('fuel');
+      this.app.notify.toast({ kind: 'money', title: `-${formatMoney(cost)}`, body: `${Math.round(litres)} L of fuel`, icon: 'fuel', silent: true });
+    });
+  }
+
+  // ------------------------------------------------------------ health
+
+  /** Hurts the player; at zero they black out and wake up at the nearest station. */
+  hurt(amount: number, cause: string): void {
+    const s = this.session;
+    if (amount <= 0 || this.downTimer > 0) return;
+    if (amount < 5 && this.hurtCooldown > 0) return;
+    this.hurtCooldown = 0.4;
+    s.setHealth(s.data.health - amount);
+    this.shakeAmt = Math.max(this.shakeAmt, Math.min(1, amount / 30));
+    this.app.audio.play('bump', { volume: Math.min(1, 0.3 + amount / 40), pitch: 1.3 });
+    this.app.bus.emit('player:hurt', { amount, cause });
+    if (s.data.health <= 0) this.blackOut(cause);
+  }
+
+  private blackOut(cause: string): void {
+    this.downTimer = 4.5;
+    this.player.root.visible = this.drive.phase === 'foot';
+    const why = cause === 'explosion' ? 'Caught in the blast' : cause === 'crash' ? 'Wrapped around the wreck' : cause === 'vehicle' ? 'Hit by a car' : 'Hurt too badly';
+    this.app.notify.banner('down', 'Blacked Out', why);
+  }
+
+  private respawn(): void {
+    const s = this.session;
+    if (this.drive.inVehicle) this.drive.forceOut();
+    // Nearest fire station (paramedics), or the starting point.
+    let best = this.app.city.spawn;
+    let bd = Infinity;
+    for (const st of this.app.city.structures) {
+      if (st.kind !== 'fire') continue;
+      const d = Math.hypot(st.x - this.pos.x, st.z - this.pos.z);
+      if (d < bd) {
+        bd = d;
+        best = { x: st.x + Math.sin(st.rot) * (st.d / 2 + 4), z: st.z + Math.cos(st.rot) * (st.d / 2 + 4) };
+      }
+    }
+    const at = this.freeSpot(best.x, best.z);
+    this.pos.set(at.x, 0, at.z);
+    this.app.rig.target.set(at.x, 1, at.z);
+    this.player.root.visible = true;
+    const fee = Math.min(s.data.money, 100);
+    s.addMoney(-fee);
+    s.setHealth(100);
+    s.data.clock += 6 * 60;
+    this.app.world.minutes = s.data.clock;
+    this.app.env.hour = (s.data.clock / 60) % 24;
+    this.app.notify.toast({ kind: 'info', title: 'Patched up by the paramedics', body: fee > 0 ? `Medical bill: ${formatMoney(fee)}` : 'They let you off the bill.', icon: 'bandage' });
   }
 
   dispose(): void {
     this.writeToSession();
     this.offs.forEach((f) => f());
+    this.drive.dispose();
+    this.app.rig.shake.set(0, 0);
     this.prompt.destroy();
     this.player.dispose();
     for (const n of this.npcs) n.model.dispose();

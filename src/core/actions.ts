@@ -10,6 +10,11 @@ export const GAME_ACTIONS = [
   'sprint',
   'walk',
   'interact',
+  'handbrake',
+  'horn',
+  'engine',
+  'headlights',
+  'siren',
   'cameraLeft',
   'cameraRight',
   'zoomIn',
@@ -46,6 +51,11 @@ export const DEFAULT_BINDINGS: Record<GameAction, Binding> = {
   sprint: ['ShiftLeft', null],
   walk: ['AltLeft', null],
   interact: ['KeyE', null],
+  handbrake: ['Space', null],
+  horn: ['KeyH', null],
+  engine: ['KeyX', null],
+  headlights: ['KeyL', null],
+  siren: ['KeyG', null],
   cameraLeft: ['KeyQ', null],
   cameraRight: ['KeyR', null],
   zoomIn: ['WheelUp', 'Equal'],
@@ -55,7 +65,7 @@ export const DEFAULT_BINDINGS: Record<GameAction, Binding> = {
   inventory: ['Tab', 'KeyI'],
   phone: ['KeyT', null],
   journal: ['KeyJ', null],
-  skip: ['Space', null],
+  skip: ['Backspace', null],
 };
 
 export const ACTION_LABELS: Record<GameAction, string> = {
@@ -65,7 +75,12 @@ export const ACTION_LABELS: Record<GameAction, string> = {
   moveRight: 'Move Right',
   sprint: 'Sprint',
   walk: 'Walk (Slow)',
-  interact: 'Interact',
+  interact: 'Interact / Enter Vehicle',
+  handbrake: 'Handbrake',
+  horn: 'Horn',
+  engine: 'Engine On / Off',
+  headlights: 'Headlights',
+  siren: 'Siren / Hazards',
   cameraLeft: 'Rotate Camera Left',
   cameraRight: 'Rotate Camera Right',
   zoomIn: 'Zoom In',
@@ -80,6 +95,7 @@ export const ACTION_LABELS: Record<GameAction, string> = {
 
 export const ACTION_GROUPS: { title: string; actions: GameAction[] }[] = [
   { title: 'On Foot', actions: ['moveUp', 'moveDown', 'moveLeft', 'moveRight', 'sprint', 'walk', 'interact'] },
+  { title: 'Vehicle', actions: ['handbrake', 'horn', 'engine', 'headlights', 'siren'] },
   { title: 'Camera', actions: ['cameraLeft', 'cameraRight', 'zoomIn', 'zoomOut'] },
   { title: 'Menus', actions: ['pause', 'map', 'inventory', 'phone', 'journal', 'skip'] },
 ];

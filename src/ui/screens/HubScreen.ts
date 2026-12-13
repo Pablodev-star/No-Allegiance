@@ -11,6 +11,7 @@ import { MISSIONS } from '@/data/missions';
 import { TUTORIALS } from '@/data/tutorials';
 import { formatMoney, formatTime, clamp } from '@/core/math';
 import type { InputPress } from '@/core/Input';
+import { estimate } from '@/world/Gps';
 
 const TABS = [
   { label: 'Map', icon: 'map' },
@@ -47,6 +48,8 @@ export class HubScreen extends Screen {
   private targetScale = HubScreen.lastScale;
   private px = 2;
   private hover = h('div.map__hover');
+  private routeInfo = h('div.map__route');
+  private routeKey = '';
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private mapPointer: { x: number; y: number } | null = null;
   private time = 0;
@@ -111,7 +114,9 @@ export class HubScreen extends Screen {
     const legend = h(
       'div.map__legend.panel',
       null,
-      h('div.panel__title', { text: 'Districts' }),
+      h('div.panel__title', { text: 'GPS' }),
+      this.routeInfo,
+      h('div.panel__title.map__legend-title', { text: 'Districts' }),
       ...(Object.keys(DISTRICTS) as DistrictId[]).map((id) => {
         const d = DISTRICTS[id];
         const b = h('button.map__district', { attrs: { type: 'button' }, style: { '--c': d.color } as Record<string, string> }, h('i'), h('span', { text: d.name }));
@@ -206,6 +211,27 @@ export class HubScreen extends Screen {
     this.app.bus.emit('map:waypoint', null);
   }
 
+  /** Walking and driving estimates to the waypoint, worked out once per waypoint. */
+  private updateRouteInfo(): void {
+    const s = this.app.session!;
+    const sb = this.app.sandbox;
+    const wp = s.data.waypoint;
+    const key = wp && sb ? `${Math.round(wp.x)},${Math.round(wp.z)}` : '';
+    if (key === this.routeKey) return;
+    this.routeKey = key;
+    if (!wp || !sb) {
+      this.routeInfo.replaceChildren(h('div.map__route-row', { text: 'Drop a waypoint for directions.' }));
+      return;
+    }
+    const e = estimate(this.app.world.roads, sb.position, wp);
+    const imperial = this.app.settings.gameplay.units === 'imperial';
+    const dist = (m: number) => (imperial ? `${(m / 1609).toFixed(1)} mi` : m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+    const dur = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${Math.round(min % 60)} min` : `${Math.max(1, Math.round(min))} min`);
+    const row = (label: string, r: { m: number; min: number; lights: number } | null) =>
+      h('div.map__route-row', null, h('span.map__route-mode', { text: label }), r ? `${dist(r.m)} · ${dur(r.min)}${r.lights ? ` · ${r.lights} lights` : ''}` : 'No route');
+    this.routeInfo.replaceChildren(row('On foot', e.walk), row('By car', e.drive));
+  }
+
   private resizeCanvas(): void {
     const c = this.canvas;
     if (!c) return;
@@ -265,11 +291,30 @@ export class HubScreen extends Screen {
       drawBlip(ctx, 'mission', x, y, 0, pulse ? 1 : 1);
     }
     const wp = s.data.waypoint;
+    const sb = app.sandbox;
+    if (sb && wp) {
+      const line = sb.gps.ahead();
+      if (line.length) {
+        ctx.save();
+        ctx.strokeStyle = '#ff3e6c';
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        const [x0, y0] = P(sb.position.x, sb.position.z);
+        ctx.moveTo(x0, y0);
+        for (const p of line) {
+          const [x, y] = P(p.x, p.z);
+          ctx.lineTo(Math.round(x) + 0.5, Math.round(y) + 0.5);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     if (wp) {
       const [x, y] = P(wp.x, wp.z);
       drawBlip(ctx, 'waypoint', x, y);
     }
-    const sb = app.sandbox;
+    this.updateRouteInfo();
     if (sb) {
       const [x, y] = P(sb.position.x, sb.position.z);
       if (pulse) {

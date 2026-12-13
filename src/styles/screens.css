@@ -2446,3 +2446,14 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.map__route {
+  display: grid;
+  gap: calc(var(--u) * 1.5);
+  font-size: calc(var(--u) * 3);
+  color: rgba(255, 255, 255, 0.8);
+}
+.map__route-mode {
+  display: block;
+  color: #ff3e6c;
+}

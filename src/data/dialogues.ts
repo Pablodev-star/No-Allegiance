@@ -46,7 +46,48 @@ export const SPEAKERS: Record<string, Speaker> = {
     appearance: { skin: 1, hair: 9, hairColor: 8, eyes: 3, brows: 2, mouth: 2, top: 4, topColor: 5, hat: 3, facialHair: 2, glasses: 3 },
   },
   phone: { id: 'phone', name: 'Unknown', color: '#2ee6c9', pitch: 0.6 },
+  attendant: {
+    id: 'attendant',
+    name: 'Pump Attendant',
+    color: '#f2a33a',
+    pitch: 1.05,
+    appearance: { skin: 2, hair: 3, hairColor: 2, eyes: 1, brows: 1, mouth: 0, top: 2, topColor: 3, hat: 2, facialHair: 0, glasses: 0 },
+  },
 };
+
+/** Price of a litre of fuel at every station in Solmera Bay. */
+export const FUEL_PRICE = 0.95;
+
+/**
+ * The attendant's offer for a tank that needs `missing` litres, given the
+ * player's money. Each choice emits `fuel:<litres>`.
+ */
+export function refuelDialogue(vehicle: string, missing: number, money: number): DialogueDef {
+  const cost = (l: number) => Math.ceil(l * FUEL_PRICE);
+  const choices: DialogueChoice[] = [];
+  const full = Math.floor(missing);
+  if (full < 1) {
+    return { id: 'refuel', start: 'a', lines: { a: { speaker: 'attendant', text: `That ${vehicle} is already full to the brim. Anything else, I'm inside.`, next: null } } };
+  }
+  if (cost(full) <= money) choices.push({ text: `Fill it up: ${full} L for $${cost(full)}`, next: 'paid', emit: `fuel:${full}` });
+  const half = Math.floor(full / 2);
+  if (half >= 4 && cost(half) <= money) choices.push({ text: `Half of that: ${half} L for $${cost(half)}`, next: 'paid', emit: `fuel:${half}` });
+  const twenty = Math.floor(20 / FUEL_PRICE);
+  if (twenty < half && money >= 20) choices.push({ text: `Twenty dollars' worth (${twenty} L)`, next: 'paid', emit: `fuel:${twenty}` });
+  const afford = Math.floor(money / FUEL_PRICE);
+  if (cost(full) > money && afford >= 1) choices.push({ text: `Whatever $${Math.floor(money)} gets me (${afford} L)`, next: 'broke', emit: `fuel:${afford}` });
+  choices.push({ text: 'Just looking.', next: 'bye', tone: 'calm' });
+  return {
+    id: 'refuel',
+    start: 'a',
+    lines: {
+      a: { speaker: 'attendant', text: `Nice ${vehicle}. Regular is $${FUEL_PRICE.toFixed(2)} a litre today. What'll it be?`, choices },
+      paid: { speaker: 'attendant', text: 'Pump is on. Cash up front, thanks. Drive safe out there.', next: null },
+      broke: { speaker: 'attendant', text: 'Tight month, huh? Happens to everybody. That will get you somewhere.', next: null },
+      bye: { speaker: 'attendant', text: 'Suit yourself. The pumps are not going anywhere.', next: null },
+    },
+  };
+}
 
 export const DIALOGUES: Record<string, DialogueDef> = {
   marisol: {

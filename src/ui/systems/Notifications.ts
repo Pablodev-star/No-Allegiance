@@ -24,7 +24,7 @@ export interface ToastOpts {
   silent?: boolean;
 }
 
-export type BannerKind = 'mission-start' | 'mission-passed' | 'chapter' | 'unlock';
+export type BannerKind = 'mission-start' | 'mission-passed' | 'chapter' | 'unlock' | 'down';
 
 /**
  * Notification centre: stacked toasts, big cinematic banners, location cards
@@ -86,7 +86,7 @@ export class Notifications {
       el.className = `banner banner--${kind}`;
       el.replaceChildren(
         h('div.banner__band'),
-        h('div.banner__eyebrow', { text: kind === 'mission-passed' ? 'Mission Passed' : kind === 'mission-start' ? sub || 'New Mission' : kind === 'chapter' ? sub : 'Unlocked' }),
+        h('div.banner__eyebrow', { text: kind === 'mission-passed' ? 'Mission Passed' : kind === 'mission-start' ? sub || 'New Mission' : kind === 'chapter' || kind === 'down' ? sub : 'Unlocked' }),
         h('div.banner__title', { text: title }),
         h('div.banner__extra', { text: extra }),
       );

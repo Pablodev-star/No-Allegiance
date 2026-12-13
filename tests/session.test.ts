@@ -70,4 +70,21 @@ describe('GameSession', () => {
     expect(s.data.missions.objective).toBe(0);
     expect(GameSession.fromJSON(null, spawn).data.appearance).toEqual(defaultAppearance());
   });
+
+  it('keeps saved vehicles sane', () => {
+    const raw = GameSession.create(defaultAppearance(), spawn).toJSON() as unknown as Record<string, unknown>;
+    raw.vehicles = [
+      { spec: 'merit', paint: { primary: 1, secondary: 2 }, x: 5, z: 6, yaw: 1, fuel: -3, health: 250, condition: 'burning', driving: true },
+      { spec: 'ryu', x: Number.NaN, z: 0 },
+      null,
+      { spec: 'spritz', x: 1, z: 2, condition: 'teleported' },
+      ...Array.from({ length: 6 }, () => ({ spec: 'cab', x: 0, z: 0 })),
+    ];
+    const v = GameSession.fromJSON(JSON.parse(JSON.stringify(raw)), spawn).data.vehicles;
+    expect(v.length).toBe(4);
+    expect(v[0]).toMatchObject({ spec: 'merit', fuel: 0, health: 100, condition: 'wrecked', driving: true });
+    expect(v[1].spec).toBe('spritz');
+    expect(v[1].condition).toBe('ok');
+    expect(GameSession.fromJSON(null, spawn).data.vehicles).toEqual([]);
+  });
 });

@@ -115,8 +115,22 @@ export class Environment {
   particleDensity = 1;
   shadowMapSize = 2048;
   private readonly focus = new THREE.Vector3();
-  private readonly RAIN_N = 2400;
-  private readonly SPLASH_N = 260;
+  private readonly RAIN_N = 3600;
+  private readonly SPLASH_N = 420;
+  private readonly LEAF_N = 160;
+  private leaves: THREE.Points;
+  private leafPos: Float32Array;
+  private leafSeed: Float32Array;
+  private bolt: THREE.LineSegments;
+  private boltPos: Float32Array;
+  private boltLife = 0;
+  /** Gusts: current strength multiplier and the slowly turning wind heading. */
+  private gust = 1;
+  private gustTarget = 1;
+  private gustTimer = 0;
+  private windAngle = 0.35;
+  /** 0..1 how strong the wind is right now (gusts included), for other systems. */
+  windNow = 0;
 
   constructor(private scene: THREE.Scene, private events: EnvironmentEvents = {}) {
     scene.add(this.hemi);
@@ -148,6 +162,71 @@ export class Environment {
     this.splashes.frustumCulled = false;
     this.splashes.layers.set(FX_LAYER);
     scene.add(this.splashes);
+
+    // Leaves and litter blown along by strong wind.
+    this.leafPos = new Float32Array(this.LEAF_N * 3);
+    this.leafSeed = new Float32Array(this.LEAF_N * 3);
+    for (let i = 0; i < this.leafSeed.length; i++) this.leafSeed[i] = Math.random();
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.BufferAttribute(this.leafPos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.leaves = new THREE.Points(lg, new THREE.PointsMaterial({ color: 0x8a9a4a, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.85, depthWrite: false }));
+    this.leaves.frustumCulled = false;
+    this.leaves.layers.set(FX_LAYER);
+    scene.add(this.leaves);
+
+    // Lightning bolt: a jagged line from the clouds to the ground.
+    this.boltPos = new Float32Array(48 * 6);
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(this.boltPos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.bolt = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: 0xf4f0ff, transparent: true, opacity: 1, fog: false, depthWrite: false, toneMapped: false }));
+    this.bolt.frustumCulled = false;
+    this.bolt.layers.set(FX_LAYER);
+    this.bolt.visible = false;
+    scene.add(this.bolt);
+  }
+
+  /** Builds a forked bolt striking near a point. */
+  private strike(focus: THREE.Vector3, viewHeight: number): void {
+    const p = this.boltPos;
+    p.fill(0);
+    let n = 0;
+    const seg = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+      if (n >= 48) return;
+      p.set([x0, y0, z0, x1, y1, z1], n * 6);
+      n++;
+    };
+    const a = Math.random() * Math.PI * 2;
+    const d = viewHeight * (0.4 + Math.random() * 0.8);
+    let x = focus.x + Math.cos(a) * d;
+    let z = focus.z + Math.sin(a) * d;
+    let y = 90;
+    const steps = 22;
+    for (let i = 0; i < steps; i++) {
+      const ny = y - 90 / steps;
+      const nx = x + (Math.random() - 0.5) * 6;
+      const nz = z + (Math.random() - 0.5) * 6;
+      seg(x, y, z, nx, ny, nz);
+      // Forks.
+      if (i > 3 && i < steps - 4 && Math.random() < 0.18) {
+        let fx = nx;
+        let fy = ny;
+        let fz = nz;
+        for (let k = 0; k < 4; k++) {
+          const gx = fx + (Math.random() - 0.5) * 7;
+          const gy = fy - 3 - Math.random() * 3;
+          const gz = fz + (Math.random() - 0.5) * 7;
+          seg(fx, fy, fz, gx, gy, gz);
+          fx = gx;
+          fy = gy;
+          fz = gz;
+        }
+      }
+      x = nx;
+      y = ny;
+      z = nz;
+    }
+    (this.bolt.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    this.boltLife = 0.22;
   }
 
   setWeather(w: WeatherType, instant = false): void {
@@ -192,11 +271,20 @@ export class Environment {
     const w = this.w;
     st.wet = clamp(st.wet + (w.rain > 0.1 ? dt * 0.08 : -dt * 0.02), 0, 1);
     st.cloud = w.cloud;
-    st.wind.set(4 + w.wind * 10, 1.5 + w.wind * 3);
+    this.gustTimer -= dt;
+    if (this.gustTimer <= 0) {
+      this.gustTimer = 1.5 + Math.random() * 4;
+      this.gustTarget = 0.6 + Math.random() * (0.6 + w.wind * 0.9);
+    }
+    this.gust += (this.gustTarget - this.gust) * Math.min(1, dt * 0.8);
+    this.windAngle += (Math.random() - 0.5) * dt * 0.05;
+    const ws = (3 + w.wind * 13) * this.gust;
+    st.wind.set(Math.cos(this.windAngle) * ws, Math.sin(this.windAngle) * ws);
+    this.windNow = clamp((ws - 3) / 18, 0, 1);
 
     // Time of day.
     const s = sample(this.hour);
-    const overcast = w.cloud * 0.55 + w.rain * 0.15;
+    const overcast = w.cloud * 0.55 + w.rain * 0.15 + w.storm * 0.25;
     st.night = s.night;
     const grey = new THREE.Color(0x8a8f9c).multiplyScalar(1 - s.night * 0.7);
     this.sun.color.copy(s.sun).lerp(grey, overcast * 0.6);
@@ -271,11 +359,43 @@ export class Environment {
         this.lightningTimer = 4 + Math.random() * 9;
         this.flashSeq = [0, 0.12, 0.3 + Math.random() * 0.2];
         this.events.onLightning?.(Math.random());
+        if (!reduceFlashing && Math.random() < 0.7) this.strike(focus, viewHeight);
       }
     }
     this.hemi.intensity += this.flash * 2;
 
+    this.boltLife -= dt;
+    this.bolt.visible = this.boltLife > 0 && !reduceFlashing;
+    (this.bolt.material as THREE.LineBasicMaterial).opacity = clamp(this.boltLife / 0.1, 0, 1);
+
     this.updateRain(dt, focus, viewHeight);
+    this.updateLeaves(dt, focus, viewHeight);
+  }
+
+  private updateLeaves(dt: number, focus: THREE.Vector3, viewHeight: number): void {
+    const level = clamp((this.windNow - 0.35) * 2, 0, 1) * (1 - this.state.night * 0.5) * this.particleDensity;
+    const active = Math.floor(this.LEAF_N * level);
+    const area = clamp(viewHeight * 1.5, 40, 220);
+    const t = this.state.time;
+    const wx = this.state.wind.x;
+    const wz = this.state.wind.y;
+    for (let i = 0; i < this.LEAF_N; i++) {
+      const o = i * 3;
+      if (i >= active) {
+        this.leafPos[o + 1] = -100;
+        continue;
+      }
+      const a = this.leafSeed[o];
+      const b = this.leafSeed[o + 1];
+      const c = this.leafSeed[o + 2];
+      const sp = 0.5 + c * 0.6;
+      this.leafPos[o] = focus.x + (wrap(a * area + t * wx * sp - focus.x, area) - area / 2);
+      this.leafPos[o + 2] = focus.z + (wrap(b * area + t * wz * sp - focus.z, area) - area / 2);
+      this.leafPos[o + 1] = 0.4 + Math.abs(Math.sin(t * (2 + c * 3) + a * 20)) * (1 + c * 3);
+    }
+    (this.leaves.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    this.leaves.visible = active > 0;
+    void dt;
   }
 
   private updateRain(dt: number, focus: THREE.Vector3, viewHeight: number): void {
@@ -295,16 +415,17 @@ export class Environment {
       const sx = this.rainSeed[i * 3];
       const sz = this.rainSeed[i * 3 + 1];
       const sy = this.rainSeed[i * 3 + 2];
-      const fall = (sy + t * (0.9 + sx * 0.4)) % 1;
+      const fall = (sy + t * (0.9 + sx * 0.4) * (0.8 + this.w.rain * 0.5)) % 1;
       const y = height * (1 - fall);
       const x = focus.x + (wrap(sx * area + y * windX - focus.x, area) - area / 2);
       const z = focus.z + (wrap(sz * area + y * windZ - focus.z, area) - area / 2);
       this.rainPos[o] = x;
       this.rainPos[o + 1] = y;
       this.rainPos[o + 2] = z;
-      this.rainPos[o + 3] = x - windX * 2;
-      this.rainPos[o + 4] = y - 2.2;
-      this.rainPos[o + 5] = z - windZ * 2;
+      const len = 1.6 + this.w.rain * 1.6;
+      this.rainPos[o + 3] = x - windX * len;
+      this.rainPos[o + 4] = y - len;
+      this.rainPos[o + 5] = z - windZ * len;
     }
     (this.rain.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     this.rain.visible = active > 0;
@@ -316,7 +437,7 @@ export class Environment {
         this.splashPos[o + 1] = -100;
         continue;
       }
-      if (Math.random() < dt * 12) {
+      if (Math.random() < dt * (8 + this.w.rain * 10)) {
         this.splashPos[o] = focus.x + (Math.random() - 0.5) * area;
         this.splashPos[o + 1] = 0.15;
         this.splashPos[o + 2] = focus.z + (Math.random() - 0.5) * area;

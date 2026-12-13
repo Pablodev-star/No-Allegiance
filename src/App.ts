@@ -14,6 +14,7 @@ import { generateCity, CityQuery, type CityData } from './world/CityData';
 import { GameSession } from './world/GameSession';
 import { SaveSystem, type SlotId, type SaveMeta } from './world/SaveSystem';
 import { Sandbox } from './world/Sandbox';
+import { World } from './world/World';
 import { ScreenManager } from './ui/core/ScreenManager';
 import { h } from './ui/core/dom';
 import { bindComponents, refreshAllKeys } from './ui/components';
@@ -60,6 +61,7 @@ export class App {
   city!: CityData;
   cityQuery!: CityQuery;
   cityScene!: CityScene;
+  world!: World;
   env!: Environment;
   director!: CinematicDirector;
   map!: MapRenderer;
@@ -145,7 +147,16 @@ export class App {
       onLightning: () => setTimeout(() => this.audio.play('thunder'), 400 + Math.random() * 1400),
     });
     this.env.setShadowQuality(this.settings.graphics.shadows);
-    this.director = new CinematicDirector(this.rig, this.env, this.cityScene, this.city);
+    this.world = new World(this.city, this.cityQuery, this.audio);
+    this.scene.add(this.world.group);
+    this.director = new CinematicDirector(this.rig, this.env, this.city);
+    let followed: import('./world/vehicles/Vehicle').Vehicle | null = null;
+    this.director.follow = (near, fresh) => {
+      if (fresh) followed = null;
+      if (followed && (!followed.view || followed.speed < 0.5 || !followed.alive)) followed = null;
+      followed ??= this.world.vehicles.closest(near.x, near.z, 45, (v) => v.occupant === 'ai' && v.speed > 4 && !v.isTrailer);
+      return followed ? new THREE.Vector3(followed.body.x, 0, followed.body.z) : null;
+    };
     progress(0.75, 'Drawing the map');
     await step();
     this.map = new MapRenderer(this.city);
@@ -403,6 +414,8 @@ export class App {
     } else {
       this.env.update(worldDt, this.rig.target, this.rig.distance, this.rig.viewHeight, this.settings.accessibility.reduceFlashing);
       this.cityScene.update(worldDt, this.env.state);
+      if (this.mode !== 'game') this.world.minutes = 2 * 1440 + this.env.hour * 60;
+      this.world.update(worldDt, this.rig.target, this.rig.target, this.env.state, this.env.params.cloud * 0.6 + this.env.params.rain * 0.5 + this.env.params.fog * 0.4, this.mode !== 'game' || paused);
       this.renderer.grade.tint.copy(this.env.grade.tint);
       this.renderer.grade.saturation = this.env.grade.saturation * (this.mode === 'game' && paused ? 0.55 : 1);
       this.renderer.grade.contrast = this.env.grade.contrast;

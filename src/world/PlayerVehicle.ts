@@ -1,0 +1,606 @@
+import * as THREE from 'three';
+import type { App } from '@/App';
+import type { GameSession, SavedVehicle } from './GameSession';
+import type { Interactable } from './Sandbox';
+import { Vehicle, LOW_FUEL, LOW_HEALTH } from './vehicles/Vehicle';
+import { VEHICLE_BY_ID, vehicleName } from './vehicles/catalog';
+import type { VehicleSystem } from './vehicles/VehicleSystem';
+import type { HitResult } from './vehicles/Vehicle';
+import { clamp } from '@/core/math';
+
+/** What the driving controller needs from the on-foot player. */
+export interface DriverHost {
+  readonly pos: THREE.Vector3;
+  heading: number;
+  setVisible(v: boolean): void;
+  hurt(amount: number, cause: string): void;
+  /** A free spot on foot near a point (out of buildings and water). */
+  freeSpot(x: number, z: number): THREE.Vector3;
+  shake(amount: number): void;
+  /** Opens the pump attendant's conversation for this car. */
+  refuel(car: Vehicle): void;
+}
+
+type Phase = 'foot' | 'enter' | 'drive' | 'exit';
+
+/** Owned vehicles kept in the world at once. */
+const MAX_OWNED = 3;
+const EXIT_SPEED = 3.2;
+
+const local = (v: Vehicle, lx: number, lz: number, out = new THREE.Vector3()): THREE.Vector3 => {
+  const b = v.body;
+  const c = Math.cos(b.yaw);
+  const s = Math.sin(b.yaw);
+  return out.set(b.x + lx * c + lz * s, b.y, b.z - lx * s + lz * c);
+};
+
+/**
+ * The player's side of driving: stealing and entering parked cars (door
+ * animations included), car-relative controls, engine, lights, horn and siren,
+ * hood and trunk, fuel and damage warnings, and the cars the player keeps.
+ */
+export class PlayerVehicle {
+  phase: Phase = 'foot';
+  car: Vehicle | null = null;
+  private t = 0;
+  private door = 0;
+  private from = new THREE.Vector3();
+  private stand = new THREE.Vector3();
+  private steer = 0;
+  private hintTimer = 0;
+  private enterIt: Interactable;
+  private hoodIt: Interactable;
+  private trunkIt: Interactable;
+  private near: Vehicle | null = null;
+  private pumpIt: Interactable;
+  private pumps: { x: number; z: number }[];
+  private offs: (() => void)[] = [];
+  private healthWarned = false;
+
+  constructor(
+    private app: App,
+    private session: GameSession,
+    private host: DriverHost,
+  ) {
+    const sys = this.sys;
+    this.enterIt = {
+      id: 'veh:enter',
+      position: new THREE.Vector3(),
+      radius: 2.2,
+      verb: 'Steal',
+      label: '',
+      enabled: () => this.phase === 'foot' && !!this.near,
+      onInteract: () => this.near && this.enter(this.near),
+    };
+    this.hoodIt = {
+      id: 'veh:hood',
+      position: new THREE.Vector3(),
+      radius: 1.5,
+      verb: 'Open',
+      label: 'Hood',
+      enabled: () => this.phase === 'foot' && !!this.near?.view?.hasHood,
+      onInteract: () => this.toggleLid('hood'),
+    };
+    this.trunkIt = {
+      id: 'veh:trunk',
+      position: new THREE.Vector3(),
+      radius: 1.5,
+      verb: 'Open',
+      label: 'Trunk',
+      enabled: () => this.phase === 'foot' && !!this.near?.view?.hasTrunk,
+      onInteract: () => this.toggleLid('trunk'),
+    };
+    this.pumps = app.city.parking.filter((p) => p.kind === 'fuel').map((p) => ({ x: p.x, z: p.z }));
+    this.pumpIt = {
+      id: 'veh:pump',
+      position: new THREE.Vector3(),
+      radius: 3.2,
+      verb: 'Talk',
+      label: 'Pump Attendant',
+      enabled: () => this.phase === 'foot' && !!this.pumpCar(),
+      onInteract: () => {
+        const car = this.pumpCar();
+        if (car) host.refuel(car);
+      },
+    };
+    sys.events = {
+      impact: (v, hit, other) => this.onImpact(v, hit, other),
+      explode: (v, x, z) => this.onExplosion(v, x, z),
+      sink: (v) => v === this.car && this.phase === 'drive' && this.bail(true),
+      fuelEmpty: (v) => v === this.car && this.app.notify.toast({ kind: 'warning', title: 'Out of fuel', body: 'The engine sputters and dies. Find a gas station.', icon: 'fuel' }),
+    };
+    app.world.playerOnFoot = () => (this.phase === 'foot' ? host.pos : null);
+    this.restore();
+  }
+
+  get sys(): VehicleSystem {
+    return this.app.world.vehicles;
+  }
+  get driving(): boolean {
+    return this.phase === 'drive' && !!this.car;
+  }
+  get inVehicle(): boolean {
+    return this.phase !== 'foot';
+  }
+
+  /** The player's car, if it is parked at the pump the player stands by. */
+  private pumpCar(): Vehicle | null {
+    const car = this.sys.player;
+    if (!car?.view || car.condition !== 'ok' || car.spec.fuel.cap <= 0) return null;
+    const p = this.pumpIt.position;
+    return Math.hypot(car.body.x - p.x, car.body.z - p.z) < 6.5 ? car : null;
+  }
+
+  /** Context prompts for the vehicle next to the player. */
+  interactables(): Interactable[] {
+    if (this.phase !== 'foot') return [];
+    const p = this.host.pos;
+    const out: Interactable[] = [];
+    let bp = 3.2;
+    for (const q of this.pumps) {
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < bp) {
+        bp = d;
+        this.pumpIt.position.set(q.x, 0, q.z);
+      }
+    }
+    if (bp < 3.2 && this.pumpCar()) out.push(this.pumpIt);
+    const v = this.sys.closest(p.x, p.z, 7, (o) => !o.isTrailer && o.occupant === null && o.view !== null && o.condition !== 'exploded' && o.condition !== 'sunk');
+    this.near = v;
+    if (!v) return out;
+    const enterable = v.drivable && (!v.engineOn || v.playerOwned) && v.spec.doors.length > 0;
+    if (enterable) {
+      const d = this.nearestDoor(v);
+      this.doorPoint(v, d, this.enterIt.position);
+      this.enterIt.verb = v.playerOwned ? 'Get in' : 'Steal';
+      this.enterIt.label = vehicleName(v.spec);
+      out.push(this.enterIt);
+    }
+    if (v.view?.hasHood) {
+      const z = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? -v.body.hd - 0.6 : v.body.hd + 0.6;
+      local(v, 0, z, this.hoodIt.position);
+      this.hoodIt.verb = v.view.lidOpen('hood') ? 'Close' : 'Open';
+      this.hoodIt.label = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? 'Engine Cover' : 'Hood';
+      out.push(this.hoodIt);
+    }
+    if (v.view?.hasTrunk) {
+      const z = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? v.body.hd + 0.6 : -v.body.hd - 0.6;
+      local(v, 0, z, this.trunkIt.position);
+      this.trunkIt.verb = v.view.lidOpen('trunk') ? 'Close' : 'Open';
+      this.trunkIt.label = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? 'Front Trunk' : 'Trunk';
+      out.push(this.trunkIt);
+    }
+    return out;
+  }
+
+  private toggleLid(kind: 'hood' | 'trunk'): void {
+    const v = this.near;
+    if (!v?.view) return;
+    const open = !v.view.lidOpen(kind);
+    v.view.openLid(kind, open);
+    this.app.audio.play('hatch', { pitch: open ? 1 : 0.85 });
+  }
+
+  private nearestDoor(v: Vehicle): number {
+    let best = 0;
+    let bd = Infinity;
+    const p = this.host.pos;
+    const tmp = new THREE.Vector3();
+    v.spec.doors.forEach((_, i) => {
+      this.doorPoint(v, i, tmp);
+      const d = Math.hypot(tmp.x - p.x, tmp.z - p.z);
+      // The driver's door wins ties.
+      const bias = v.spec.doors[i].side > 0 && i === 0 ? -0.6 : 0;
+      if (d + bias < bd) {
+        bd = d + bias;
+        best = i;
+      }
+    });
+    return best;
+  }
+
+  /** Where a person stands to use a door. */
+  private doorPoint(v: Vehicle, i: number, out: THREE.Vector3): THREE.Vector3 {
+    const d = v.spec.doors[i];
+    if (!d) return local(v, v.body.hw + 0.6, 0, out);
+    return local(v, d.side * (v.body.hw + 0.55), d.kind === 'slide' ? d.z1 + 0.2 : (d.z0 + d.z1) / 2 - 0.15, out);
+  }
+
+  // ------------------------------------------------------------ enter/exit
+
+  enter(v: Vehicle): void {
+    if (this.phase !== 'foot') return;
+    this.car = v;
+    this.phase = 'enter';
+    this.t = 0;
+    this.door = this.nearestDoor(v);
+    this.from.copy(this.host.pos);
+    this.doorPoint(v, this.door, this.stand);
+    v.controls.handbrake = true;
+    if (!v.playerOwned) {
+      this.session.data.stats.stolen++;
+      this.app.bus.emit('vehicle:stolen', v.spec.id);
+    }
+  }
+
+  /** Gets out (if slow enough). */
+  exit(): void {
+    const v = this.car;
+    if (!v || this.phase !== 'drive') return;
+    if (v.speed > EXIT_SPEED) {
+      if (this.hintTimer <= 0) {
+        this.app.notify.toast({ kind: 'info', title: 'Slow down to get out', silent: true, duration: 2 });
+        this.hintTimer = 3;
+      }
+      return;
+    }
+    this.phase = 'exit';
+    this.t = 0;
+    this.door = v.spec.doors.findIndex((d) => d.side > 0);
+    if (this.door < 0) this.door = 0;
+    v.view?.openDoor(this.door, true);
+    this.app.audio.play('doorOpen');
+    if (v.engineOn) {
+      v.setEngine(false);
+      this.app.audio.play('engineStop', { volume: 0.7 });
+    }
+    v.horn = false;
+    v.indicator = 0;
+    v.controls = { throttle: 0, brake: 1, steer: 0, handbrake: true };
+  }
+
+  /** Thrown out of the car (sinking, fire): no door animation. */
+  private bail(water: boolean): void {
+    const v = this.car;
+    if (!v) return;
+    v.occupant = null;
+    v.horn = false;
+    const out = this.exitSpot(v);
+    const spot = water ? this.host.freeSpot(out.x, out.z) : out;
+    this.host.pos.set(spot.x, 0, spot.z);
+    this.host.setVisible(true);
+    this.phase = 'foot';
+    this.car = null;
+    if (water) {
+      this.host.hurt(8, 'water');
+      this.app.notify.toast({ kind: 'warning', title: 'The car went under', body: 'You swam back to shore.' });
+    }
+  }
+
+  /** Out of the car at once (blacked out). */
+  forceOut(): void {
+    if (this.car && this.phase !== 'foot') {
+      this.car.view?.openDoor(this.door, false);
+      this.bail(false);
+    }
+  }
+
+  private exitSpot(v: Vehicle): THREE.Vector3 {
+    const q = this.app.cityQuery;
+    for (const side of [1, -1]) {
+      const p = local(v, side * (v.body.hw + 0.7), v.body.zf * 0.3);
+      if (q.walkable(p.x, p.z) && !q.buildingAt(p.x, p.z, 0.4) && !this.sys.near(p.x, p.z, 1).some((o) => o !== v && this.inside(o, p.x, p.z, 0.3))) return p;
+    }
+    return local(v, 0, -v.body.hd - 1);
+  }
+
+  private inside(v: Vehicle, x: number, z: number, pad: number): boolean {
+    const b = v.body;
+    const dx = x - b.x;
+    const dz = z - b.z;
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    return Math.abs(dx * c - dz * s) < b.hw + pad && Math.abs(dx * s + dz * c) < b.hd + pad;
+  }
+
+  // ----------------------------------------------------------------- input
+
+  onPress(game: string[]): boolean {
+    const v = this.car;
+    if (this.phase === 'drive' && v) {
+      if (game.includes('interact')) {
+        this.exit();
+        return true;
+      }
+      if (game.includes('engine')) {
+        const on = !v.engineOn;
+        if (v.setEngine(on)) this.app.audio.play(on ? 'engineStart' : 'engineStop');
+        else {
+          this.app.audio.play('sputter');
+          if (v.fuel <= 0) this.app.notify.toast({ kind: 'warning', title: 'The tank is empty', silent: true, duration: 2.5 });
+        }
+      }
+      if (game.includes('headlights')) {
+        v.headMode = v.headMode === 'auto' ? 'on' : v.headMode === 'on' ? 'off' : 'auto';
+        this.app.audio.play('tab', { volume: 0.5 });
+        this.app.notify.toast({ kind: 'info', title: `Headlights: ${v.headMode === 'auto' ? 'Auto' : v.headMode === 'on' ? 'On' : 'Off'}`, silent: true, duration: 1.6 });
+      }
+      if (game.includes('siren')) {
+        if (v.spec.siren) {
+          v.siren = (v.siren + 1) % 3;
+          this.app.audio.play('tab', { volume: 0.5 });
+        } else {
+          v.hazard = !v.hazard;
+          this.app.audio.play('tick');
+        }
+      }
+      return game.some((g) => g === 'engine' || g === 'headlights' || g === 'siren');
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- update
+
+  update(dt: number): void {
+    this.hintTimer -= dt;
+    const v = this.car;
+    if (!v) return;
+    if (!v.view && this.phase !== 'drive') {
+      this.phase = 'foot';
+      this.car = null;
+      this.host.setVisible(true);
+      return;
+    }
+    if (this.phase === 'enter') this.updateEnter(dt, v);
+    else if (this.phase === 'exit') this.updateExit(dt, v);
+    else if (this.phase === 'drive') this.updateDrive(dt, v);
+  }
+
+  private updateEnter(dt: number, v: Vehicle): void {
+    this.t += dt;
+    const p = this.host.pos;
+    this.doorPoint(v, this.door, this.stand);
+    const walkT = clamp(this.from.distanceTo(this.stand) / 4.6, 0.05, 0.9);
+    if (this.t < walkT) {
+      const k = this.t / walkT;
+      p.x = this.from.x + (this.stand.x - this.from.x) * k;
+      p.z = this.from.z + (this.stand.z - this.from.z) * k;
+      this.host.heading = Math.atan2(this.stand.x - this.from.x, this.stand.z - this.from.z);
+      return;
+    }
+    const t = this.t - walkT;
+    p.x = this.stand.x;
+    p.z = this.stand.z;
+    this.host.heading = Math.atan2(v.body.x - p.x, v.body.z - p.z);
+    if (t < dt * 1.5) {
+      v.view?.openDoor(this.door, true);
+      this.app.audio.play('doorOpen');
+    }
+    if (t > 0.42 && v.occupant !== 'player') {
+      v.occupant = 'player';
+      this.host.setVisible(false);
+      this.claim(v);
+    }
+    if (t > 0.62 && v.view?.doors[this.door]?.target) {
+      v.view.openDoor(this.door, false);
+      this.app.audio.play('doorClose');
+    }
+    if (t > 0.85) {
+      this.phase = 'drive';
+      if (!v.engineOn && v.setEngine(true)) this.app.audio.play('engineStart');
+      else if (!v.engineOn && v.fuel <= 0) this.app.notify.toast({ kind: 'warning', title: 'The tank is empty', body: 'Push it to a gas station, or find another ride.', icon: 'fuel' });
+      this.app.bus.emit('vehicle:enter', v.spec.id);
+    }
+  }
+
+  private updateExit(dt: number, v: Vehicle): void {
+    this.t += dt;
+    if (this.t > 0.3 && v.occupant === 'player') {
+      v.occupant = null;
+      const out = this.exitSpot(v);
+      this.host.pos.set(out.x, 0, out.z);
+      this.host.heading = Math.atan2(out.x - v.body.x, out.z - v.body.z);
+      this.host.setVisible(true);
+    }
+    if (this.t > 0.7) {
+      v.view?.openDoor(this.door, false);
+      this.app.audio.play('doorClose');
+      this.phase = 'foot';
+      this.car = null;
+      this.app.bus.emit('vehicle:exit', v.spec.id);
+    }
+  }
+
+  private updateDrive(dt: number, v: Vehicle): void {
+    const input = this.app.input;
+    const blocked = this.app.screens.top?.pausesGame === true;
+    const pad = input.padTriggers;
+    const up = blocked ? 0 : Math.max(input.isDown('moveUp') ? 1 : 0, pad.r);
+    const down = blocked ? 0 : Math.max(input.isDown('moveDown') ? 1 : 0, pad.l);
+    let steerIn = 0;
+    if (!blocked) {
+      if (input.isDown('moveLeft')) steerIn += 1;
+      if (input.isDown('moveRight')) steerIn -= 1;
+      if (Math.abs(input.padAxes.lx) > 0.05) steerIn = -input.padAxes.lx;
+    }
+    // Keyboard steering eases in so taps are corrections and holds are turns.
+    const rate = Math.abs(steerIn) > Math.abs(this.steer) ? 5 : 9;
+    this.steer += clamp(steerIn - this.steer, -rate * dt, rate * dt);
+    const fwd = v.forward;
+    const c = v.controls;
+    c.steer = this.steer;
+    c.handbrake = !blocked && input.isDown('handbrake');
+    c.throttle = 0;
+    c.brake = 0;
+    if (up > 0.05) {
+      if (v.body.gear < 0 && fwd < -0.8) c.brake = up;
+      else {
+        v.body.gear = 1;
+        c.throttle = up;
+      }
+    }
+    if (down > 0.05) {
+      if (v.body.gear > 0 && fwd > 0.8) c.brake = Math.max(c.brake, down);
+      else {
+        v.body.gear = -1;
+        c.throttle = Math.max(c.throttle, down);
+      }
+    }
+    if (!v.engineOn) {
+      if (c.throttle > 0 && this.hintTimer <= 0 && v.drivable) {
+        this.hintTimer = 4;
+        this.app.notify.toast({ kind: 'info', title: v.fuel > 0 ? 'Engine off' : 'No fuel', body: v.fuel > 0 ? 'Press the engine key to start it.' : 'Find a gas station.', silent: true, duration: 2.5 });
+      }
+      c.brake = Math.max(c.brake, c.throttle * 0.2);
+      c.throttle = 0;
+    }
+    v.horn = !blocked && input.isDown('horn') && v.condition === 'ok';
+    // Fuel and condition warnings.
+    if (v.fuelFraction < LOW_FUEL && v.fuel > 0 && !v.lowFuelWarned) {
+      v.lowFuelWarned = true;
+      this.app.audio.play('alarm', { volume: 0.6 });
+      this.app.notify.toast({ kind: 'warning', title: 'Low fuel', body: 'The fuel light is on. Fill up at a gas station.', icon: 'fuel' });
+    } else if (v.fuelFraction > LOW_FUEL + 0.05) v.lowFuelWarned = false;
+    if (v.health < LOW_HEALTH && v.condition === 'ok' && !this.healthWarned) {
+      this.healthWarned = true;
+      this.app.notify.toast({ kind: 'warning', title: 'Vehicle badly damaged', body: 'One more big hit could finish it.', icon: 'car' });
+    }
+    if (v.condition === 'burning' && v.burnTime < 5 && this.hintTimer <= 0) {
+      this.hintTimer = 6;
+      this.app.notify.toast({ kind: 'error', title: 'Your car is on fire!', body: 'Get out before it blows.', icon: 'car' });
+    }
+    this.host.pos.set(v.body.x, 0, v.body.z);
+    this.host.heading = v.body.yaw;
+    this.session.data.stats.driven += v.speed * dt;
+  }
+
+  /** Marks a car as the player's, keeping only the most recent few. */
+  private claim(v: Vehicle): void {
+    this.sys.release(v);
+    this.sys.player = v;
+    this.healthWarned = v.health < LOW_HEALTH;
+    if (v.playerOwned) return;
+    v.playerOwned = true;
+    this.app.world.population.carTaken(v);
+    v.owner = -1;
+    this.sys.drivers.delete(v);
+    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== v);
+    while (owned.length >= MAX_OWNED) {
+      const old = owned.shift()!;
+      old.playerOwned = false;
+    }
+  }
+
+  // --------------------------------------------------------------- damage
+
+  private onImpact(v: Vehicle, hit: HitResult, other: Vehicle | null): void {
+    const mine = v === this.car && this.phase === 'drive';
+    if (!mine) return;
+    const shake = this.app.settings.accessibility.screenShake;
+    if (hit.severity > 4) this.host.shake(Math.min(1, hit.severity / 18) * shake);
+    if (hit.severity > 8) this.session.data.stats.crashes++;
+    if (hit.injury > 0) this.host.hurt(hit.injury, 'crash');
+    if (hit.outcome === 'burning') this.app.notify.toast({ kind: 'error', title: 'Your car is on fire!', body: 'Get out before it blows.', icon: 'car' });
+    else if (hit.outcome === 'wrecked') {
+      this.app.audio.play('engineStop');
+      this.app.notify.toast({ kind: 'warning', title: 'Vehicle wrecked', body: 'It won\'t be going anywhere now.', icon: 'car' });
+    }
+    void other;
+  }
+
+  private onExplosion(v: Vehicle, x: number, z: number): void {
+    const inside = v === this.car && this.phase !== 'foot';
+    if (inside) {
+      this.host.hurt(999, 'explosion');
+      this.bail(false);
+      return;
+    }
+    const p = this.host.pos;
+    const d = Math.hypot(p.x - x, p.z - z);
+    const R = 11;
+    if (d >= R) return;
+    const k = 1 - d / R;
+    const shelter = this.phase === 'drive' ? 0.4 : 1;
+    this.host.hurt(Math.round(95 * k * k * shelter), 'explosion');
+    this.host.shake(k * this.app.settings.accessibility.screenShake);
+  }
+
+  /** Keeps the walking player out of cars, and knocks them over when hit. */
+  footCollide(dt: number): void {
+    if (this.phase !== 'foot') return;
+    const p = this.host.pos;
+    for (const v of this.sys.near(p.x, p.z, 4)) {
+      const b = v.body;
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      const dx = p.x - b.x;
+      const dz = p.z - b.z;
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      const r = 0.42;
+      const ox = b.hw + r - Math.abs(lx);
+      const oz = b.hd + r - Math.abs(lz);
+      if (ox <= 0 || oz <= 0) continue;
+      let nlx = 0;
+      let nlz = 0;
+      if (ox < oz) nlx = Math.sign(lx) || 1;
+      else nlz = Math.sign(lz) || 1;
+      const push = Math.min(ox, oz);
+      const wx = nlx * c + nlz * s;
+      const wz = -nlx * s + nlz * c;
+      p.x += wx * push;
+      p.z += wz * push;
+      // Moving into the player: damage and a shove.
+      const rel = b.vx * -wx + b.vz * -wz;
+      if (rel < -3.5) {
+        const sp = -rel;
+        this.host.hurt(Math.round((sp - 3) * 4), 'vehicle');
+        p.x += wx * Math.min(3, sp * 0.18);
+        p.z += wz * Math.min(3, sp * 0.18);
+        this.app.audio.play('bump', { volume: 0.8 });
+      }
+    }
+    void dt;
+  }
+
+  // ----------------------------------------------------------------- saves
+
+  private restore(): void {
+    for (const sv of this.session.data.vehicles) {
+      const spec = VEHICLE_BY_ID[sv.spec];
+      if (!spec || sv.condition === 'sunk') continue;
+      const v = new Vehicle(spec, sv.paint, sv.x, sv.z, sv.yaw, 0);
+      v.fuel = sv.fuel * spec.fuel.cap;
+      v.health = sv.health;
+      v.playerOwned = true;
+      if (sv.condition !== 'ok') v.setCondition(sv.condition);
+      v.body.y = this.app.cityQuery.groundY(sv.x, sv.z);
+      this.sys.add(v);
+      if (sv.condition === 'exploded') v.view?.setBurn(1);
+      if (sv.driving && v.drivable) {
+        this.car = v;
+        this.phase = 'drive';
+        v.occupant = 'player';
+        v.controls.handbrake = false;
+        v.setEngine(true);
+        this.sys.player = v;
+        this.host.setVisible(false);
+        this.host.pos.set(v.body.x, 0, v.body.z);
+      }
+    }
+  }
+
+  save(): SavedVehicle[] {
+    return this.sys.vehicles
+      .filter((v) => v.playerOwned && v.condition !== 'sunk')
+      .map((v) => ({
+        spec: v.spec.id,
+        paint: { ...v.paint },
+        x: v.body.x,
+        z: v.body.z,
+        yaw: v.body.yaw,
+        fuel: v.fuelFraction,
+        health: v.health,
+        condition: v.condition,
+        driving: v === this.car && this.phase === 'drive',
+      }));
+  }
+
+  dispose(): void {
+    this.offs.forEach((f) => f());
+    this.sys.events = {};
+    this.app.world.playerOnFoot = () => null;
+    for (const v of [...this.sys.vehicles]) if (v.playerOwned) this.sys.remove(v);
+    this.sys.player = null;
+  }
+}

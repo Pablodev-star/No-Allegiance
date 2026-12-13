@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { IsoCamera } from './IsoCamera';
 import type { Environment, WeatherType } from './Environment';
-import type { CityScene } from './CityScene';
 import { DISTRICTS, type CityData, type DistrictId } from '@/world/CityData';
 import { easeInOutCubic } from '@/core/math';
 
@@ -62,11 +61,12 @@ export class CinematicDirector {
   private script: Shot[] | null = null;
   private scriptDone?: () => void;
   autoMood = true;
+  /** Finds (and keeps) a moving vehicle near a point for car-following shots. */
+  follow?: (near: THREE.Vector3, fresh: boolean) => THREE.Vector3 | null;
 
   constructor(
     private rig: IsoCamera,
     private env: Environment,
-    private cityScene: CityScene,
     city: CityData,
   ) {
     this.shots = buildReel(city);
@@ -143,8 +143,9 @@ export class CinematicDirector {
     const s = this.current;
     if (!s) return;
     const r = this.rig;
-    if (s.followCar !== undefined && this.cityScene.carPositions[s.followCar]) {
-      r.target.lerp(this.cityScene.carPositions[s.followCar], p === 0 ? 1 : 0.08);
+    const car = s.followCar !== undefined ? this.follow?.(r.target, p === 0) : null;
+    if (car) {
+      r.target.lerp(car, 0.06);
     } else {
       r.target.lerpVectors(s.from, s.to, easeInOutCubic(p) * 0.15 + p * 0.85);
     }
@@ -191,7 +192,7 @@ function buildReel(city: CityData): Shot[] {
     { district: 'beach', caption: 'Sunset Strip', from: v(-60, 420), to: v(200, 440), yaw: ISO[3], pitch: 30 * DEG, viewHeight: 100, duration: 13 },
     { district: 'flats', caption: 'The Flats', from: v(-560, 150), to: v(-480, 230), yaw: ISO[2], pitch: 38 * DEG, viewHeight: 90, duration: 11 },
     { district: 'valley', caption: 'Verde Valley', from: v(L.farm.x - 90, L.farm.z - 40), to: v(L.farm.x + 20, L.farm.z + 30), yaw: ISO[0], pitch: 28 * DEG, viewHeight: 140, duration: 14 },
-    { district: 'route9', caption: 'Route 9', from: v(0, 0), to: v(0, 0), yaw: ISO[3], pitch: 40 * DEG, viewHeight: 60, duration: 10, followCar: 3 },
+    { district: 'route9', caption: 'Route 9', from: v(L.mall.x - 70, L.mall.z - 30), to: v(L.mall.x - 10, L.mall.z + 10), yaw: ISO[3], pitch: 40 * DEG, viewHeight: 60, duration: 12, followCar: 1 },
     { district: 'beach', caption: 'Night Shift', from: v(L.motel.x - 30, L.motel.z - 30), to: v(L.motel.x + 20, L.motel.z + 10), yaw: ISO[1], pitch: 45 * DEG, viewHeight: 60, duration: 10, mood: { hour: 22.5, weather: 'clear' } },
     { district: 'route9', caption: 'Mariner Mall', from: v(L.mall.x - 40, L.mall.z - 70), to: v(L.mall.x + 30, L.mall.z + 10), yaw: ISO[2], pitch: 34 * DEG, viewHeight: 100, duration: 11 },
   ];

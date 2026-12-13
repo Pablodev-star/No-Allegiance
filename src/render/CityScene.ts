@@ -6,7 +6,7 @@ import { makeGroundTile, makeWallTexture, makeShingleTexture, makeFlatRoofTextur
 import { Rng, fbm } from '@/core/math';
 import { Kit, type MatKey } from './city/Kit';
 import { buildStructure } from './city/Buildings';
-import { propGeo, buildCarGeo, type PropGeo } from './city/Props';
+import { propGeo, type PropGeo } from './city/Props';
 import { buildBoat } from './city/Boats';
 import { GroundBuilder, buildFence, buildWires } from './city/Ground';
 import { MASK_RES, MASK_CELL, HALF, districtAt, type CityData, type DistrictId, type GroundKind, type Prop, type PropKind } from '@/world/CityData';
@@ -110,7 +110,6 @@ interface Chunk {
 
 export class CityScene {
   readonly group = new THREE.Group();
-  readonly carPositions: THREE.Vector3[] = [];
   private movers: Mover[] = [];
   private nightMaterials: { mat: THREE.MeshToonMaterial | THREE.MeshBasicMaterial; day: number; night: number }[] = [];
   private glowMaterials: THREE.MeshBasicMaterial[] = [];
@@ -133,7 +132,6 @@ export class CityScene {
     this.buildWires();
     this.buildLighthouse();
     this.buildFerrisWheel();
-    this.buildTraffic();
     this.buildBoats();
     this.buildClouds();
     this.group.traverse((o) => {
@@ -456,76 +454,6 @@ export class CityScene {
       root.add(g);
     }
     this.group.add(root);
-  }
-
-  // ------------------------------------------------------------- traffic
-  private buildTraffic(): void {
-    const { body, fixed } = buildCarGeo();
-    const rng = new Rng(9);
-    const colors = [0xe8e4dc, 0x1f1f24, 0xc8322f, 0x2f6fb5, 0xf2c14a, 0x3f9b62, 0x9aa3ad, 0xff7a3d, 0x5b3fa0, 0x2ec4a8];
-    const cars: { loop: number; offset: number; speed: number; color: number }[] = [];
-    this.city.carLoops.forEach((loop, li) => {
-      const n = Math.max(1, Math.floor(loop.length / 120));
-      for (let k = 0; k < n; k++) cars.push({ loop: li, offset: (k / n) * loop.length + rng.range(0, 20), speed: rng.range(10, 16), color: rng.pick(colors) });
-    });
-    const mesh = new THREE.InstancedMesh(body.build(), toon({ vertexColors: true }), cars.length);
-    cars.forEach((c, i) => mesh.setColorAt(i, new THREE.Color(c.color)));
-    const fixedMesh = new THREE.InstancedMesh(fixed.build(), toon({ vertexColors: true }), cars.length);
-    this.group.add(mesh, fixedMesh);
-    const head = new THREE.PlaneGeometry(7, 4);
-    head.rotateX(-Math.PI / 2);
-    head.translate(5.2, 0.25, 0);
-    const heads = new THREE.InstancedMesh(head, this.glowMat(0xfff0c8, 0), cars.length);
-    heads.layers.set(FX_LAYER);
-    this.group.add(heads);
-    for (let i = 0; i < cars.length; i++) this.carPositions.push(new THREE.Vector3());
-    // Per-loop cumulative lengths for fast lookup.
-    const cum = this.city.carLoops.map((loop) => {
-      const c = [0];
-      for (let k = 0; k < loop.points.length; k++) {
-        const p = loop.points[k];
-        const nx = loop.points[(k + 1) % loop.points.length];
-        c.push(c[k] + Math.hypot(nx.x - p.x, nx.z - p.z));
-      }
-      return c;
-    });
-    const seg = cars.map(() => 0);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    const pos = new THREE.Vector3();
-    const one = new THREE.Vector3(1, 1, 1);
-    const update = (time: number) => {
-      cars.forEach((c, i) => {
-        const loop = this.city.carLoops[c.loop];
-        const cl = cum[c.loop];
-        const total = cl[cl.length - 1];
-        const d = (c.offset + time * c.speed) % total;
-        let k = seg[i];
-        if (cl[k] > d || cl[k + 1] < d) {
-          k = 0;
-          while (k < loop.points.length - 1 && cl[k + 1] < d) k++;
-          seg[i] = k;
-        }
-        const p = loop.points[k];
-        const nx = loop.points[(k + 1) % loop.points.length];
-        const len = cl[k + 1] - cl[k] || 1;
-        const t = (d - cl[k]) / len;
-        pos.set(p.x + (nx.x - p.x) * t, 0.07, p.z + (nx.z - p.z) * t);
-        q.setFromAxisAngle(up, Math.atan2(-(nx.z - p.z), nx.x - p.x));
-        this.carPositions[i].copy(pos);
-        m.compose(pos, q, one);
-        mesh.setMatrixAt(i, m);
-        fixedMesh.setMatrixAt(i, m);
-        heads.setMatrixAt(i, m);
-      });
-      for (const im of [mesh, fixedMesh, heads]) {
-        im.instanceMatrix.needsUpdate = true;
-        im.computeBoundingSphere();
-      }
-    };
-    update(0);
-    this.movers.push({ update });
   }
 
   private buildBoats(): void {
