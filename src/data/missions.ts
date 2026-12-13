@@ -28,9 +28,9 @@ export const MISSIONS: MissionDef[] = [
       'Solmera Bay. You came with a duffel bag, a debt and a name scribbled on a napkin: Marisol. She runs the taco truck by the pier and, apparently, knows who paid for your motel room.',
     reward: 250,
     objectives: [
-      { id: 'talk', text: 'Talk to Marisol at the taco truck', target: { x: 182, z: 22 } },
-      { id: 'bag', text: 'Pick up your duffel bag', target: { x: 178, z: 44 } },
-      { id: 'motel', text: 'Go to the Zest Motel', target: { x: 139, z: -4 } },
+      { id: 'talk', text: 'Talk to Marisol at the taco truck', target: { x: 278, z: 437 } },
+      { id: 'bag', text: 'Pick up your duffel bag', target: { x: 252, z: 421 } },
+      { id: 'motel', text: 'Go to the Zest Motel', target: { x: 58, z: 347 } },
     ],
   },
   {

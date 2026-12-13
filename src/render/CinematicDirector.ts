@@ -181,18 +181,19 @@ function buildReel(city: CityData): Shot[] {
   const L = city.landmarks;
   const v = (x: number, z: number, y = 0) => new THREE.Vector3(x, y, z);
   const shots: Shot[] = [
-    { district: 'neon', caption: 'Solmera Pier', from: v(L.wheel.x - 50, L.wheel.z - 30), to: v(L.wheel.x - 10, L.wheel.z + 5), yaw: ISO[0], pitch: 32 * DEG, viewHeight: 70, duration: 11 },
-    { district: 'downtown', caption: 'Halloran Plaza', from: v(-90, -120), to: v(20, -200), yaw: ISO[1], pitch: 38 * DEG, viewHeight: 150, duration: 12 },
-    { district: 'harbor', caption: 'Cape Marrow Light', from: v(L.lighthouse.x - 70, L.lighthouse.z + 30), to: v(L.lighthouse.x - 10, L.lighthouse.z), yaw: ISO[3], pitch: 30 * DEG, viewHeight: 80, duration: 11 },
-    { district: 'ironside', caption: 'Ironside Container Port', from: v(-280, 220), to: v(-150, 230), yaw: ISO[2], pitch: 34 * DEG, viewHeight: 95, duration: 12 },
-    { district: 'keys', caption: 'Marrow Causeway', from: v(L.bridge.x0 - 20, L.bridge.z - 10), to: v(L.bridge.x1 + 30, L.bridge.z + 20), yaw: ISO[0], pitch: 36 * DEG, viewHeight: 90, duration: 11 },
-    { district: 'midtown', caption: 'Halcyon Park', from: v(-60, 20), to: v(0, 80), yaw: ISO[1], pitch: 40 * DEG, viewHeight: 85, duration: 10 },
-    { district: 'palmcrest', caption: 'Palmcrest Estates', from: v(-280, -160), to: v(-200, -80), yaw: ISO[0], pitch: 36 * DEG, viewHeight: 90, duration: 11 },
-    { district: 'neon', caption: 'Ocean Strip', from: v(150, -60), to: v(150, 120), yaw: ISO[3], pitch: 30 * DEG, viewHeight: 110, duration: 13 },
-    { district: 'flats', caption: 'The Flats', from: v(-60, 160), to: v(40, 200), yaw: ISO[2], pitch: 38 * DEG, viewHeight: 100, duration: 11 },
-    { district: 'downtown', caption: 'Solmera Skyline', from: v(-200, -60), to: v(120, -100), yaw: ISO[0], pitch: 24 * DEG, viewHeight: 260, duration: 16 },
-    { district: 'midtown', caption: 'Traffic on 5th', from: v(0, 0), to: v(0, 0), yaw: ISO[3], pitch: 40 * DEG, viewHeight: 55, duration: 10, followCar: 3 },
-    { district: 'neon', caption: 'Night Shift', from: v(100, -20), to: v(130, 40), yaw: ISO[1], pitch: 45 * DEG, viewHeight: 60, duration: 10, mood: { hour: 22.5, weather: 'clear' } },
+    { district: 'beach', caption: 'Solmera Pier', from: v(L.wheel.x - 60, L.wheel.z - 50), to: v(L.wheel.x - 15, L.wheel.z - 10), yaw: ISO[0], pitch: 32 * DEG, viewHeight: 75, duration: 11 },
+    { district: 'oldtown', caption: 'Old Town Square', from: v(L.townHall.x - 70, L.townHall.z + 10), to: v(L.townHall.x + 10, L.townHall.z + 60), yaw: ISO[1], pitch: 38 * DEG, viewHeight: 80, duration: 12 },
+    { district: 'point', caption: 'Cape Marrow Light', from: v(L.lighthouse.x - 80, L.lighthouse.z - 30), to: v(L.lighthouse.x - 20, L.lighthouse.z), yaw: ISO[3], pitch: 30 * DEG, viewHeight: 80, duration: 11 },
+    { district: 'harbor', caption: 'Old Harbor', from: v(L.harbor.x - 40, L.harbor.z - 80), to: v(L.harbor.x + 10, L.harbor.z + 20), yaw: ISO[2], pitch: 34 * DEG, viewHeight: 95, duration: 12 },
+    { district: 'airfield', caption: 'Cutter Field', from: v(L.runway.x0 + 40, L.runway.z + 50), to: v(L.runway.x1 - 120, L.runway.z + 30), yaw: ISO[0], pitch: 36 * DEG, viewHeight: 110, duration: 12 },
+    { district: 'keys', caption: 'Marrow Keys Marina', from: v(L.marina.x - 60, L.marina.z - 30), to: v(L.marina.x + 10, L.marina.z + 20), yaw: ISO[1], pitch: 36 * DEG, viewHeight: 85, duration: 11 },
+    { district: 'palmcrest', caption: 'Palmcrest', from: v(60, -300), to: v(160, -240), yaw: ISO[0], pitch: 38 * DEG, viewHeight: 80, duration: 11 },
+    { district: 'beach', caption: 'Sunset Strip', from: v(-60, 420), to: v(200, 440), yaw: ISO[3], pitch: 30 * DEG, viewHeight: 100, duration: 13 },
+    { district: 'flats', caption: 'The Flats', from: v(-560, 150), to: v(-480, 230), yaw: ISO[2], pitch: 38 * DEG, viewHeight: 90, duration: 11 },
+    { district: 'valley', caption: 'Verde Valley', from: v(L.farm.x - 90, L.farm.z - 40), to: v(L.farm.x + 20, L.farm.z + 30), yaw: ISO[0], pitch: 28 * DEG, viewHeight: 140, duration: 14 },
+    { district: 'route9', caption: 'Route 9', from: v(0, 0), to: v(0, 0), yaw: ISO[3], pitch: 40 * DEG, viewHeight: 60, duration: 10, followCar: 3 },
+    { district: 'beach', caption: 'Night Shift', from: v(L.motel.x - 30, L.motel.z - 30), to: v(L.motel.x + 20, L.motel.z + 10), yaw: ISO[1], pitch: 45 * DEG, viewHeight: 60, duration: 10, mood: { hour: 22.5, weather: 'clear' } },
+    { district: 'route9', caption: 'Mariner Mall', from: v(L.mall.x - 40, L.mall.z - 70), to: v(L.mall.x + 30, L.mall.z + 10), yaw: ISO[2], pitch: 34 * DEG, viewHeight: 100, duration: 11 },
   ];
   return shots;
 }

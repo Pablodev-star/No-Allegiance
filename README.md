@@ -9,7 +9,7 @@
 Solmera Bay, 1987. Three families split the city between them. You just got off the bus with a duffel bag, a debt and no allegiance. Not yet.
 
 [![CI](https://github.com/Pablodev-star/No-Allegiance/actions/workflows/ci.yml/badge.svg)](https://github.com/Pablodev-star/No-Allegiance/actions/workflows/ci.yml)
-![Phase](https://img.shields.io/badge/phase-1%20of%206-ff3e6c)
+![Phase](https://img.shields.io/badge/phase-2%20of%206-ff3e6c)
 ![Status](https://img.shields.io/badge/status-early%20development-ffb347)
 ![Built with](https://img.shields.io/badge/built%20with-three.js%20%C2%B7%20TypeScript%20%C2%B7%20Vite-2ee6c9)
 
@@ -24,13 +24,24 @@ Solmera Bay, 1987. Three families split the city between them. You just got off 
 No Allegiance is an arcade-paced, dramatic open-world game in the tradition of big crime sandboxes, but with its own identity:
 
 - **Real 3D, pixel-art output.** The world is rendered in 3D, then shown at a low internal resolution with a pixel-snapped orthographic camera, toon lighting, crisp outlines and ordered dithering. The result looks hand-pixelled and **never shimmers** when the camera moves.
-- **An isometric view you can rotate,** with smart cut-aways that open a window through any tower that hides your character.
-- **A living placeholder city:** eight districts, day and night, five weather types, traffic, boats, neon and rain.
+- **An isometric view you can rotate,** with low-rise streets that rarely hide your character, and a cut-away that opens a window when something does.
+- **A hand-laid city to explore:** eleven districts that each look different, from beach strips and harbours to farms, suburbs and a small airfield, with day and night, five weather types, traffic, boats, neon and rain.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 1, UI and the first experience, is the current one.**
+The project is built in six phases. **Phase 2, the map, is the current one.**
 
-## Phase 1 highlights
+## Phase 2 highlights
+
+Solmera Bay was rebuilt from scratch. The old grid of identical blocks is gone:
+
+- **Irregular roads:** a divided highway, avenues with parking bays, winding streets, rural roads, dirt tracks, cul-de-sacs, roundabouts and bridges.
+- **Eleven districts:** Old Town, the Sunset Strip, Old Harbor, Lighthouse Point, Marrow Keys, Palmcrest, Route 9, The Flats, Verde Valley, Cutter Field and Northgate.
+- **Low-rise buildings at real scale:** shops, gas stations, diners, bars, hotels, a mall, a school, houses, trailers, mansions and farms. You can see over and walk around nearly everything, and every building is sized for the seamless interiors of a later phase.
+- **Landmarks:** a lighthouse, beaches with lifeguard towers, a pier with a Ferris wheel, a harbour and a marina with moored boats, an island club, and a small airfield with a runway and taxiways.
+- **Dense decoration:** palms, hedges, fences, street lamps, utility poles with wires, hay bales, beach umbrellas and more, instanced so it stays fast.
+- **Room to grow:** plots for Solmera International Airport and St. Agnes Medical Center are fenced off for later.
+
+## Phase 1 highlights (UI)
 
 | | |
 |---|---|
@@ -101,7 +112,7 @@ Other scripts:
 
 - **[three.js](https://threejs.org/)** for rendering, with a custom pipeline: low-resolution render target, a normal and depth pass, then a composite shader for outlines, creases, Bayer dithering, grading and colour-blind correction. The camera is pixel-snapped.
 - **TypeScript (strict)** and **Vite**. The UI uses no framework: a tiny hyperscript helper, a screen stack with transitions, and a spatial focus navigator for keyboard and gamepad.
-- **Procedural content:** the city, textures, character models, portraits and audio are all generated in code.
+- **Procedural content:** the city layout is hand-placed data; buildings, props, textures, character models, portraits and audio are all generated in code.
 
 See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together.
 
@@ -109,8 +120,8 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together.
 
 | Phase | Focus | Status |
 |---|---|---|
-| 1 | UI and first experience | ✅ **Current** |
-| 2 | Engine, full map and characters | ⏳ |
+| 1 | UI and first experience | ✅ |
+| 2 | The map | ✅ **Current** |
 | 3 | Driving and city simulation | ⏳ |
 | 4 | Crime, combat and police | ⏳ |
 | 5 | Missions, economy, progression and saves | ⏳ |

@@ -1,13 +1,15 @@
 import * as THREE from 'three';
-import { Rng, hash2 } from '@/core/math';
+import { hash2 } from '@/core/math';
 import { drawPixelText, textWidth } from './pixelFont';
-import type { CityData, FacadeStyle, GroundKind } from '@/world/CityData';
-import { MASK_RES, MASK_CELL, WORLD_SIZE, HALF } from '@/world/CityData';
+import type { CityData, GroundKind } from '@/world/CityData';
+import { MASK_RES } from '@/world/CityData';
 
-/** Facade cells: one window bay per 4 m horizontally, one floor per 3.5 m. */
-export const CELL_W = 4;
-export const FLOOR_H = 3.5;
-export const FACADE_CELLS = 8;
+/**
+ * Every world texture is painted at 4 texels per metre so the whole city has
+ * one consistent pixel density. Tiles repeat seamlessly; colour variety comes
+ * from vertex tints.
+ */
+export const TEXELS_PER_M = 4;
 
 function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -32,261 +34,202 @@ export function pixelTexture(c: HTMLCanvasElement, opts: { repeat?: boolean; col
   return t;
 }
 
-const rgb = (r: number, g: number, b: number) => `rgb(${r | 0},${g | 0},${b | 0})`;
-const jitter = (base: [number, number, number], amt: number, n: number): string =>
-  rgb(base[0] + (n - 0.5) * amt, base[1] + (n - 0.5) * amt, base[2] + (n - 0.5) * amt);
+type RGB3 = [number, number, number];
 
-export interface FacadeTextures {
-  map: THREE.CanvasTexture;
-  emissive: THREE.CanvasTexture;
+/** Seamless value noise with the given period (in texels). */
+function pnoise(x: number, y: number, cell: number, period: number, seed: number): number {
+  const n = period / cell;
+  const gx = x / cell;
+  const gy = y / cell;
+  const xi = Math.floor(gx);
+  const yi = Math.floor(gy);
+  const xf = gx - xi;
+  const yf = gy - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const h = (a: number, b: number) => hash2(((a % n) + n) % n, ((b % n) + n) % n, seed);
+  const a = h(xi, yi);
+  const b = h(xi + 1, yi);
+  const c = h(xi, yi + 1);
+  const d = h(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-/** Paints a 8x8-bay facade atlas plus its night-time lit-window emissive map. */
-export function makeFacade(style: FacadeStyle, seed: number): FacadeTextures {
-  const S = 16;
-  const N = FACADE_CELLS;
-  const [c, ctx] = canvas(S * N, S * N);
-  const [e, ectx] = canvas(S * N, S * N);
-  ectx.fillStyle = '#000';
-  ectx.fillRect(0, 0, S * N, S * N);
-  const rng = new Rng(seed);
-  const litColors = ['#ffd27a', '#ffe7a8', '#fff2d0', '#bfe3ff', '#ffb36b'];
-
-  for (let cy = 0; cy < N; cy++)
-    for (let cx = 0; cx < N; cx++) {
-      const x = cx * S;
-      // Canvas y grows downward; texture v grows upward. Floors are symmetric so it doesn't matter.
-      const y = cy * S;
-      const lit = rng.chance(style === 'metal' ? 0.15 : 0.38);
-      const litColor = rng.pick(litColors);
-      switch (style) {
-        case 'glass': {
-          ctx.fillStyle = '#c9d3dc';
-          ctx.fillRect(x, y, S, S);
-          for (let py = 0; py < 13; py++) {
-            const t = py / 13;
-            ctx.fillStyle = rgb(110 - t * 50, 168 - t * 60, 205 - t * 55);
-            ctx.fillRect(x, y + py, S, 1);
-          }
-          ctx.fillStyle = '#2b4f6e';
-          ctx.fillRect(x + 7, y, 1, 13); // mullion
-          ctx.fillStyle = 'rgba(255,255,255,0.35)';
-          if ((cx + cy) % 3 === 0) ctx.fillRect(x + 2, y + 2, 1, 4);
-          ctx.fillStyle = '#e9eef2';
-          ctx.fillRect(x, y + 13, S, 1);
-          ctx.fillStyle = '#8b98a5';
-          ctx.fillRect(x, y + 14, S, 2);
-          if (lit) {
-            ectx.fillStyle = litColor;
-            ectx.fillRect(x, y, 7, 13);
-            if (rng.chance(0.7)) ectx.fillRect(x + 8, y, 8, 13);
-          }
-          break;
-        }
-        case 'concrete': {
-          for (let py = 0; py < S; py++)
-            for (let px = 0; px < S; px++) {
-              ctx.fillStyle = jitter([214, 208, 198], 16, hash2(x + px, y + py, seed));
-              ctx.fillRect(x + px, y + py, 1, 1);
-            }
-          ctx.fillStyle = '#3a4656';
-          ctx.fillRect(x + 3, y + 3, 10, 8);
-          ctx.fillStyle = '#5c7088';
-          ctx.fillRect(x + 3, y + 3, 10, 2);
-          ctx.fillStyle = '#7f8ea0';
-          ctx.fillRect(x + 8, y + 3, 1, 8);
-          ctx.fillStyle = '#f1ece4';
-          ctx.fillRect(x + 2, y + 11, 12, 1);
-          ctx.fillStyle = '#b3aca1';
-          ctx.fillRect(x, y + 15, S, 1);
-          if (lit) {
-            ectx.fillStyle = litColor;
-            ectx.fillRect(x + 3, y + 3, 10, 8);
-          }
-          break;
-        }
-        case 'stucco': {
-          ctx.fillStyle = '#f7f2ea';
-          ctx.fillRect(x, y, S, S);
-          ctx.fillStyle = '#e8dfd2';
-          ctx.fillRect(x, y + 15, S, 1);
-          const balcony = cy % 2 === 0 && rng.chance(0.5);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(x + 4, y + 2, 8, 10);
-          ctx.fillStyle = '#2f5d6b';
-          ctx.fillRect(x + 5, y + 3, 6, 8);
-          ctx.fillStyle = '#4f8d9c';
-          ctx.fillRect(x + 5, y + 3, 6, 2);
-          if ((cx * 7 + seed) % 5 === 0) {
-            ctx.fillStyle = ['#4aa3a2', '#e0795f', '#6b8bd6', '#e6b84f'][(cx + seed) % 4];
-            ctx.fillRect(x + 2, y + 2, 2, 10);
-            ctx.fillRect(x + 12, y + 2, 2, 10);
-          }
-          if (balcony) {
-            ctx.fillStyle = '#d6cfc4';
-            ctx.fillRect(x + 1, y + 12, 14, 2);
-            ctx.fillStyle = '#9aa3a8';
-            for (let k = 1; k < 15; k += 2) ctx.fillRect(x + k, y + 10, 1, 2);
-          }
-          if (lit) {
-            ectx.fillStyle = litColor;
-            ectx.fillRect(x + 5, y + 3, 6, 8);
-          }
-          break;
-        }
-        case 'brick': {
-          for (let py = 0; py < S; py++)
-            for (let px = 0; px < S; px++) {
-              const mortarRow = py % 3 === 2;
-              const off = Math.floor((y + py) / 3) % 2 === 0 ? 0 : 3;
-              const mortarCol = (px + off) % 6 === 5;
-              ctx.fillStyle = mortarRow || mortarCol ? '#8a7766' : jitter([165, 86, 63], 26, hash2(Math.floor((x + px + off) / 6), y + py, seed));
-              ctx.fillRect(x + px, y + py, 1, 1);
-            }
-          ctx.fillStyle = '#d9c9b0';
-          ctx.fillRect(x + 4, y + 2, 8, 1);
-          ctx.fillStyle = '#26303a';
-          ctx.fillRect(x + 4, y + 3, 8, 9);
-          ctx.fillStyle = '#c7b9a3';
-          ctx.fillRect(x + 7, y + 3, 2, 9);
-          ctx.fillRect(x + 4, y + 7, 8, 1);
-          ctx.fillStyle = '#cbbda8';
-          ctx.fillRect(x + 3, y + 12, 10, 1);
-          if (lit) {
-            ectx.fillStyle = litColor;
-            ectx.fillRect(x + 4, y + 3, 3, 4);
-            ectx.fillRect(x + 9, y + 3, 3, 4);
-            ectx.fillRect(x + 4, y + 8, 3, 4);
-            ectx.fillRect(x + 9, y + 8, 3, 4);
-          }
-          break;
-        }
-        case 'metal': {
-          for (let px = 0; px < S; px++) {
-            ctx.fillStyle = px % 2 === 0 ? '#e9edf0' : '#c4ccd3';
-            ctx.fillRect(x + px, y, 1, S);
-          }
-          if (cy % 3 === 0) {
-            ctx.fillStyle = '#334455';
-            ctx.fillRect(x, y + 2, S, 4);
-            ctx.fillStyle = '#6b8299';
-            ctx.fillRect(x, y + 2, S, 1);
-            if (lit) {
-              ectx.fillStyle = litColor;
-              ectx.fillRect(x, y + 2, S, 4);
-            }
-          }
-          ctx.fillStyle = '#9aa5ae';
-          ctx.fillRect(x, y + 15, S, 1);
-          break;
-        }
-      }
-    }
-  return { map: pixelTexture(c), emissive: pixelTexture(e) };
-}
-
-export function makeRoofTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(32, 32);
-  for (let y = 0; y < 32; y++)
-    for (let x = 0; x < 32; x++) {
-      ctx.fillStyle = jitter([150, 148, 146], 30, hash2(x, y, 3));
-      ctx.fillRect(x, y, 1, 1);
-    }
-  return pixelTexture(c);
-}
-
-export function makeRoadTexture(): THREE.CanvasTexture {
-  // 32 px across the 10 m road, 32 px per 10 m along it.
-  const [c, ctx] = canvas(32, 32);
-  for (let y = 0; y < 32; y++)
-    for (let x = 0; x < 32; x++) {
-      ctx.fillStyle = jitter([94, 92, 108], 14, hash2(x, y, 9));
-      ctx.fillRect(x, y, 1, 1);
-    }
-  ctx.fillStyle = '#d8d4c8';
-  ctx.fillRect(2, 0, 1, 32);
-  ctx.fillRect(29, 0, 1, 32);
-  ctx.fillStyle = '#e8b84a';
-  ctx.fillRect(15, 0, 1, 32);
-  ctx.fillRect(16, 0, 1, 32);
-  // Tyre wear.
-  ctx.fillStyle = 'rgba(30,30,36,0.35)';
-  ctx.fillRect(7, 0, 2, 32);
-  ctx.fillRect(23, 0, 2, 32);
-  return pixelTexture(c);
-}
-
-export function makeAsphaltTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(32, 32);
-  for (let y = 0; y < 32; y++)
-    for (let x = 0; x < 32; x++) {
-      ctx.fillStyle = jitter([94, 92, 108], 14, hash2(x, y, 9));
-      ctx.fillRect(x, y, 1, 1);
-    }
-  return pixelTexture(c);
-}
-
-export function makeCrosswalkTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(32, 8);
-  for (let y = 0; y < 8; y++)
-    for (let x = 0; x < 32; x++) {
-      ctx.fillStyle = jitter([94, 92, 108], 14, hash2(x, y, 9));
-      ctx.fillRect(x, y, 1, 1);
-    }
-  ctx.fillStyle = '#e6e2d8';
-  for (let x = 2; x < 30; x += 4) ctx.fillRect(x, 1, 2, 6);
-  return pixelTexture(c);
-}
-
-export function makeSidewalkTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(16, 16);
-  for (let y = 0; y < 16; y++)
-    for (let x = 0; x < 16; x++) {
-      const line = x % 8 === 0 || y % 8 === 0;
-      ctx.fillStyle = line ? '#a9a296' : jitter([206, 200, 188], 12, hash2(x, y, 4));
-      ctx.fillRect(x, y, 1, 1);
-    }
-  return pixelTexture(c);
-}
-
-const GROUND_COLORS: Record<GroundKind, [number, number, number]> = {
-  grass: [104, 160, 82],
-  park: [86, 148, 72],
-  lawn: [118, 176, 88],
-  sand: [236, 214, 160],
-  plaza: [206, 198, 184],
-  dirt: [156, 134, 104],
-  concrete: [168, 166, 158],
-};
-
-/** Terrain colour map, 2 px per world unit. */
-export function makeGroundTexture(city: CityData): THREE.CanvasTexture {
-  const PX = 2;
-  const size = WORLD_SIZE * PX;
-  const [c, ctx] = canvas(size, size);
-  const img = ctx.createImageData(size, size);
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      const ci = Math.floor(x / (MASK_CELL * PX));
-      const cj = Math.floor(y / (MASK_CELL * PX));
-      const kind = city.ground[cj * MASK_RES + ci] ?? 'grass';
-      const base = GROUND_COLORS[kind];
-      const n = hash2(x, y, 77);
-      let v = (n - 0.5) * (kind === 'sand' ? 14 : kind === 'plaza' || kind === 'concrete' ? 10 : 22);
-      if (kind === 'plaza' && (x % 8 === 0 || y % 8 === 0)) v -= 18;
-      if ((kind === 'grass' || kind === 'park' || kind === 'lawn') && n > 0.93) v += 26; // flowers/highlights
-      const k = (y * size + x) * 4;
-      img.data[k] = base[0] + v;
-      img.data[k + 1] = base[1] + v;
-      img.data[k + 2] = base[2] + v * 0.8;
+/** Paints a tile pixel by pixel. `fn` returns an RGB colour for texel (x, y). */
+function tile(w: number, h: number, fn: (x: number, y: number) => RGB3): THREE.CanvasTexture {
+  const [c, ctx] = canvas(w, h);
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = fn(x, y);
+      const k = (y * w + x) * 4;
+      img.data[k] = Math.max(0, Math.min(255, r));
+      img.data[k + 1] = Math.max(0, Math.min(255, g));
+      img.data[k + 2] = Math.max(0, Math.min(255, b));
       img.data[k + 3] = 255;
     }
   ctx.putImageData(img, 0, 0);
-  const t = pixelTexture(c, { repeat: false });
-  return t;
+  return pixelTexture(c);
 }
 
-/** Shore distance field for the water shader (R channel, 0..1 over 48 m). */
+const add = (c: RGB3, v: number, k = 1): RGB3 => [c[0] + v, c[1] + v, c[2] + v * k];
+const mix = (a: RGB3, b: RGB3, t: number): RGB3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const q = (v: number, steps: number) => Math.round(v * steps) / steps;
+
+/** Size in metres covered by one repeat of each ground tile. */
+export const GROUND_TILE_M: Record<GroundKind, number> = {
+  grass: 32,
+  lawn: 16,
+  park: 32,
+  sand: 32,
+  dirt: 16,
+  field: 16,
+  concrete: 16,
+  asphalt: 16,
+  plaza: 8,
+  gravel: 8,
+  court: 8,
+  track: 8,
+  water: 16,
+};
+
+export function makeGroundTile(kind: GroundKind): THREE.CanvasTexture {
+  const S = GROUND_TILE_M[kind] * TEXELS_PER_M;
+  switch (kind) {
+    case 'grass':
+    case 'park': {
+      const base: RGB3 = kind === 'park' ? [92, 152, 74] : [108, 162, 80];
+      const dark: RGB3 = [84, 136, 66];
+      const dry: RGB3 = [138, 170, 86];
+      return tile(S, S, (x, y) => {
+        const n = pnoise(x, y, 16, S, 3);
+        const m = pnoise(x, y, 32, S, 9);
+        let c = mix(base, dark, q(Math.max(0, n - 0.45) * 1.8, 3));
+        c = mix(c, dry, q(Math.max(0, m - 0.6) * 2, 2));
+        const h = hash2(x, y, 7);
+        if (h > 0.985) return [214, 210, 120];
+        if (h > 0.97) return add(c, -16);
+        if (h < 0.04) return add(c, 14);
+        return add(c, (hash2(x, y, 1) - 0.5) * 8);
+      });
+    }
+    case 'lawn':
+      return tile(S, S, (x, y) => {
+        const stripe = Math.floor(x / 8) % 2 ? 8 : -2;
+        const h = hash2(x, y, 11);
+        return add([116, 178, 86], stripe + (h - 0.5) * 10 + (h > 0.97 ? -14 : 0), 0.7);
+      });
+    case 'sand':
+      return tile(S, S, (x, y) => {
+        const n = pnoise(x, y, 16, S, 5);
+        const h = hash2(x, y, 13);
+        const ripple = Math.sin((x * 0.35 + y * 0.9 + n * 6) * 0.9) > 0.92 ? -10 : 0;
+        return add([238, 216, 164], (n - 0.5) * 10 + ripple + (h > 0.985 ? -30 : h < 0.01 ? 14 : 0), 0.8);
+      });
+    case 'dirt':
+      return tile(S, S, (x, y) => {
+        const n = pnoise(x, y, 8, S, 6);
+        const h = hash2(x, y, 17);
+        return add([196, 182, 160], (n - 0.5) * 24 + (h > 0.96 ? -24 : 0) + (h < 0.02 ? 18 : 0), 0.9);
+      });
+    case 'field':
+      // Grey crop rows; the pad tint colours them.
+      return tile(S, S, (x, y) => {
+        const row = y % 4 < 2;
+        const h = hash2(x, y, 19);
+        return add(row ? [236, 236, 236] : [168, 168, 168], (h - 0.5) * 22 + (row && h > 0.9 ? -20 : 0));
+      });
+    case 'concrete':
+      return tile(S, S, (x, y) => {
+        const joint = x % 16 === 0 || y % 16 === 0;
+        const h = hash2(x, y, 23);
+        const n = pnoise(x, y, 16, S, 2);
+        return add([184, 182, 174], (joint ? -26 : 0) + (h - 0.5) * 8 + (n - 0.5) * 10 + (h > 0.99 ? -18 : 0));
+      });
+    case 'asphalt':
+      return tile(S, S, (x, y) => {
+        const h = hash2(x, y, 9);
+        const n = pnoise(x, y, 16, S, 4);
+        return add([96, 94, 108], (h - 0.5) * 12 + (n - 0.5) * 10 + (h > 0.99 ? 22 : 0), 1);
+      });
+    case 'plaza':
+      return tile(S, S, (x, y) => {
+        const yy = y % 8;
+        const off = Math.floor(y / 8) % 2 ? 4 : 0;
+        const joint = yy === 0 || (x + off) % 8 === 0;
+        const tileN = hash2(Math.floor((x + off) / 8), Math.floor(y / 8), 29);
+        return add([214, 204, 186], (joint ? -30 : 0) + (tileN - 0.5) * 16 + (hash2(x, y, 3) - 0.5) * 6, 0.9);
+      });
+    case 'gravel':
+      return tile(S, S, (x, y) => {
+        const h = hash2(x, y, 31);
+        return add([204, 198, 186], (h - 0.5) * 46, 0.9);
+      });
+    case 'court':
+      return tile(S, S, (x, y) => add([84, 140, 126], (hash2(x, y, 37) - 0.5) * 8));
+    case 'track':
+      return tile(S, S, (x, y) => add([184, 92, 70], (hash2(x, y, 41) - 0.5) * 12 + (y % 8 === 0 ? 40 : 0)));
+    case 'water':
+      return tile(S, S, (x, y) => add([70, 170, 200], (hash2(x, y, 43) > 0.97 ? 50 : 0) + (pnoise(x, y, 8, S, 5) - 0.5) * 20));
+  }
+}
+
+export type WallFinish = 'stucco' | 'siding' | 'brick' | 'metal' | 'wood' | 'stone';
+
+/** Wall finishes, light grey so vertex colours tint them. 32 px = 8 m. */
+export function makeWallTexture(kind: WallFinish): THREE.CanvasTexture {
+  const S = 32;
+  switch (kind) {
+    case 'stucco':
+      return tile(S, S, (x, y) => add([238, 238, 236], (hash2(x, y, 51) - 0.5) * 10 + (pnoise(x, y, 8, S, 2) - 0.5) * 8));
+    case 'siding':
+      return tile(S, S, (x, y) => add([244, 244, 242], (y % 3 === 0 ? -26 : y % 3 === 1 ? 6 : 0) + (hash2(x, y, 52) - 0.5) * 6));
+    case 'brick':
+      return tile(S, S, (x, y) => {
+        const row = Math.floor(y / 3);
+        const off = row % 2 ? 4 : 0;
+        const mortar = y % 3 === 0 || (x + off) % 8 === 0;
+        const b = hash2(Math.floor((x + off) / 8), row, 53);
+        return mortar ? [236, 232, 224] : add([210, 206, 204], (b - 0.5) * 36 + (hash2(x, y, 54) - 0.5) * 8);
+      });
+    case 'metal':
+      return tile(S, S, (x, y) => add([236, 236, 236], (x % 2 === 0 ? -22 : 6) + (hash2(x, y, 55) > 0.98 ? -30 : 0) + (y === 31 ? -10 : 0)));
+    case 'wood':
+      return tile(S, S, (x, y) => {
+        const plank = Math.floor(x / 4);
+        const seam = x % 4 === 0 || (y + plank * 11) % 24 === 0;
+        return add([232, 228, 222], (seam ? -40 : 0) + (hash2(plank, y >> 2, 56) - 0.5) * 18 + (hash2(x, y, 57) - 0.5) * 8);
+      });
+    case 'stone':
+      return tile(S, S, (x, y) => {
+        const cx = Math.floor(x / 6 + (Math.floor(y / 5) % 2) * 0.5);
+        const joint = y % 5 === 0 || (x + (Math.floor(y / 5) % 2) * 3) % 6 === 0;
+        return add([220, 216, 208], (joint ? -50 : 0) + (hash2(cx, Math.floor(y / 5), 58) - 0.5) * 30);
+      });
+  }
+}
+
+/** Shingle rows (u along the eave, v up the slope). 32 px = 8 m. */
+export function makeShingleTexture(): THREE.CanvasTexture {
+  return tile(32, 32, (x, y) => {
+    const row = Math.floor(y / 3);
+    const off = (row * 5) % 4;
+    const edge = y % 3 === 0;
+    const joint = (x + off) % 4 === 0 && y % 3 === 1;
+    const s = hash2(Math.floor((x + off) / 4), row, 61);
+    return add([232, 232, 232], (edge ? -48 : 0) + (joint ? -30 : 0) + (s - 0.5) * 22);
+  });
+}
+
+export function makeFlatRoofTexture(): THREE.CanvasTexture {
+  return tile(32, 32, (x, y) => {
+    const h = hash2(x, y, 3);
+    const seam = x % 16 === 0;
+    return add([226, 224, 220], (h - 0.5) * 26 + (seam ? -16 : 0));
+  });
+}
+
+/** Distance-to-shore field for the water shader (R channel, 0..1 over 48 m). */
 export function makeShoreTexture(city: CityData): THREE.DataTexture {
   const data = new Uint8Array(MASK_RES * MASK_RES * 4);
   for (let k = 0; k < MASK_RES * MASK_RES; k++) {
@@ -324,55 +267,84 @@ export function makeGlowTexture(steps = 4): THREE.CanvasTexture {
     for (let x = 0; x < S; x++) {
       const d = Math.hypot(x - S / 2 + 0.5, y - S / 2 + 0.5) / (S / 2);
       const a = Math.max(0, 1 - d);
-      const q = Math.ceil(a * steps) / steps;
-      ctx.fillStyle = `rgba(255,255,255,${(q * q).toFixed(3)})`;
+      const qq = Math.ceil(a * steps) / steps;
+      ctx.fillStyle = `rgba(255,255,255,${(qq * qq).toFixed(3)})`;
       ctx.fillRect(x, y, 1, 1);
     }
   return pixelTexture(c, { repeat: false, mips: false });
 }
 
-const BILLBOARD_STYLES: Record<string, { bg: string; fg: string; accent: string }> = {
-  'KAIJU COLA': { bg: '#d8283c', fg: '#ffffff', accent: '#ffd24a' },
-  'BLUEFIN BANK': { bg: '#173a6b', fg: '#e9f4ff', accent: '#2ee6c9' },
-  'PALMWAVE FM': { bg: '#ff8a3d', fg: '#2b1240', accent: '#ffe08a' },
-  'ZEST MOTEL': { bg: '#2ec4a8', fg: '#ffffff', accent: '#ff3e6c' },
-  'VANTA PHONE': { bg: '#111118', fg: '#f6ead7', accent: '#b18cff' },
-  SOLMERA: { bg: '#ffd24a', fg: '#1a1033', accent: '#ff3e6c' },
-};
-
-export function makeBillboardTexture(text: string): THREE.CanvasTexture {
-  const st = BILLBOARD_STYLES[text] ?? { bg: '#333', fg: '#fff', accent: '#f0f' };
-  const W = 64;
-  const H = 24;
-  const [c, ctx] = canvas(W, H);
-  ctx.fillStyle = st.bg;
-  ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = st.accent;
-  ctx.fillRect(0, H - 4, W, 2);
-  ctx.fillRect(2, 2, 4, 4);
-  ctx.fillStyle = '#222';
-  ctx.fillRect(0, 0, W, 1);
-  ctx.fillRect(0, H - 1, W, 1);
-  const scale = textWidth(text, 2) <= W - 6 ? 2 : 1;
-  const tw = textWidth(text, scale);
-  drawPixelText(ctx, text, (W - tw) / 2, (H - 5 * scale) / 2 - 1, st.fg, scale);
-  return pixelTexture(c, { repeat: false });
+export interface SignRect {
+  u0: number;
+  v0: number;
+  u1: number;
+  v1: number;
+  /** Aspect ratio width / height. */
+  aspect: number;
 }
 
-/** Neon sign: text on black, used as both colour map and emissive map. */
-export function makeSignTexture(text: string, color: string, vertical: boolean): THREE.CanvasTexture {
-  const letters = text.split('');
-  const W = vertical ? 7 : textWidth(text) + 4;
-  const H = vertical ? letters.length * 6 + 3 : 9;
-  const [c, ctx] = canvas(W, H);
-  ctx.fillStyle = '#120a18';
-  ctx.fillRect(0, 0, W, H);
-  if (vertical) letters.forEach((ch, i) => drawPixelText(ctx, ch, 2, 2 + i * 6, color));
-  else drawPixelText(ctx, text, 2, 2, color);
-  ctx.strokeStyle = color;
-  ctx.globalAlpha = 0.6;
-  ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
-  return pixelTexture(c, { repeat: false, mips: false });
-}
+const hexCss = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
-export const worldToGroundUV = (x: number, z: number): [number, number] => [(x + HALF) / WORLD_SIZE, 1 - (z + HALF) / WORLD_SIZE];
+/**
+ * Packs every shop sign, billboard and pylon into one texture so all the
+ * city's lettering is a single material. Text uses the 3x5 pixel font.
+ */
+export class SignAtlas {
+  readonly W = 1024;
+  readonly H = 1024;
+  private c: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private x = 0;
+  private y = 0;
+  private rowH = 0;
+  private cache = new Map<string, SignRect>();
+  private tex: THREE.CanvasTexture | null = null;
+
+  constructor() {
+    [this.c, this.ctx] = canvas(this.W, this.H);
+  }
+
+  get(text: string, bg: number, fg: number, style: 'board' | 'billboard' = 'board'): SignRect {
+    const key = `${text}|${bg}|${fg}|${style}`;
+    const hit = this.cache.get(key);
+    if (hit) return hit;
+    const scale = style === 'billboard' ? 2 : 1;
+    const tw = textWidth(text, scale);
+    const w = tw + (style === 'billboard' ? 12 : 6);
+    const h = style === 'billboard' ? 24 : 9;
+    if (this.x + w + 1 > this.W) {
+      this.x = 0;
+      this.y += this.rowH + 1;
+      this.rowH = 0;
+    }
+    if (this.y + h > this.H) return this.cache.values().next().value as SignRect;
+    const ctx = this.ctx;
+    const x = this.x;
+    const y = this.y;
+    ctx.fillStyle = hexCss(bg);
+    ctx.fillRect(x, y, w, h);
+    if (style === 'billboard') {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(x, y + h - 3, w, 3);
+      ctx.fillStyle = hexCss(fg);
+      ctx.fillRect(x + 2, y + 2, 3, 3);
+      ctx.fillRect(x + w - 5, y + 2, 3, 3);
+    } else {
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(x, y + h - 1, w, 1);
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.fillRect(x, y, w, 1);
+    }
+    drawPixelText(ctx, text, x + (w - tw) / 2, y + (h - 5 * scale) / 2, hexCss(fg), scale);
+    this.x += w + 1;
+    this.rowH = Math.max(this.rowH, h);
+    const r: SignRect = { u0: (x + 0.5) / this.W, u1: (x + w - 0.5) / this.W, v0: 1 - (y + h - 0.5) / this.H, v1: 1 - (y + 0.5) / this.H, aspect: w / h };
+    this.cache.set(key, r);
+    return r;
+  }
+
+  texture(): THREE.CanvasTexture {
+    if (!this.tex) this.tex = pixelTexture(this.c, { repeat: false, mips: false });
+    return this.tex;
+  }
+}

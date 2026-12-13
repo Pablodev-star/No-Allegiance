@@ -66,6 +66,7 @@ export class Sandbox {
   private cutPoint = new THREE.Vector3();
   private cutAmount = 0;
   private occluded = false;
+  private groundY = 0;
   private occlusionTimer = 0;
   private toCamera = new THREE.Vector3();
   /** Soft light that follows the player so narrow, shadowed streets stay readable. */
@@ -150,7 +151,7 @@ export class Sandbox {
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
         const px = x + Math.cos(a) * r;
         const pz = z + Math.sin(a) * r;
-        if (q.isLand(px, pz) && !q.buildingAt(px, pz, 1.2)) return new THREE.Vector3(px, 0, pz);
+        if (q.walkable(px, pz) && !q.buildingAt(px, pz, 1.2)) return new THREE.Vector3(px, q.groundY(px, pz), pz);
       }
     return new THREE.Vector3(x, 0, z);
   }
@@ -462,8 +463,10 @@ export class Sandbox {
         app.audio.play('step', { pitch: 0.8 + Math.random() * 0.4, volume: this.sprinting ? 1 : 0.6 });
       }
     }
-    // Stay on the sidewalk level when standing on a curb.
-    this.player.root.position.set(this.pos.x, 0, this.pos.z);
+    // Follow the walking surface (piers and docks stand above the ground).
+    const gy = app.cityQuery.groundY(this.pos.x, this.pos.z);
+    this.groundY += (gy - this.groundY) * damp(12, dt);
+    this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
     this.player.root.rotation.y = this.heading;
     this.player.update(dt, this.speed / 4.6);
 
@@ -480,7 +483,7 @@ export class Sandbox {
     }
 
     // Keep the player visible: dithered see-through circle in front of them.
-    this.cutPoint.copy(this.pos).setY(1.1);
+    this.cutPoint.copy(this.pos).setY(this.groundY + 1.1);
     // Open a see-through hole only while a building actually hides the player.
     this.occlusionTimer -= dt;
     if (this.occlusionTimer <= 0) {
@@ -497,7 +500,7 @@ export class Sandbox {
     const smooth = 3 + (1 - c.cameraSmoothing) * 12;
     rig.target.x += (this.pos.x - rig.target.x) * damp(smooth, dt);
     rig.target.z += (this.pos.z - rig.target.z) * damp(smooth, dt);
-    rig.target.y = 1;
+    rig.target.y = 1 + this.groundY;
     rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(10, dt));
     rig.viewHeight += (ZOOMS[this.zoomIndex] - rig.viewHeight) * damp(8, dt);
 
@@ -585,10 +588,12 @@ export class Sandbox {
     const d = this.app.rig.camera.getWorldDirection(this.toCamera).negate();
     const q = this.app.cityQuery;
     // Start a little out from the player so the building they hug doesn't count as "in front" from inside.
-    for (const y of [0.4, 1.8]) {
-      if (q.rayHitsBuilding(this.pos.x + d.x * 0.6, y + d.y * 0.6, this.pos.z + d.z * 0.6, d.x, d.y, d.z)) return true;
+    // Only when the whole body is behind something: the see-through circle should be rare.
+    const y0 = this.groundY;
+    for (const y of [0.5, 1.8]) {
+      if (!q.rayHitsBuilding(this.pos.x + d.x * 0.6, y0 + y + d.y * 0.6, this.pos.z + d.z * 0.6, d.x, d.y, d.z)) return false;
     }
-    return false;
+    return true;
   }
 
   get position(): THREE.Vector3 {
