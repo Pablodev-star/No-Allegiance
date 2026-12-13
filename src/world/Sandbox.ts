@@ -79,6 +79,10 @@ export class Sandbox {
   private downTimer = 0;
   private hurtCooldown = 0;
   private camLead = new THREE.Vector2();
+  /** Camera yaw that follows the car while driving. */
+  private carYaw = 0;
+  private following = false;
+  private settle = 0;
 
   constructor(
     private app: App,
@@ -396,12 +400,13 @@ export class Sandbox {
    */
   onPress(game: string[]): void {
     const c = this.app.settings.controls;
-    if (game.includes('cameraLeft')) {
+    const turnable = !this.drive.driving;
+    if (game.includes('cameraLeft') && turnable) {
       this.yawTarget += Math.PI / 2;
       this.app.bus.emit('tut:camera', null);
       this.app.audio.play('whoosh', { volume: 0.4 });
     }
-    if (game.includes('cameraRight')) {
+    if (game.includes('cameraRight') && turnable) {
       this.yawTarget -= Math.PI / 2;
       this.app.bus.emit('tut:camera', null);
       this.app.audio.play('whoosh', { volume: 0.4 });
@@ -558,7 +563,29 @@ export class Sandbox {
     rig.target.x += (fx - rig.target.x) * k;
     rig.target.z += (fz - rig.target.z) * k;
     rig.target.y = 1 + this.groundY;
-    rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(10, dt));
+    if (car && this.drive.driving) {
+      // Behind the car: the view turns to face where the car is going, lagging
+      // behind and rate-limited so fast spins and slides don't whip it round.
+      const b = car.body;
+      if (car.forward > 2.5) this.carYaw = angleLerp(this.carYaw, b.yaw + Math.PI, damp(1.4, dt));
+      let d = this.carYaw - rig.yaw;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const max = 1.1 * dt;
+      rig.yaw += clamp(d * damp(2.2, dt), -max, max);
+      this.yawTarget = rig.yaw;
+      this.following = true;
+    } else {
+      if (this.following) {
+        // Back on foot: settle on the nearest of the four isometric angles.
+        this.following = false;
+        this.settle = 1.5;
+        this.yawTarget = Math.PI / 4 + Math.round((rig.yaw - Math.PI / 4) / (Math.PI / 2)) * (Math.PI / 2);
+      }
+      this.carYaw = rig.yaw;
+      this.settle -= dt;
+      rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(this.settle > 0 ? 3 : 10, dt));
+    }
     rig.viewHeight += (zoom - rig.viewHeight) * damp(this.drive.driving ? 2.5 : 8, dt);
     // Impact shake (integer pixels).
     if (this.shakeAmt > 0.01 && !app.reduceMotion) {

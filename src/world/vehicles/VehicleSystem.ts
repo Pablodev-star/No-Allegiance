@@ -401,10 +401,13 @@ export class VehicleSystem {
       const drv = this.drivers.get(v);
       if (drv && v.occupant === 'ai' && v.alive) v.controls = drv.update(v, this.view, dt);
       else if (v.occupant === null) {
+        // Nobody at the wheel: brakes on but no locked wheels, so a shove from
+        // another car carries it along (it skids to a stop instead of acting
+        // like a wall).
         v.controls.throttle = 0;
-        v.controls.brake = v.engineOn ? 0 : 0.3;
+        v.controls.brake = v.engineOn ? 0 : 0.35;
         v.controls.steer = 0;
-        v.controls.handbrake = !v.engineOn;
+        v.controls.handbrake = false;
       }
       if (!v.engineOn || !v.alive) v.controls.throttle = 0;
       if (v.health < 20 && v.engineOn) v.controls.throttle *= 0.6;
