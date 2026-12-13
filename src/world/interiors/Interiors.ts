@@ -13,6 +13,13 @@ const OPEN_R = 42;
 const CLOSE_R = 60;
 const MAX_CUSTOMERS = 4;
 
+/**
+ * The building box and the walls added for each shop live in the shared
+ * CityQuery, which outlasts a game session: keep them per structure so a new
+ * session reuses them instead of adding (and confusing) another set.
+ */
+const RUNTIME = new WeakMap<Structure, { box: Collider | null; parts: Collider[]; door: Collider | null }>();
+
 export interface Shop {
   si: number;
   s: Structure;
@@ -104,9 +111,17 @@ export class Interiors {
   private colliders(shop: Shop, layout: InteriorLayout): void {
     const q = this.app.cityQuery;
     const s = shop.s;
+    const known = RUNTIME.get(s);
+    if (known) {
+      shop.box = known.box;
+      shop.parts = known.parts;
+      shop.door = known.door;
+      return;
+    }
     if (!shop.box) {
       this.tmp.clear();
-      for (const c of q.allNear(s.x - 1, s.z - 1, s.x + 1, s.z + 1, this.tmp)) if (c.structure === s) shop.box = c;
+      // The original solid box: same footprint as the building, centred on it.
+      for (const c of q.allNear(s.x - 1, s.z - 1, s.x + 1, s.z + 1, this.tmp)) if (c.structure === s && c.x === s.x && c.z === s.z && c.hw === s.w / 2) shop.box = c;
     }
     if (!shop.parts) {
       shop.parts = [];
@@ -133,6 +148,7 @@ export class Interiors {
       // Above the door: keeps the building whole for line of sight.
       shop.door = add(dx, hd - t / 2, gap, t, h, true);
       for (const b of layout.solids) add(b.x, b.z, b.hw * 2, b.hd * 2, b.h, false);
+      RUNTIME.set(s, { box: shop.box, parts: shop.parts, door: shop.door });
     }
   }
 

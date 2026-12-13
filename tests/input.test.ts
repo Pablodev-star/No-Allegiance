@@ -15,4 +15,12 @@ describe('held gamepad buttons', () => {
     (input as unknown as { down: Set<string> }).down.delete('Pad1');
     expect(input.isDown('handbrake')).toBe(false);
   });
+
+  it('gamepad presses count for one-shot actions like attack', () => {
+    const input = new Input(window, DEFAULT_BINDINGS);
+    expect(input.pressed('attack')).toBe(false);
+    (input as unknown as { pressedFrame: Set<string> }).pressedFrame.add('Pad7');
+    expect(input.pressed('attack')).toBe(true);
+    expect(input.pressed('reload')).toBe(false);
+  });
 });
