@@ -1,0 +1,278 @@
+import { h } from '../core/dom';
+import { Screen } from '../core/Screen';
+import { focusable } from '../core/Focus';
+import { hintBar } from '../components';
+import { icon } from '../components/icons';
+import { HubScreen } from './HubScreen';
+import { drawPortrait } from '@/render/CharacterModel';
+import { SPEAKERS } from '@/data/dialogues';
+import { defaultAppearance } from '@/data/appearance';
+import { WEATHER_LABELS, type WeatherType } from '@/render/Environment';
+import { formatMoney, formatTime } from '@/core/math';
+import { Storage } from '@/core/Storage';
+import type { InputPress } from '@/core/Input';
+
+type AppId = 'home' | 'messages' | 'contacts' | 'camera' | 'photos' | 'bank' | 'weather' | 'jobs' | 'settings';
+
+const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] = [
+  { id: 'messages', label: 'Messages', icon: 'message', color: '#2ee6c9' },
+  { id: 'contacts', label: 'Contacts', icon: 'contacts', color: '#5ab8ff' },
+  { id: 'map', label: 'Map', icon: 'map', color: '#6ce07a' },
+  { id: 'camera', label: 'Camera', icon: 'camera', color: '#ff3e6c' },
+  { id: 'photos', label: 'Photos', icon: 'photo', color: '#ffb347' },
+  { id: 'bank', label: 'Bank', icon: 'bank', color: '#8ff07a' },
+  { id: 'weather', label: 'Weather', icon: 'sun', color: '#ffd24a' },
+  { id: 'jobs', label: 'Jobs', icon: 'target', color: '#b18cff' },
+  { id: 'settings', label: 'Settings', icon: 'gear', color: '#a79fc4' },
+];
+
+const WALLPAPERS = ['sunset', 'neon', 'ocean', 'mono'];
+const CONTACTS = [
+  { id: 'marisol', name: 'Marisol Duarte', note: 'Taco truck · Solmera Pier', speaker: 'marisol' },
+  { id: 'unknown', name: 'Unknown Caller', note: 'Paid for your motel', speaker: 'phone' },
+  { id: 'beto', name: 'Tío Beto', note: 'Photographer · Old Harbor', speaker: null },
+  { id: 'cab', name: 'Bay Cabs', note: '24/7 dispatch', speaker: null },
+];
+
+/**
+ * The burner phone: slides up from the bottom of the screen and hosts small
+ * apps. Built so that later phases can register real apps (jobs, contacts
+ * calling crews, banking, social feeds).
+ */
+export class PhoneScreen extends Screen {
+  muffles = false;
+  private view: AppId = 'home';
+  private screenEl = h('div.phone__screen');
+  private titleEl = h('div.phone__app-title');
+  private clockEl = h('span.phone__time');
+  private device!: HTMLElement;
+  private closing = false;
+
+  constructor() {
+    super('screen--phone');
+    this.transition = 'none';
+    this.showsHud = true;
+  }
+
+  protected build(): void {
+    this.device = h(
+      'div.phone',
+      { data: { wallpaper: Storage.get('phoneWallpaper', 'sunset') } },
+      h('div.phone__bezel', null, h('span.phone__speaker')),
+      h('div.phone__status', null, this.clockEl, h('span.phone__carrier', { text: 'BAYTEL' }), h('span.phone__icons', null, icon('wifi'), icon('battery'))),
+      this.titleEl,
+      this.screenEl,
+      h('button.phone__home', { attrs: { type: 'button', 'aria-label': 'Home' }, on: { click: () => this.back() } }),
+    );
+    this.root.append(h('div.phone__dim'), this.device, hintBar([['uiConfirm', 'Open'], ['uiBack', 'Back', () => this.back()]], 'phone__hints'));
+    this.root.addEventListener('click', (e) => {
+      if (e.target === this.root || (e.target as HTMLElement).classList.contains('phone__dim')) this.close();
+    });
+    this.show('home');
+  }
+
+  override onEnter(): void {
+    super.onEnter();
+    this.app.audio.play('phoneOpen');
+  }
+
+  private show(v: AppId): void {
+    this.view = v;
+    this.device.dataset.view = v;
+    const app = this.app;
+    const s = app.session!;
+    let content: HTMLElement;
+    this.titleEl.textContent = v === 'home' ? '' : (APPS.find((a) => a.id === v)?.label ?? '');
+    switch (v) {
+      case 'home': {
+        const grid = h('div.phone__apps');
+        for (const a of APPS) {
+          const badge = a.id === 'messages' && s.unreadMessages ? h('span.phone__badge', { text: String(s.unreadMessages) }) : null;
+          const b = h('button.phone__app', { attrs: { type: 'button', 'data-autofocus': a.id === 'messages' }, style: { '--c': a.color } as Record<string, string> }, h('span.phone__app-icon', null, icon(a.icon)), h('span.phone__app-label', { text: a.label }), badge);
+          focusable(b);
+          b.addEventListener('click', () => {
+            app.audio.play('select');
+            if (a.id === 'map') {
+              this.manager.replace(new HubScreen(0), 'fade');
+              app.audio.play('phoneClose');
+            } else this.show(a.id);
+          });
+          grid.append(b);
+        }
+        content = h('div', null, h('div.phone__widget', null, h('div.phone__big-time', { text: formatTime(s.data.clock, !app.settings.gameplay.clock24h) }), h('div.phone__date', { text: `Day ${Math.floor(s.data.clock / 1440) + 1} · ${WEATHER_LABELS[app.env.weather]}` })), grid);
+        break;
+      }
+      case 'messages': {
+        const list = h('div.phone__list');
+        if (!s.data.messages.length) list.append(h('div.phone__empty', { text: 'No messages.' }));
+        for (const m of s.data.messages) {
+          const item = h('button.phone__msg', { attrs: { type: 'button' }, class: { 'is-unread': !m.read } }, h('div.phone__msg-from', null, h('span', { text: m.from }), h('small', { text: formatTime(m.time) })), h('div.phone__msg-text', { text: m.text }));
+          focusable(item, { onFocus: () => (m.read = true) });
+          item.addEventListener('click', () => {
+            item.classList.toggle('is-open');
+            m.read = true;
+            item.classList.remove('is-unread');
+          });
+          list.append(item);
+        }
+        content = list;
+        break;
+      }
+      case 'contacts': {
+        const list = h('div.phone__list');
+        for (const c of CONTACTS) {
+          const sp = c.speaker ? SPEAKERS[c.speaker] : null;
+          const avatar = sp?.appearance ? drawPortrait({ ...defaultAppearance(), ...sp.appearance }, 24, '#1f1b3a') : h('span.phone__avatar-blank', null, icon(c.id === 'unknown' ? 'warn' : 'person'));
+          (avatar as HTMLElement).classList.add('phone__avatar');
+          const item = h('button.phone__contact', { attrs: { type: 'button' } }, avatar, h('div', null, h('div.phone__contact-name', { text: c.name }), h('small', { text: c.note })), icon('phone', 'phone__call'));
+          focusable(item);
+          item.addEventListener('click', () => this.call(c.name));
+          list.append(item);
+        }
+        content = list;
+        break;
+      }
+      case 'camera': {
+        const shutter = h('button.phone__shutter', { attrs: { type: 'button', 'data-autofocus': true, 'aria-label': 'Take photo' } });
+        focusable(shutter);
+        shutter.addEventListener('click', () => this.snap());
+        content = h('div.phone__camera', null, h('div.phone__viewfinder', null, h('i'), h('i'), h('i'), h('i'), h('span.phone__rec', { text: '● REC' })), shutter, h('div.phone__cam-note', { text: `${s.data.photos.length} / 8 photos` }));
+        this.root.classList.add('is-camera');
+        break;
+      }
+      case 'photos': {
+        const grid = h('div.phone__photos');
+        if (!s.data.photos.length) grid.append(h('div.phone__empty', { text: 'No photos yet. Try the Camera app.' }));
+        s.data.photos.forEach((src, i) => {
+          const b = h('button.phone__photo', { attrs: { type: 'button' } }, h('img', { attrs: { src, alt: `Photo ${i + 1}` } }));
+          focusable(b);
+          b.addEventListener('click', () => b.classList.toggle('is-zoomed'));
+          grid.append(b);
+        });
+        content = grid;
+        break;
+      }
+      case 'bank': {
+        const earned = s.data.missions.completed.length ? 250 : 0;
+        content = h(
+          'div.phone__bank',
+          null,
+          h('div.eyebrow', { text: 'Bay Federal · Checking' }),
+          h('div.phone__balance.money', { text: formatMoney(s.data.money) }),
+          h('div.phone__tx', null, h('span', { text: 'Opening balance' }), h('span', { text: formatMoney(120) })),
+          earned ? h('div.phone__tx', null, h('span', { text: 'Cash reward' }), h('span.money', { text: `+${formatMoney(earned)}` })) : null,
+          h('div.phone__tx', null, h('span', { text: 'Found on the street' }), h('span.money', { text: `+${formatMoney(Math.max(0, s.data.money - 120 - earned))}` })),
+          h('div.phone__locked', null, icon('lock'), 'Transfers, loans and investments open in Phase 5.'),
+        );
+        break;
+      }
+      case 'weather': {
+        const w = app.env.weather;
+        const ICON: Record<WeatherType, string> = { clear: 'sun', cloudy: 'cloud', rain: 'rain', storm: 'storm', fog: 'fog' };
+        const hour = app.env.hour;
+        const temp = Math.round(24 + Math.sin(((hour - 9) / 24) * Math.PI * 2) * 5 - (w === 'rain' || w === 'storm' ? 4 : 0));
+        content = h(
+          'div.phone__weather',
+          null,
+          h('div.phone__weather-now', null, icon(ICON[w], 'phone__weather-icon'), h('div', null, h('div.phone__temp', { text: `${temp}°` }), h('div', { text: WEATHER_LABELS[w] }))),
+          h('div.phone__forecast', null, ...['+3h', '+6h', '+9h', '+12h'].map((t, i) => h('div', null, h('small', { text: t }), icon(i % 2 ? 'cloud' : ICON[w]), h('span', { text: `${temp - i}°` })))),
+          h('div.phone__note', { text: 'Solmera Bay Weather Service. Forecasts are approximate — dynamic weather arrives in Phase 2.' }),
+        );
+        break;
+      }
+      case 'jobs':
+        content = h('div.phone__locked.phone__locked--big', null, icon('lock'), h('div', { text: 'No jobs available yet.' }), h('small', { text: 'Contracts, side hustles and crew requests arrive in Phase 5.' }));
+        break;
+      case 'settings': {
+        const list = h('div.phone__list');
+        for (const wp of WALLPAPERS) {
+          const b = h('button.phone__setting', { attrs: { type: 'button' }, class: { 'is-on': this.device.dataset.wallpaper === wp } }, h('span.phone__swatch', { data: { wallpaper: wp } }), h('span', { text: `Wallpaper: ${wp[0].toUpperCase()}${wp.slice(1)}` }));
+          focusable(b);
+          b.addEventListener('click', () => {
+            this.device.dataset.wallpaper = wp;
+            Storage.set('phoneWallpaper', wp);
+            list.querySelectorAll('.phone__setting').forEach((x) => x.classList.toggle('is-on', x === b));
+            app.audio.play('toggle');
+          });
+          list.append(b);
+        }
+        content = list;
+        break;
+      }
+    }
+    if (v !== 'camera') this.root.classList.remove('is-camera');
+    content.classList.add('phone__view');
+    this.screenEl.replaceChildren(content);
+    this.focus.focusFirst();
+  }
+
+  private call(name: string): void {
+    const app = this.app;
+    app.audio.play('select');
+    const callEl = h('div.phone__calling', null, h('div.phone__calling-name', { text: name }), h('div.phone__calling-state', { text: 'Calling…' }));
+    this.screenEl.append(callEl);
+    setTimeout(() => {
+      callEl.querySelector('.phone__calling-state')!.textContent = 'No answer';
+      app.audio.play('error', { volume: 0.5 });
+    }, 1400);
+    setTimeout(() => callEl.remove(), 2600);
+    app.notify.toast({ kind: 'info', title: 'Phone calls', body: 'Calling contacts unlocks in Phase 5.', silent: true });
+  }
+
+  private snap(): void {
+    const app = this.app;
+    const s = app.session!;
+    this.device.classList.add('is-hidden-for-photo');
+    // Capture without the desaturated pause grade.
+    const sat = app.renderer.grade.saturation;
+    app.renderer.grade.saturation = app.env.grade.saturation;
+    const img = app.capture(320);
+    app.renderer.grade.saturation = sat;
+    this.device.classList.remove('is-hidden-for-photo');
+    s.data.photos.unshift(img);
+    if (s.data.photos.length > 8) s.data.photos.length = 8;
+    app.audio.play('shutter');
+    this.root.classList.remove('is-flash');
+    void this.root.offsetWidth;
+    this.root.classList.add('is-flash');
+    const note = this.screenEl.querySelector('.phone__cam-note');
+    if (note) note.textContent = `${s.data.photos.length} / 8 photos · saved`;
+  }
+
+  private back(): void {
+    if (this.view === 'home') this.close();
+    else {
+      this.app.audio.play('back');
+      this.show('home');
+    }
+  }
+
+  private close(): void {
+    if (this.closing) return;
+    this.closing = true;
+    this.app.audio.play('phoneClose');
+    this.root.classList.add('is-closing');
+    setTimeout(() => this.manager.remove(this), this.app.reduceMotion ? 0 : 220);
+  }
+
+  override update(): void {
+    const s = this.app.session;
+    if (s) this.clockEl.textContent = formatTime(s.data.clock, !this.app.settings.gameplay.clock24h);
+  }
+
+  override handle(p: InputPress): boolean {
+    if (!p.repeat && p.game.includes('phone')) {
+      this.close();
+      return true;
+    }
+    if (!p.repeat && this.view === 'camera' && (p.ui === 'uiConfirm' || p.game.includes('interact'))) {
+      this.snap();
+      return true;
+    }
+    return super.handle(p);
+  }
+
+  override onBack(): void {
+    this.back();
+  }
+}

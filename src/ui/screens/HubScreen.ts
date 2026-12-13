@@ -1,0 +1,533 @@
+import { h, fill } from '../core/dom';
+import { Screen } from '../core/Screen';
+import { focusable } from '../core/Focus';
+import { button, hintBar, setHints, tabs, type HintItem, type TabsApi } from '../components';
+import { icon } from '../components/icons';
+import { renderTutorialText } from '../systems/Tutorial';
+import { MapRenderer, drawBlip } from '../systems/MapRenderer';
+import { DISTRICTS, WORLD_SIZE, type DistrictId } from '@/world/CityData';
+import { ITEMS, type ItemCategory } from '@/data/items';
+import { MISSIONS } from '@/data/missions';
+import { TUTORIALS } from '@/data/tutorials';
+import { formatMoney, formatTime, clamp } from '@/core/math';
+import type { InputPress } from '@/core/Input';
+
+const TABS = [
+  { label: 'Map', icon: 'map' },
+  { label: 'Inventory', icon: 'bag' },
+  { label: 'Journal', icon: 'journal' },
+];
+
+const CATS: { id: ItemCategory | 'all'; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'weapon', label: 'Weapons' },
+  { id: 'consumable', label: 'Consumables' },
+  { id: 'item', label: 'Items' },
+  { id: 'key', label: 'Key Items' },
+];
+
+const INV_SLOTS = 20;
+
+/**
+ * The in-game hub: full city map with waypoints, inventory grid with item
+ * details and use actions, and the journal (missions, help library, codex).
+ */
+export class HubScreen extends Screen {
+  private tabs!: TabsApi;
+  private body = h('div.hub__body');
+  private hints!: HTMLElement;
+  // map state
+  private canvas: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private cx = 0;
+  private cz = 0;
+  /** Map zoom is remembered between visits. */
+  private static lastScale = 0.8;
+  private scale = HubScreen.lastScale;
+  private targetScale = HubScreen.lastScale;
+  private px = 2;
+  private hover = h('div.map__hover');
+  private drag: { x: number; y: number; moved: boolean } | null = null;
+  private mapPointer: { x: number; y: number } | null = null;
+  private time = 0;
+  // inventory state
+  private cat: ItemCategory | 'all' = 'all';
+
+  constructor(private start: number) {
+    super('screen--hub');
+    this.transition = 'zoom';
+    this.opaque = false;
+  }
+
+  protected build(): void {
+    const app = this.app;
+    const s = app.session!;
+    const pos = app.sandbox?.position ?? { x: s.data.position.x, z: s.data.position.z };
+    this.cx = pos.x;
+    this.cz = pos.z;
+    this.hints = hintBar([]);
+    let ready = false;
+    this.tabs = tabs(TABS, (i) => ready && this.render(i), this.start);
+    this.root.append(
+      h('div.scrim-full'),
+      h(
+        'div.hub',
+        null,
+        h(
+          'header.hub__header',
+          null,
+          this.tabs.el,
+          h('div.hub__status', null, h('span.money', { text: formatMoney(s.data.money) }), h('span.hub__clock', null, icon('sun'), formatTime(s.data.clock, !app.settings.gameplay.clock24h))),
+        ),
+        this.body,
+        h('footer.hub__footer', null, this.hints),
+      ),
+    );
+    ready = true;
+    this.render(this.start);
+  }
+
+  private render(i: number): void {
+    this.canvas = null;
+    this.ctx = null;
+    this.body.replaceChildren();
+    this.body.dataset.tab = String(i);
+    if (i === 0) this.renderMap();
+    else if (i === 1) this.renderInventory();
+    else this.renderJournal();
+    this.focus.focusFirst();
+  }
+
+  private setHints(items: HintItem[]): void {
+    setHints(this.hints, [...items, ['uiTabPrev', 'Tabs'], ['uiBack', 'Close', () => this.onBack()]]);
+  }
+
+  // ------------------------------------------------------------------ map
+
+  private renderMap(): void {
+    const canvas = h('canvas.map__canvas') as HTMLCanvasElement;
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    const legend = h(
+      'div.map__legend.panel',
+      null,
+      h('div.panel__title', { text: 'Districts' }),
+      ...(Object.keys(DISTRICTS) as DistrictId[]).map((id) => {
+        const d = DISTRICTS[id];
+        const b = h('button.map__district', { attrs: { type: 'button' }, style: { '--c': d.color } as Record<string, string> }, h('i'), h('span', { text: d.name }));
+        focusable(b);
+        b.addEventListener('click', () => {
+          this.app.audio.play('select');
+          this.cx = d.label.x;
+          this.cz = d.label.z;
+          this.targetScale = Math.max(this.targetScale, 1.6);
+        });
+        return b;
+      }),
+      h('div.panel__title.map__legend-title', { text: 'Legend' }),
+      h('div.map__key', null, this.legendIcon('player'), 'You'),
+      h('div.map__key', null, this.legendIcon('mission'), 'Objective'),
+      h('div.map__key', null, this.legendIcon('waypoint'), 'Waypoint'),
+      h('div.map__key', null, this.legendIcon('npc'), 'Contact'),
+    );
+    const view = h('div.map__view', null, canvas, h('div.map__crosshair'), this.hover, h('div.map__compass', { text: 'N' }));
+    canvas.addEventListener('pointerdown', (e) => {
+      this.drag = { x: e.clientX, y: e.clientY, moved: false };
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const r = canvas.getBoundingClientRect();
+      this.mapPointer = { x: (e.clientX - r.left) / this.px, y: (e.clientY - r.top) / this.px };
+      if (!this.drag) return;
+      const dx = e.clientX - this.drag.x;
+      const dy = e.clientY - this.drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) this.drag.moved = true;
+      this.cx -= dx / this.px / this.scale;
+      this.cz -= dy / this.px / this.scale;
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+    });
+    canvas.addEventListener('pointerleave', () => (this.mapPointer = null));
+    canvas.addEventListener('pointerup', (e) => {
+      const d = this.drag;
+      this.drag = null;
+      if (d && !d.moved) {
+        const r = canvas.getBoundingClientRect();
+        const [wx, wz] = MapRenderer.unproject((e.clientX - r.left) / this.px, (e.clientY - r.top) / this.px, canvas.width, canvas.height, this.cx, this.cz, this.scale);
+        this.toggleWaypoint(wx, wz);
+      }
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.zoom(e.deltaY < 0 ? 1 : -1);
+    });
+    this.body.append(view, legend);
+    this.setHints([
+      ['moveUp', 'Pan'],
+      ['uiConfirm', 'Waypoint', () => this.toggleWaypoint(this.cx, this.cz)],
+      ['zoomIn', 'Zoom', () => this.zoom(1)],
+      ['raw:C', 'Center', () => this.centerOnPlayer()],
+    ]);
+    requestAnimationFrame(() => this.resizeCanvas());
+  }
+
+  private legendIcon(kind: 'player' | 'mission' | 'waypoint' | 'npc'): HTMLCanvasElement {
+    const c = h('canvas.map__key-icon', { attrs: { width: 16, height: 16 } }) as HTMLCanvasElement;
+    drawBlip(c.getContext('2d')!, kind, 8, kind === 'waypoint' ? 12 : 8, 0);
+    return c;
+  }
+
+  private zoom(d: number): void {
+    this.targetScale = clamp(this.targetScale * (d > 0 ? 1.35 : 1 / 1.35), 0.45, 4);
+    HubScreen.lastScale = this.targetScale;
+    this.app.audio.play('slider');
+  }
+
+  private centerOnPlayer(): void {
+    const p = this.app.sandbox?.position;
+    if (!p) return;
+    this.cx = p.x;
+    this.cz = p.z;
+    this.app.audio.play('tab');
+  }
+
+  private toggleWaypoint(x: number, z: number): void {
+    const s = this.app.session!;
+    const wp = s.data.waypoint;
+    const pxDist = wp ? Math.hypot(wp.x - x, wp.z - z) * this.scale : Infinity;
+    if (wp && pxDist < 8) {
+      s.setWaypoint(null);
+      this.app.audio.play('back');
+      return;
+    }
+    const half = WORLD_SIZE / 2;
+    s.setWaypoint({ x: clamp(x, -half, half), z: clamp(z, -half, half) });
+    this.app.audio.play('select');
+    this.app.bus.emit('map:waypoint', null);
+  }
+
+  private resizeCanvas(): void {
+    const c = this.canvas;
+    if (!c) return;
+    const u = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 3;
+    this.px = Math.max(1, Math.round(u / 1.5));
+    const r = c.parentElement!.getBoundingClientRect();
+    const w = Math.max(32, Math.floor(r.width / this.px));
+    const hh = Math.max(32, Math.floor(r.height / this.px));
+    if (c.width !== w || c.height !== hh) {
+      c.width = w;
+      c.height = hh;
+    }
+    c.style.width = `${w * this.px}px`;
+    c.style.height = `${hh * this.px}px`;
+  }
+
+  private drawMap(dt: number): void {
+    const c = this.canvas;
+    const ctx = this.ctx;
+    if (!c || !ctx) return;
+    this.resizeCanvas();
+    const app = this.app;
+    const s = app.session!;
+    // Continuous pan with movement keys / stick.
+    const mv = app.input.moveVector();
+    const speed = 260 / this.scale;
+    this.cx += mv.x * speed * dt;
+    this.cz -= mv.y * speed * dt;
+    const half = WORLD_SIZE / 2;
+    this.cx = clamp(this.cx, -half, half);
+    this.cz = clamp(this.cz, -half, half);
+    this.scale += (this.targetScale - this.scale) * Math.min(1, dt * 10);
+    const w = c.width;
+    const hh = c.height;
+    app.map.drawView(ctx, w, hh, this.cx, this.cz, this.scale);
+    const P = (x: number, z: number) => MapRenderer.project(x, z, w, hh, this.cx, this.cz, this.scale);
+    // District labels.
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const fs = this.scale > 1.2 ? 8 : 8;
+    ctx.font = `${fs}px Silkscreen, monospace`;
+    for (const d of Object.values(DISTRICTS)) {
+      const [x, y] = P(d.label.x, d.label.z);
+      ctx.fillStyle = 'rgba(7,6,13,0.8)';
+      const tw = ctx.measureText(d.name.toUpperCase()).width;
+      ctx.fillRect(Math.round(x - tw / 2 - 3), Math.round(y - 6), Math.round(tw + 6), 11);
+      ctx.fillStyle = d.color;
+      ctx.fillText(d.name.toUpperCase(), Math.round(x), Math.round(y));
+    }
+    ctx.restore();
+    // Blips.
+    const o = s.objective;
+    const pulse = Math.floor(this.time * 3) % 2 === 0;
+    if (o?.target) {
+      const [x, y] = P(o.target.x, o.target.z);
+      drawBlip(ctx, 'mission', x, y, 0, pulse ? 1 : 1);
+    }
+    const wp = s.data.waypoint;
+    if (wp) {
+      const [x, y] = P(wp.x, wp.z);
+      drawBlip(ctx, 'waypoint', x, y);
+    }
+    const sb = app.sandbox;
+    if (sb) {
+      const [x, y] = P(sb.position.x, sb.position.z);
+      if (pulse) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.strokeRect(Math.round(x) - 7.5, Math.round(y) - 7.5, 15, 15);
+      }
+      drawBlip(ctx, 'player', x, y, Math.PI - sb.facing);
+    }
+    // Hover readout.
+    const mp = this.mapPointer ?? { x: w / 2, y: hh / 2 };
+    const [wx, wz] = MapRenderer.unproject(mp.x, mp.y, w, hh, this.cx, this.cz, this.scale);
+    const land = app.cityQuery.isLand(wx, wz);
+    const dist = app.cityQuery.district(wx, wz);
+    const from = sb ? Math.hypot(wx - sb.position.x, wz - sb.position.z) : 0;
+    const text = land ? `${dist.name} · ${Math.round(from)} m` : `Solmera Bay (water) · ${Math.round(from)} m`;
+    if (this.hover.textContent !== text) this.hover.textContent = text;
+    this.hover.style.color = land ? dist.color : 'var(--info)';
+  }
+
+  // ------------------------------------------------------------ inventory
+
+  private renderInventory(): void {
+    const s = this.app.session!;
+    const chips = h(
+      'div.inv__cats',
+      null,
+      ...CATS.map((c) => {
+        const b = h('button.chip', { attrs: { type: 'button' }, class: { 'is-on': c.id === this.cat }, text: c.label });
+        b.addEventListener('click', () => {
+          this.cat = c.id;
+          this.app.audio.play('tab');
+          this.render(1);
+        });
+        return b;
+      }),
+    );
+    const stacks = s.data.inventory.filter((st) => ITEMS[st.id] && (this.cat === 'all' || ITEMS[st.id].category === this.cat));
+    const detail = h('div.inv__detail.panel');
+    const grid = h('div.inv__grid.stagger');
+    for (let i = 0; i < INV_SLOTS; i++) {
+      const st = stacks[i];
+      const def = st ? ITEMS[st.id] : null;
+      const cell = h(
+        'button.inv__slot',
+        { attrs: { type: 'button', 'data-autofocus': i === 0 }, class: { 'is-empty': !def, [`rarity--${def?.rarity}`]: !!def } },
+        def ? icon(def.icon, 'inv__icon') : null,
+        st && st.qty > 1 ? h('span.inv__qty', { text: `×${st.qty}` }) : null,
+      );
+      focusable(cell, { onFocus: () => this.showItem(detail, st?.id ?? null) });
+      if (def) cell.addEventListener('click', () => this.useItem(st.id));
+      grid.append(cell);
+    }
+    const capacity = h('div.inv__capacity', null, h('span.eyebrow', { text: 'Pockets' }), h('span', { text: `${s.data.inventory.length} / ${INV_SLOTS}` }));
+    this.body.append(h('div.inv__left', null, chips, grid, capacity), detail);
+    this.showItem(detail, stacks[0]?.id ?? null);
+    this.setHints([
+      ['uiConfirm', 'Use'],
+      ['uiAlt', 'Filter', () => this.cycleCat()],
+    ]);
+  }
+
+  private cycleCat(): void {
+    const i = CATS.findIndex((c) => c.id === this.cat);
+    this.cat = CATS[(i + 1) % CATS.length].id;
+    this.app.audio.play('tab');
+    this.render(1);
+  }
+
+  private showItem(el: HTMLElement, id: string | null): void {
+    const def = id ? ITEMS[id] : null;
+    if (!def) {
+      el.replaceChildren(h('div.inv__empty', null, icon('bag', 'inv__big'), h('p', { text: 'Empty slot.' }), h('p.muted', { text: 'Shops, stashes and rewards fill your pockets in later phases.' })));
+      return;
+    }
+    const qty = this.app.session!.data.inventory.find((s) => s.id === id)?.qty ?? 0;
+    const usable = def.category === 'consumable';
+    fill(
+      el,
+      h('div.inv__art', { class: `rarity--${def.rarity}` }, icon(def.icon, 'inv__big')),
+      h('div.inv__name', { text: def.name }),
+      h('div.inv__tags', null, h('span.tag', { text: def.rarity }), h('span.tag', { text: CATS.find((c) => c.id === def.category)!.label }), qty > 1 ? h('span.tag', { text: `×${qty}` }) : null),
+      h('p.inv__desc', { text: def.description }),
+      def.stat ? h('div.inv__stat', { text: def.stat }) : null,
+      usable ? button({ label: 'Use', icon: 'check', variant: 'small', onClick: () => this.useItem(def.id) }) : h('div.inv__note', { text: def.category === 'key' ? 'Key item — cannot be dropped.' : 'Cannot be used right now.' }),
+    );
+  }
+
+  private useItem(id: string): void {
+    const app = this.app;
+    const s = app.session!;
+    const def = ITEMS[id];
+    if (!def || def.category !== 'consumable') {
+      app.audio.play('error');
+      return;
+    }
+    if (id === 'bandage') {
+      if (s.data.health >= 100) {
+        app.notify.toast({ kind: 'info', title: 'Already at full health' });
+        return;
+      }
+      s.setHealth(s.data.health + 25);
+    } else if (id === 'soda') s.data.stamina = Math.min(125, s.data.stamina + 40);
+    s.removeItem(id);
+    app.audio.play('pickup');
+    app.notify.toast({ kind: 'item', title: `Used ${def.name}`, body: def.stat, silent: true });
+    const focusedIndex = [...this.body.querySelectorAll('.inv__slot')].indexOf(this.focus.current as Element);
+    this.render(1);
+    const again = this.body.querySelectorAll<HTMLElement>('.inv__slot')[Math.max(0, focusedIndex)];
+    if (again) this.focus.focus(again);
+  }
+
+  // -------------------------------------------------------------- journal
+
+  private renderJournal(): void {
+    const app = this.app;
+    const s = app.session!;
+    const list = h('div.journal__list.scroll');
+    const detail = h('div.journal__detail.panel.scroll');
+    const entry = (label: string, sub: string, state: string, show: () => void, iconName: string) => {
+      const b = h('button.journal__entry', { attrs: { type: 'button' }, data: { state } }, icon(iconName), h('span.journal__entry-text', null, h('span', { text: label }), h('small', { text: sub })));
+      focusable(b, { onFocus: () => show() });
+      return b;
+    };
+    const section = (t: string) => h('div.journal__section', { text: t });
+    const done = s.data.missions.completed;
+    const active = s.data.missions.active;
+
+    const showMission = (id: string) => {
+      const m = MISSIONS.find((x) => x.id === id)!;
+      const isDone = done.includes(id);
+      const isActive = active === id;
+      fill(
+        detail,
+        h('div.eyebrow', { text: `${m.chapter} · ${m.type === 'main' ? 'Story' : 'Side job'}` }),
+        h('h3.journal__title', { text: m.title }),
+        h('div.journal__giver', null, icon('person'), `Contact: ${m.giver}`),
+        h('p.journal__desc', { text: m.description }),
+        m.locked
+          ? h('div.journal__locked', null, icon('lock'), m.locked)
+          : h(
+              'ol.journal__objectives',
+              null,
+              ...m.objectives.map((o, i) => {
+                const st = isDone || (isActive && i < s.data.missions.objective) ? 'done' : isActive && i === s.data.missions.objective ? 'current' : 'todo';
+                return h('li', { data: { state: st } }, icon(st === 'done' ? 'check' : st === 'current' ? 'target' : 'pin'), h('span', { text: o.text }));
+              }),
+            ),
+        m.reward ? h('div.journal__reward', null, h('span.eyebrow', { text: 'Reward' }), h('span.money', { text: formatMoney(m.reward) })) : null,
+        isActive && m.objectives[s.data.missions.objective]?.target
+          ? button({
+              label: 'Track on map',
+              icon: 'map',
+              variant: 'small',
+              onClick: () => {
+                const t = m.objectives[s.data.missions.objective].target!;
+                this.cx = t.x;
+                this.cz = t.z;
+                this.tabs.select(0);
+              },
+            })
+          : null,
+      );
+    };
+
+    list.append(section('Story'));
+    for (const m of MISSIONS.filter((x) => x.type === 'main')) list.append(entry(m.title, m.chapter, m.locked ? 'locked' : done.includes(m.id) ? 'done' : active === m.id ? 'active' : 'todo', () => showMission(m.id), m.locked ? 'lock' : done.includes(m.id) ? 'check' : 'mission'));
+    list.append(section('Side Jobs'));
+    for (const m of MISSIONS.filter((x) => x.type === 'side')) list.append(entry(m.title, m.giver, m.locked ? 'locked' : 'todo', () => showMission(m.id), m.locked ? 'lock' : 'target'));
+
+    list.append(section('Help'));
+    const learned = TUTORIALS.filter((t) => s.data.tutorialsDone.includes(t.id));
+    if (!learned.length) list.append(h('div.journal__none', { text: 'Tips you learn appear here.' }));
+    for (const t of learned) {
+      const show = () => detail.replaceChildren(h('div.eyebrow', { text: 'Help library' }), h('h3.journal__title', { text: t.title }), h('p.journal__desc', null, renderTutorialText(t.body)));
+      list.append(entry(t.title, 'Tutorial', 'done', show, 'info'));
+    }
+
+    list.append(section('Codex · Districts'));
+    for (const d of Object.values(DISTRICTS)) {
+      const show = () =>
+        detail.replaceChildren(
+          h('div.eyebrow', { text: 'Codex' }),
+          h('h3.journal__title', { style: { color: d.color }, text: d.name }),
+          h('p.journal__tagline', { text: `“${d.tagline}”` }),
+          h('p.journal__desc', { text: CODEX[d.id] }),
+        );
+      list.append(entry(d.name, d.tagline, 'todo', show, 'pin'));
+    }
+    this.body.append(list, detail);
+    const first = list.querySelector<HTMLElement>('[data-state="active"]') ?? list.querySelector<HTMLElement>('.journal__entry');
+    if (first) first.dataset.autofocus = '';
+    this.setHints([['uiUp', 'Browse']]);
+  }
+
+  // ---------------------------------------------------------------- loop
+
+  override update(dt: number): void {
+    this.time += dt;
+    if (this.tabs?.index === 0 && this.manager.top === this) this.drawMap(dt);
+  }
+
+  override handle(p: InputPress): boolean {
+    if (p.repeat && (p.ui === 'uiTabPrev' || p.ui === 'uiTabNext')) return true;
+    if (p.ui === 'uiTabPrev') {
+      this.tabs.next(-1);
+      return true;
+    }
+    if (p.ui === 'uiTabNext') {
+      this.tabs.next(1);
+      return true;
+    }
+    const g = p.game;
+    if (!p.repeat && (g.includes('map') || g.includes('inventory') || g.includes('journal'))) {
+      const want = g.includes('map') ? 0 : g.includes('inventory') ? 1 : 2;
+      if (want === this.tabs.index) this.onBack();
+      else this.tabs.select(want);
+      return true;
+    }
+    if (!p.repeat && g.includes('pause') && p.ui !== 'uiBack') {
+      this.onBack();
+      return true;
+    }
+    if (this.tabs.index === 0) {
+      if (p.ui === 'uiConfirm' && !p.repeat) {
+        this.toggleWaypoint(this.cx, this.cz);
+        return true;
+      }
+      if (g.includes('zoomIn') || p.code === 'Equal' || p.code === 'NumpadAdd') {
+        this.zoom(1);
+        return true;
+      }
+      if (g.includes('zoomOut') || p.code === 'Minus' || p.code === 'NumpadSubtract') {
+        this.zoom(-1);
+        return true;
+      }
+      if (p.code === 'KeyC') {
+        this.centerOnPlayer();
+        return true;
+      }
+      if (p.ui === 'uiBack') return super.handle(p);
+      // Movement keys pan the map (handled in update); swallow UI nav.
+      if (p.ui === 'uiUp' || p.ui === 'uiDown' || p.ui === 'uiLeft' || p.ui === 'uiRight') return true;
+    }
+    if (this.tabs.index === 1 && p.ui === 'uiAlt' && !p.repeat) {
+      this.cycleCat();
+      return true;
+    }
+    return super.handle(p);
+  }
+}
+
+const CODEX: Record<DistrictId, string> = {
+  downtown: 'Glass and steel on top of the old cannery district. Halloran money paved the boulevards; Halloran lawyers make sure nobody asks where it came from.',
+  midtown: 'Office blocks, diners and parking garages. Everybody in Solmera passes through Midtown — which makes it the best place in the city to be seen, or to disappear.',
+  neon: 'Clubs, motels, arcades and the beach. The Neon Mile is where the bay spends its money after dark, and the Ortegas make sure the house always wins.',
+  harbor: 'The old fishing harbor and the lighthouse on the point. Half the boats here have never caught a fish. The other half are for sale, cheap, no questions.',
+  palmcrest: 'Pastel villas behind white walls and private security. Palmcrest votes, donates and complains. It never sees what pays for its lawns.',
+  ironside: 'Cranes, containers and the dry docks. The Vosses run the unions, the unions run the port, and the port runs everything that arrives at night.',
+  flats: 'Low-rise blocks baking in the sun. Corner stores, block parties and the city\'s best mechanics. The Flats remember every promise the mayor ever broke.',
+  keys: 'A chain of islands linked by a single toll bridge. Yacht clubs, private villas and one very exclusive marina. Getting in is easy. Getting invited is not.',
+};
