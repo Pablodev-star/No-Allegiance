@@ -34,9 +34,11 @@ src/
 │   │   ├── Skidmarks.ts     Ring buffer of tyre marks on the road
 │   │   └── Particles.ts     Smoke, sparks, fire and debris
 │   ├── CinematicDirector.ts  Camera shots for the menu and intro
-│   ├── CharacterModel.ts     Voxel-style characters + 2D portraits from an Appearance
+│   ├── CharacterModel.ts     Voxel-style characters + 2D portraits from an Appearance; actions, poses, held items
+│   ├── WeaponModels.ts  Voxel weapon models (shared geometry per weapon)
+│   ├── InteriorModel.ts Furnished shop interiors with walls that rise or drop with the camera
 │   ├── StudioScene.ts   The character creator's turntable studio
-│   ├── Cutaway.ts       Shader patch that opens a dithered hole in occluders
+│   ├── Cutaway.ts       Shader patch that opens a dithered hole in occluders, and cuts open the building you are in
 │   └── Materials.ts / Textures.ts / MeshBuilder.ts / pixelFont.ts
 ├── world/               Game state and simulation
 │   ├── CityData.ts      Builds the map once and answers spatial queries (walkable, groundY, rays)
@@ -54,13 +56,18 @@ src/
 │   │   ├── Driver.ts    AI driving along lanes: speed control, lights, queues, stop junctions, parking
 │   │   ├── VehicleSystem.ts  Spawning (parked and traffic), collisions, damage effects, sounds
 │   │   └── wheels.ts    Wheel positions per model
-│   ├── people/Population.ts  Residents, weekly schedules, passers-by, walking and driving actors
+│   ├── people/Population.ts  Residents, weekly schedules, shop crews, passers-by, actors; health, fighting, fleeing, dying
+│   ├── combat/Combat.ts Player weapons: melee, guns, explosives, tracers, NPC gunfire
+│   ├── crime/Wanted.ts  Crimes, witnesses, stars, escape clock
+│   ├── police/Police.ts Police units by star level: routing, pursuit, roadblocks, officers on foot, arrests
+│   ├── interiors/       shops.ts (what each place sells, hours, shifts) and Interiors.ts (walk-in shops at runtime)
+│   ├── Destruction.ts   Knocked-down props and fences, their debris and their return
 │   ├── PlayerVehicle.ts Entering, stealing, driving and leaving vehicles; crashes and explosions for the player
 │   ├── Gps.ts           Route planning, progress, call-outs and travel estimates
 │   ├── weather.ts       Hour-to-hour weather changes
 │   ├── GameSession.ts   One playthrough: plain JSON data + typed events
 │   ├── SaveSystem.ts    Slot saves with an index for fast menus
-│   └── Sandbox.ts       The player on foot, the camera, interactions, the prologue mission, GPS and refuelling
+│   └── Sandbox.ts       The player on foot, the camera, interactions, the prologue mission, GPS, refuelling, crime and shopping
 ├── data/                Content as data: appearance options, dialogues, items, missions, tutorials
 ├── ui/
 │   ├── core/            dom.ts (hyperscript), Screen, ScreenManager, Focus (spatial navigation)
@@ -121,6 +128,18 @@ Buildings stay low (24 m at most) and keep their real size, so later phases can 
 
 `Population` builds residents from the map's homes. Each has a home, maybe a job with hours and work days, favourite places, and maybe a car on a home parking space. `schedule(resident, weekday)` is deterministic: the same weekday always gives the same plan, so routines repeat every week while days differ. Only residents near the player become **actors**: they walk along `routeWalk` (waiting for the walk signal), get into their car with the door animation, drive with a `Driver`, park at the destination and walk in. Residents far away exist only as their schedule, and their parked car is moved between their home and work spaces to match it.
 
+### Crime and police
+
+- **`Combat`** turns the attack key into a melee swing at the nearest person (or where you face), a shot towards the mouse (projected onto the ground with `IsoCamera.screenToGround`), or a thrown or placed explosive. The player's hit chance is generous; NPC gunfire uses the same code with a fairer one.
+- **`Population`** gives every actor hidden health, a bravery value and a mood: calm, fight, flee, dive, thrown or dead. `hitPerson` hurts, `alarm` makes people nearby react, and the dead are kept in `deadUntil` for a game week (saved with the session).
+- **`Wanted.report`** looks for witnesses with line of sight (or hearing, for loud crimes) and queues the call; certain crimes are known at once. Stars come from a running score, capped per crime. `update` runs the escape clock: it only advances while no officer sees you, faster when you are far from the last known position, hidden indoors or driving calmly.
+- **`Police`** spawns units on lanes out of view, routes them with the ordinary `Driver` (with a speed boost and, at higher levels, permission to run lights), and switches to direct pursuit when they see you close by. Tactics per star level set the boost, lead, ramming, roadblocks, flanking and how hard the car assists the driver. Officers on foot are actors driven by `ctl` callbacks.
+- **`Destruction`** listens to `VehicleSystem` for colliders hit above their break speed, hides the static prop or fence segment and animates a falling copy.
+
+### Interiors
+
+`shops.ts` gives every shop, store, diner, restaurant and bar a profile: category, hours, open days and stock. `Population` hires a crew for each and sets their shifts from the profile, so whoever stands at the till is a resident on their real schedule. Near the player, `Interiors` swaps the building's solid box for walls with a door gap (the door closes with the shop), builds the furnished interior (`InteriorModel`), puts the clerk on shift at the counter and lets in the regulars whose routine has them there. When you step inside, `setRoomCut` makes the city materials drop the building's roof and walls above waist height; the interior's own walls rise on the far sides so you never see into the empty shell next door.
+
 ### GPS
 
 `Gps.plan` routes to the waypoint by car or on foot and builds cues from the turns. `update` tracks progress along the route, recalculates after the player strays, and calls out turns at fixed distances. The HUD shows the next turn, distance, time, arrival time and lights left; the map shows both estimates.
@@ -180,6 +199,7 @@ export class MyScreen extends Screen {
 - the road network, junction lights and routing,
 - vehicle catalogue rarity, driving physics, fuel, damage outcomes and repairs,
 - resident schedules, the GPS and the weather chain,
+- the lock minigame, wanted levels and escapes, vehicle value, weapons as items, shop hours, staff shifts and the counter dialogue,
 - session logic and save sanitising (saved vehicles included),
 - persistence,
 - settings merging,

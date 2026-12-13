@@ -26,10 +26,26 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 - **Real 3D, pixel-art output.** The world is rendered in 3D, then shown at a low internal resolution with a pixel-snapped orthographic camera, toon lighting, crisp outlines and ordered dithering. The result looks hand-pixelled and **never shimmers** when the camera moves.
 - **An isometric view you can rotate,** with low-rise streets that rarely hide your character, and a cut-away that opens a window when something does.
 - **A hand-laid city to explore:** eleven districts that each look different, from beach strips and harbours to farms, suburbs and a small airfield, with day and night, changing weather with storms and wind, boats and neon.
-- **A city that lives on its own:** twenty-six drivable vehicles, traffic that obeys working traffic lights, and hundreds of residents with weekly routines.
+- **A city that lives on its own:** twenty-six drivable vehicles, traffic that obeys working traffic lights, and hundreds of residents with weekly routines, shop shifts included.
+- **Crime with consequences:** fights, guns and explosives, wanted stars that need a witness, police that escalate from a patrol car to a five-star manhunt, and walk-in shops with no loading screens.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 3, driving and the living city, is the current one.**
+The project is built in six phases. **Phase 4, crime, combat and police, is the current one.**
+
+## Phase 4 highlights
+
+| | |
+|---|---|
+| <img src="docs/screenshots/police.png" alt="Five-star arrest" /> | <img src="docs/screenshots/interior.png" alt="Inside a diner" /> |
+| **Police.** One star brings a patrol car that keeps to the rules; five bring a swarm that drifts, rams and boxes you in. Get caught and the last save is loaded. | **Interiors.** Shops, diners and bars are really there: walk in, the shell is cut away, and the clerk on shift serves you at the till. |
+
+- **Fights:** one key throws a slap, punch or kick. People have hidden health, fight back or run, fall when they die and come back to their routine a week later.
+- **Weapons:** bat, knife, pistol, revolver, SMG, shotgun, assault rifle, sniper rifle, dynamite and TNT, each with its own model, picked on a slow-motion weapon wheel. You start with a basic pistol.
+- **Wanted stars that need a witness:** steal a car with nobody around and nothing happens. Seen by a passer-by, the owner or a passing driver, and the call goes in. Vandalism tops out at two stars; killing a cop can reach five.
+- **Escaping:** leave the area, break line of sight, change cars unseen, hide in a shop or just drive calmly. Being seen resets the clock.
+- **Breakable streets:** fences, lamp posts, benches, bins and hydrants topple when you hit them hard enough.
+- **Car theft:** a lock-picking minigame that gets harder with the car's value, or pull the driver out of a stopped car and take it.
+- **Shops:** opening hours, lights off when closed, clerks on real shifts, and buying through dialogue choices (weapons and ammo, explosives, snacks and bandages).
 
 ## Phase 3 highlights
 
@@ -46,7 +62,7 @@ The project is built in six phases. **Phase 3, driving and the living city, is t
 - **Lights that run themselves:** headlights at night, brake and reverse lights, and turn signals that switch on for a real turn and off when it ends. Police cars and the ambulance have lights and sirens you can switch on.
 - **Fuel:** every car burns fuel while the engine runs, more under power. Run dry and the car rolls to a stop. Gas stations sell fuel by the litre: talk to the attendant and pick how much you can afford.
 - **Damage:** scrapes cost little and crashes cost a lot, depending on both speeds (head-on is worst). A badly damaged car ignores small knocks. When its health runs out, a car is wrecked, catches fire or explodes, depending on the crash and on whether it has fuel. Bad crashes can hurt you, and an explosion nearby can kill you. NPC cars repair themselves a full game day after the last hit; yours never do.
-- **Stealing:** walk up to a parked car and press Interact. There are no alarms or police yet.
+- **Stealing:** walk up to a parked car and press Interact (Phase 4 adds a lock to pick and witnesses).
 - **Residents with routines:** people leave home, drive to work, park, work their hours, drive back and go to bed. At weekends they head to the beach, the park, the shops or their own pool. Days vary but repeat every week.
 - **AI drivers** use the same physics as you, follow lanes, stop at lights, queue and signal. If you crash into them, they carry on with their day.
 
@@ -99,7 +115,8 @@ All keys can be rebound in **Settings → Controls**. Basic gamepad support cove
 | Interact / enter or leave a vehicle | `E` | | Inventory | `Tab` / `I` |
 | Rotate camera | `Q` / `R` | | Journal | `J` |
 | Zoom | Mouse wheel / `+` `-` | | Phone | `T` |
-| Skip cinematic (hold) | `Backspace` | | | |
+| Skip cinematic (hold) | `Backspace` | | Attack / fire | `F` / left mouse |
+| Weapon wheel (hold) | `C` | | Reload | `Z` |
 
 **In a vehicle:** `W` accelerate, `S` brake and reverse, `A` / `D` steer, `Space` handbrake, `H` horn, `X` engine on or off, `L` headlights (auto, on, off), `G` siren and lights on emergency vehicles (hazard lights on everything else). On a gamepad, the triggers accelerate and brake.
 
@@ -144,8 +161,8 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together.
 |---|---|---|
 | 1 | UI and first experience | ✅ |
 | 2 | The map | ✅ |
-| 3 | Driving and city simulation | ✅ **Current** |
-| 4 | Crime, combat and police | ⏳ |
+| 3 | Driving and city simulation | ✅ |
+| 4 | Crime, combat and police | ✅ **Current** |
 | 5 | Missions, economy, progression and saves | ⏳ |
 | 6 | Expansion, polish, controller support and optimisation | ⏳ |
 
