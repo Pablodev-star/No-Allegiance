@@ -1,0 +1,402 @@
+import * as THREE from 'three';
+import type { App } from '@/App';
+import type { Structure } from '@/world/map/types';
+import type { Collider } from '@/world/CityData';
+import type { Actor, Resident } from '@/world/people/Population';
+import { buildInterior, ROOM_CUT_Y, type InteriorLayout } from '@/render/InteriorModel';
+import { clearRoomCut, setRoomCut } from '@/render/Cutaway';
+import { isOpenAt, shopProfile, type ShopProfile } from './shops';
+import { angleLerp } from '@/core/math';
+
+/** Interiors open up within this distance of the player and close beyond the next. */
+const OPEN_R = 42;
+const CLOSE_R = 60;
+const MAX_CUSTOMERS = 4;
+
+export interface Shop {
+  si: number;
+  s: Structure;
+  prof: ShopProfile;
+  /** Solid box of the building, switched off while the interior is live. */
+  box: Collider | null;
+  /** Walls, door and furniture; built once, switched on and off. */
+  parts: Collider[] | null;
+  door: Collider | null;
+}
+
+interface Live {
+  shop: Shop;
+  layout: InteriorLayout;
+  clerk: Actor | null;
+  clerkOut: boolean;
+  customers: Actor[];
+  regulars: Resident[];
+  open: boolean;
+  think: number;
+  spotOf: Map<Actor, number>;
+}
+
+export interface InteriorHost {
+  pos: THREE.Vector3;
+  inCar(): boolean;
+  /** A gun is out (clerks put their hands up). */
+  armed(): boolean;
+  /** Seen by the police right now (going in then doesn't hide you). */
+  watched(): boolean;
+}
+
+/**
+ * Walk-in shops, bars and restaurants. The buildings stay where they are: near
+ * the player their solid box is swapped for walls with a door gap, the inside
+ * is furnished, the clerk on shift stands at the till and regulars drop in
+ * when their routine says so. Step inside and the shell is cut away.
+ */
+export class Interiors {
+  readonly shops: Shop[] = [];
+  private live = new Map<Shop, Live>();
+  private scanT = 0;
+  /** The shop the player is standing in. */
+  current: Shop | null = null;
+  /** Went in unseen: the police lose track faster. */
+  hidden = false;
+  private fading = false;
+  private tmp = new Set<Collider>();
+  /** Shop events for the game (closing time, entering). */
+  events: { closed?: (shop: Shop) => void; entered?: (shop: Shop, open: boolean) => void } = {};
+
+  constructor(
+    private app: App,
+    private host: InteriorHost,
+  ) {
+    app.city.structures.forEach((s, si) => {
+      const prof = shopProfile(s);
+      if (prof && s.enterable && !s.y) this.shops.push({ si, s, prof, box: null, parts: null, door: null });
+    });
+  }
+
+  // ------------------------------------------------------------ geometry
+
+  toWorld(s: Structure, lx: number, lz: number): { x: number; z: number } {
+    const c = Math.cos(s.rot);
+    const n = Math.sin(s.rot);
+    return { x: s.x + lx * c + lz * n, z: s.z - lx * n + lz * c };
+  }
+
+  toLocal(s: Structure, x: number, z: number): { x: number; z: number } {
+    const c = Math.cos(s.rot);
+    const n = Math.sin(s.rot);
+    const dx = x - s.x;
+    const dz = z - s.z;
+    return { x: dx * c - dz * n, z: dx * n + dz * c };
+  }
+
+  private inside(shop: Shop, x: number, z: number, pad = 0.05): boolean {
+    const l = this.toLocal(shop.s, x, z);
+    return Math.abs(l.x) < shop.s.w / 2 - pad && Math.abs(l.z) < shop.s.d / 2 - pad;
+  }
+
+  /** Where you end up when you leave (just outside the door). */
+  doorOutside(shop: Shop, layout?: InteriorLayout): { x: number; z: number } {
+    const dx = layout?.doorX ?? (shop.s.kind === 'strip' ? (shop.s.w * 0.72) / 2 - 1 : 0);
+    return this.toWorld(shop.s, dx, shop.s.d / 2 + 1.1);
+  }
+
+  private colliders(shop: Shop, layout: InteriorLayout): void {
+    const q = this.app.cityQuery;
+    const s = shop.s;
+    if (!shop.box) {
+      this.tmp.clear();
+      for (const c of q.allNear(s.x - 1, s.z - 1, s.x + 1, s.z + 1, this.tmp)) if (c.structure === s) shop.box = c;
+    }
+    if (!shop.parts) {
+      shop.parts = [];
+      const hw = s.w / 2;
+      const hd = s.d / 2;
+      const h = s.h;
+      const add = (lx: number, lz: number, w: number, d: number, hh: number, wall: boolean): Collider => {
+        const p = this.toWorld(s, lx, lz);
+        const c: Collider = { x: p.x, z: p.z, hw: w / 2, hd: d / 2, rot: s.rot, h: hh, structure: wall ? s : undefined, off: true };
+        q.addCollider(c);
+        shop.parts!.push(c);
+        return c;
+      };
+      const t = 0.3;
+      add(0, -hd + t / 2, s.w, t, h, true);
+      add(-hw + t / 2, 0, t, s.d, h, true);
+      add(hw - t / 2, 0, t, s.d, h, true);
+      const gap = 1.4;
+      const dx = layout.doorX;
+      const lw = dx - gap / 2 + hw;
+      const rw = hw - (dx + gap / 2);
+      if (lw > 0.05) add(-hw + lw / 2, hd - t / 2, lw, t, h, true);
+      if (rw > 0.05) add(dx + gap / 2 + rw / 2, hd - t / 2, rw, t, h, true);
+      // Above the door: keeps the building whole for line of sight.
+      shop.door = add(dx, hd - t / 2, gap, t, h, true);
+      for (const b of layout.solids) add(b.x, b.z, b.hw * 2, b.hd * 2, b.h, false);
+    }
+  }
+
+  private setLive(shop: Shop, on: boolean): void {
+    if (shop.box) shop.box.off = on;
+    for (const c of shop.parts ?? []) c.off = !on;
+  }
+
+  // -------------------------------------------------------------- update
+
+  update(dt: number, minutes: number): void {
+    const p = this.host.pos;
+    this.scanT -= dt;
+    if (this.scanT <= 0) {
+      this.scanT = 0.5;
+      for (const shop of this.shops) {
+        const d = Math.hypot(shop.s.x - p.x, shop.s.z - p.z) - Math.max(shop.s.w, shop.s.d) / 2;
+        const live = this.live.get(shop);
+        if (!live && d < OPEN_R) this.open(shop);
+        else if (live && d > CLOSE_R && this.current !== shop) this.close(live);
+      }
+    }
+    // Which one are we in?
+    let cur: Shop | null = null;
+    if (!this.host.inCar()) for (const l of this.live.values()) if (this.inside(l.shop, p.x, p.z)) cur = l.shop;
+    if (cur !== this.current) {
+      this.current = cur;
+      if (cur) {
+        const s = cur.s;
+        setRoomCut(s.x, s.z, s.rot, s.w / 2, s.d / 2, ROOM_CUT_Y, s.h - 0.45);
+        this.hidden = !this.host.watched();
+        this.events.entered?.(cur, this.live.get(cur)!.open);
+      } else {
+        clearRoomCut();
+        this.hidden = false;
+      }
+    }
+    for (const l of this.live.values()) this.tick(l, dt, minutes);
+    // Inside: the walls you look towards stand full height (hide the neighbours).
+    const inside = this.current && this.live.get(this.current);
+    for (const l of this.live.values()) {
+      if (l !== inside) {
+        l.layout.raise(0, 0);
+        continue;
+      }
+      this.app.rig.camera.getWorldDirection(this.fwd);
+      const c = Math.cos(l.shop.s.rot);
+      const n = Math.sin(l.shop.s.rot);
+      const h = Math.hypot(this.fwd.x, this.fwd.z) || 1;
+      l.layout.raise((this.fwd.x * c - this.fwd.z * n) / h, (this.fwd.x * n + this.fwd.z * c) / h);
+    }
+  }
+
+  private fwd = new THREE.Vector3();
+
+  private open(shop: Shop): void {
+    const layout = buildInterior(shop.s, shop.prof.category);
+    layout.group.position.set(shop.s.x, 0, shop.s.z);
+    layout.group.rotation.y = shop.s.rot;
+    this.app.scene.add(layout.group);
+    this.colliders(shop, layout);
+    this.setLive(shop, true);
+    const pop = this.app.world.population;
+    const regulars = pop.residents.filter((r) => r.leisure.si === shop.si || r.shop.si === shop.si);
+    const l: Live = { shop, layout, clerk: null, clerkOut: false, customers: [], regulars, open: true, think: 0, spotOf: new Map() };
+    this.live.set(shop, l);
+    this.applyOpen(l, isOpenAt(shop.prof, this.app.world.minutes));
+  }
+
+  private close(l: Live): void {
+    const pop = this.app.world.population;
+    if (l.clerk) pop.remove(l.clerk);
+    for (const c of l.customers) pop.remove(c);
+    this.app.scene.remove(l.layout.group);
+    l.layout.dispose();
+    this.setLive(l.shop, false);
+    this.live.delete(l.shop);
+  }
+
+  private applyOpen(l: Live, open: boolean): void {
+    l.open = open;
+    l.layout.setOpen(open);
+    // Lights off: everything goes dim and blue.
+    l.layout.mat.color.setRGB(open ? 1 : 0.3, open ? 1 : 0.32, open ? 1 : 0.42);
+    if (l.shop.door) l.shop.door.off = open;
+  }
+
+  private tick(l: Live, dt: number, minutes: number): void {
+    const open = isOpenAt(l.shop.prof, minutes);
+    if (open !== l.open) this.applyOpen(l, open);
+    // Closing time with the player still inside: shown the door.
+    if (!open && this.current === l.shop && !this.fading) this.showOut(l);
+    l.think -= dt;
+    if (l.think <= 0) {
+      l.think = 1;
+      this.staff(l, minutes);
+      this.visitors(l, minutes);
+    }
+  }
+
+  /** Quick fade to black, then outside on the pavement. */
+  private showOut(l: Live): void {
+    this.fading = true;
+    const fade = this.app.layers.fade;
+    fade.classList.add('is-on');
+    setTimeout(() => {
+      const out = this.doorOutside(l.shop, l.layout);
+      this.host.pos.set(out.x, 0, out.z);
+      this.app.rig.target.set(out.x, 1, out.z);
+      this.events.closed?.(l.shop);
+      setTimeout(() => {
+        fade.classList.remove('is-on');
+        this.fading = false;
+      }, 250);
+    }, 380);
+  }
+
+  // ---------------------------------------------------------------- people
+
+  private atHere(r: Resident, minutes: number, kinds: string[], si: number): boolean {
+    const st = this.app.world.population.stateAt(r, minutes);
+    return st.kind === 'at' && st.stop.place.si === si && kinds.includes(st.stop.place.kind);
+  }
+
+  /** The clerk whose shift it is stands at the till; off shift they walk out. */
+  private staff(l: Live, minutes: number): void {
+    const pop = this.app.world.population;
+    if (l.clerk && (pop.actorOf(l.clerk.r) !== l.clerk || !l.clerk.ctl)) {
+      l.clerk = null;
+      l.clerkOut = false;
+    }
+    if (l.clerk) {
+      if (!l.clerkOut && !this.atHere(l.clerk.r, minutes, ['work'], l.shop.si)) l.clerkOut = true;
+      return;
+    }
+    if (!l.open) return;
+    const crew = pop.crews.get(l.shop.si) ?? [];
+    for (const r of crew) {
+      if (!this.atHere(r, minutes, ['work'], l.shop.si) || pop.actorOf(r)) continue;
+      const c = l.layout.clerk;
+      const at = this.toWorld(l.shop.s, c.x, c.z);
+      const a = pop.spawnResident(r, at.x, at.z, l.shop.s.rot + c.face);
+      if (!a) continue;
+      l.clerk = a;
+      l.clerkOut = false;
+      let hp = a.hp;
+      a.ctl = (act, dt) => {
+        // Hurt: no longer a clerk, just someone being attacked.
+        if (act.hp < hp) {
+          this.walkOff(act, null);
+          pop.provoke(act, this.host.pos);
+          return;
+        }
+        hp = act.hp;
+        if (l.clerkOut) {
+          this.leave(act, l, dt);
+          return;
+        }
+        const p = this.host.pos;
+        const d = Math.hypot(p.x - act.pos.x, p.z - act.pos.z);
+        const face = d < 6 ? Math.atan2(p.x - act.pos.x, p.z - act.pos.z) : l.shop.s.rot + c.face;
+        act.heading = angleLerp(act.heading, face, Math.min(1, dt * 5));
+        act.speed = 0;
+        act.model.pose = d < 9 && this.host.armed() && this.current === l.shop ? 'hands' : 'none';
+      };
+      return;
+    }
+  }
+
+  /** Regulars whose routine has them here come in, browse and leave. */
+  private visitors(l: Live, minutes: number): void {
+    const pop = this.app.world.population;
+    l.customers = l.customers.filter((a) => pop.actorOf(a.r) === a && a.ctl);
+    if (!l.open) return;
+    for (const r of l.regulars) {
+      if (l.customers.length >= MAX_CUSTOMERS) break;
+      if (pop.actorOf(r) || !this.atHere(r, minutes, ['leisure', 'shop'], l.shop.si)) continue;
+      const taken = new Set(l.customers.map((c) => l.spotOf.get(c)));
+      const n = l.layout.spots.length;
+      let k = r.id % n;
+      for (let i = 0; i < n && taken.has(k); i++) k = (k + 1) % n;
+      if (taken.has(k)) break;
+      const spot = l.layout.spots[k];
+      const at = this.toWorld(l.shop.s, spot.x, spot.z);
+      const a = pop.spawnResident(r, at.x, at.z, l.shop.s.rot + spot.face);
+      if (!a) continue;
+      a.role = 'resident';
+      let hp = a.hp;
+      let out = false;
+      a.ctl = (act, dt) => {
+        if (act.hp < hp) {
+          this.walkOff(act, null);
+          pop.provoke(act, this.host.pos);
+          return;
+        }
+        hp = act.hp;
+        if (!out && Math.random() < dt * 0.2) out = !this.atHere(r, this.app.world.minutes, ['leisure', 'shop'], l.shop.si);
+        if (out) this.leave(act, l, dt);
+        else act.heading = angleLerp(act.heading, l.shop.s.rot + spot.face, Math.min(1, dt * 3));
+      };
+      l.customers.push(a);
+      l.spotOf.set(a, k);
+    }
+  }
+
+  /** Walk to the door, out onto the pavement, then back to their routine. */
+  private leave(a: Actor, l: Live, dt: number): void {
+    const s = l.shop.s;
+    const loc = this.toLocal(s, a.pos.x, a.pos.z);
+    const dx = l.layout.doorX;
+    // Line up with the door first, then straight out.
+    const tgt = Math.abs(loc.x - dx) > 0.4 && loc.z < s.d / 2 - 1.2 ? this.toWorld(s, dx, s.d / 2 - 1.2) : this.toWorld(s, dx, s.d / 2 + 1.4);
+    const ex = tgt.x - a.pos.x;
+    const ez = tgt.z - a.pos.z;
+    const d = Math.hypot(ex, ez);
+    a.speed = 1.3;
+    a.model.pose = 'none';
+    if (d > 0.25) this.app.world.population.move(a, ex / d, ez / d, Math.min(d, a.speed * dt));
+    if (!this.inside(l.shop, a.pos.x, a.pos.z, -0.6)) this.walkOff(a, l);
+  }
+
+  private walkOff(a: Actor, l: Live | null): void {
+    a.ctl = null;
+    a.role = 'resident';
+    a.model.pose = 'none';
+    a.path = [];
+    a.then = 'idle';
+    a.stop = null;
+    if (l) {
+      if (l.clerk === a) l.clerk = null;
+      l.customers = l.customers.filter((c) => c !== a);
+    }
+  }
+
+  /** The clerk at the player's current shop, if they're there to serve. */
+  clerkOf(shop: Shop): Actor | null {
+    const l = this.live.get(shop);
+    return l && l.open && l.clerk && !l.clerkOut && l.clerk.ctl ? l.clerk : null;
+  }
+
+  /** Serving spot in front of the till (world). */
+  tillOf(shop: Shop): THREE.Vector3 | null {
+    const l = this.live.get(shop);
+    if (!l) return null;
+    const t = this.toWorld(shop.s, l.layout.till.x, l.layout.till.z);
+    return new THREE.Vector3(t.x, 0, t.z);
+  }
+
+  liveShops(): Shop[] {
+    return [...this.live.keys()];
+  }
+
+  isOpen(shop: Shop): boolean {
+    return isOpenAt(shop.prof, this.app.world.minutes);
+  }
+
+  reset(): void {
+    for (const l of [...this.live.values()]) this.close(l);
+    this.current = null;
+    this.hidden = false;
+    clearRoomCut();
+  }
+
+  dispose(): void {
+    this.reset();
+  }
+}

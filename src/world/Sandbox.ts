@@ -27,6 +27,9 @@ import { LockMinigame } from '@/ui/hud/LockMinigame';
 import { WeaponWheel } from '@/ui/hud/WeaponWheel';
 import { WEAPONS } from '@/data/weapons';
 import type { Actor } from './people/Population';
+import { Interiors, type Shop } from './interiors/Interiors';
+import { clockText, type StockItem } from './interiors/shops';
+import { shopDialogue, type ShopOffer } from '@/data/dialogues';
 
 export interface Interactable {
   id: string;
@@ -91,6 +94,7 @@ export class Sandbox {
   readonly wanted: Wanted;
   readonly police: Police;
   readonly destruction: Destruction;
+  readonly interiors: Interiors;
   private lock: LockMinigame;
   private wheel: WeaponWheel;
   private lockCar: Vehicle | null = null;
@@ -171,10 +175,27 @@ export class Sandbox {
     });
     this.destruction = new Destruction(app);
     this.destruction.onBreak = (_c, player, x, z) => player && this.crime('vandal', x, z);
+    this.interiors = new Interiors(app, {
+      pos: this.pos,
+      inCar: () => this.drive.inVehicle,
+      armed: () => this.combat.showingGun,
+      watched: () => this.wanted.recentlySeen,
+    });
+    this.interiors.events = {
+      closed: (shop) => {
+        const p = shop.prof;
+        const next = p.days.some((d) => d) ? `Opens again at ${clockText(p.open)}.` : '';
+        app.notify.toast({ kind: 'info', title: `${p.name} is closing`, body: `You were shown out. ${next}`, icon: 'lock' });
+      },
+      entered: (shop) => {
+        const p = shop.prof;
+        app.notify.toast({ kind: 'info', title: p.name, body: `Open ${clockText(p.open)}–${clockText(p.close % 1440)}`, icon: 'pin', duration: 2.5, silent: true });
+      },
+    };
     this.police = new Police(app, this.wanted, {
       pos: this.pos,
       car: () => (this.drive.inVehicle ? this.drive.car : null),
-      hidden: () => false,
+      hidden: () => this.isHidden(),
       bust: () => this.busted(),
       fire: (from, yaw, w) => this.combat.npcFire(WEAPONS[w], from, yaw),
     });
@@ -600,6 +621,7 @@ export class Sandbox {
     this.drive.footCollide(dt);
     this.combat.update(dt);
     this.destruction.update(dt);
+    this.interiors.update(dt, app.world.minutes);
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
     const gy = car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
@@ -630,7 +652,7 @@ export class Sandbox {
     }
     this.cutAmount = clamp(this.cutAmount + (this.occluded ? dt * 5 : -dt * 3), 0, 1);
     const open = 1 - (1 - this.cutAmount) ** 3;
-    setCutaway(app.rig.camera, this.cutPoint, rig.viewHeight * 0.24 * open);
+    setCutaway(app.rig.camera, this.cutPoint, rig.viewHeight * (this.interiors.current ? 0.16 : 0.24) * open);
     this.fill.position.set(this.pos.x, 5, this.pos.z);
     this.fill.intensity = 14 + app.env.state.night * 26;
 
@@ -808,7 +830,7 @@ export class Sandbox {
     this.police.update(dt);
     const calm = !car || (car.speed < 15 && this.calmT > 2);
     this.calmT = car && car.speed > 15 ? 0 : this.calmT + dt;
-    this.wanted.update(dt, this.pos.x, this.pos.z, false, calm);
+    this.wanted.update(dt, this.pos.x, this.pos.z, this.isHidden(), calm);
     // Busted: hands cuffed, then the last save is loaded.
     if (this.bustT > 0) {
       this.bustT -= dt;
@@ -839,6 +861,7 @@ export class Sandbox {
     this.player.pose = 'none';
     this.wanted.clear();
     this.police.reset();
+    this.interiors.reset();
     const latest = app.saves.latest();
     if (latest) {
       // Everything since the last save is lost (stolen cars and cash included).
@@ -871,7 +894,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -938,6 +961,71 @@ export class Sandbox {
     d.dead = [...this.app.world.population.deadUntil.entries()];
   }
 
+  /** Inside a shop you walked into unseen. */
+  private isHidden(): boolean {
+    return !this.drive.inVehicle && !!this.interiors.current && this.interiors.hidden;
+  }
+
+  private shopTalk: Interactable | null = null;
+
+  /** The clerk of the shop you're standing in, when they're there to serve. */
+  private shopInteractables(): Interactable[] {
+    const shop = this.interiors.current;
+    if (!shop) return [];
+    const clerk = this.interiors.clerkOf(shop);
+    if (!clerk) return [];
+    const it = (this.shopTalk ??= {
+      id: 'shop',
+      position: new THREE.Vector3(),
+      radius: 2.6,
+      verb: 'Buy',
+      label: 'Clerk',
+      enabled: () => true,
+      onInteract: () => {},
+    });
+    it.position.copy(clerk.pos);
+    it.label = `${shop.prof.name} clerk`;
+    it.verb = shop.prof.stock.length ? 'Buy' : 'Talk';
+    it.onInteract = () => this.shop(shop, clerk);
+    return [it];
+  }
+
+  /** Buying at the counter, through the clerk. */
+  private shop(shop: Shop, clerk: Actor): void {
+    const s = this.session;
+    const prof = shop.prof;
+    const offers: ShopOffer[] = prof.stock.map((st: StockItem) => {
+      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+      const single = w && (w.kind === 'melee' || w.kind === 'gun');
+      return {
+        label: st.label,
+        price: st.price,
+        blocked: single && s.hasItem(st.item) ? 'owned' : undefined,
+        group: single ? 'arms' : st.item.startsWith('ammo') ? 'ammo' : 'goods',
+      };
+    });
+    SPEAKERS.clerk.name = clerk.model.appearance ? `${prof.name.charAt(0)}${prof.name.slice(1).toLowerCase()} clerk` : 'Clerk';
+    SPEAKERS.clerk.appearance = { ...clerk.model.appearance };
+    const hour = (this.app.world.minutes % 1440) / 60;
+    const hello = hour < 12 ? 'Morning!' : hour < 18 ? 'Afternoon.' : 'Evening.';
+    const greeting = prof.category === 'guns' ? `${hello} Everything on the wall is legal, the paperwork is quick.` : prof.category === 'bar' ? `${hello} What are we drinking?` : prof.category === 'food' || prof.category === 'cafe' ? `${hello} For here or to go?` : `${hello} What can I get you?`;
+    this.openDialogue(shopDialogue(prof.name, offers, s.data.money, greeting), (emits) => {
+      const e = emits.find((x) => x.startsWith('buy:'));
+      if (!e) return;
+      const st = prof.stock[Number(e.slice(4))];
+      if (!st || s.data.money < st.price) return;
+      if (!s.addItem(st.item, st.qty)) {
+        this.app.notify.toast({ kind: 'warning', title: 'No room', body: 'Your pockets are full.', icon: 'bag' });
+        return;
+      }
+      s.addMoney(-st.price);
+      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+      if (w?.clip && !(w.id in s.data.clips)) s.data.clips[w.id] = 0;
+      this.app.audio.play('buy');
+      this.app.notify.toast({ kind: 'money', title: `-${formatMoney(st.price)}`, body: st.label, icon: ITEMS[st.item]?.icon ?? 'bag', silent: true });
+    });
+  }
+
   /** Talk to the pump attendant and pay for fuel. */
   private refuel(car: Vehicle): void {
     const s = this.session;
@@ -1002,6 +1090,7 @@ export class Sandbox {
     this.player.pose = 'none';
     this.wanted.clear();
     this.police.reset();
+    this.interiors.reset();
     const fee = Math.min(s.data.money, 100);
     s.addMoney(-fee);
     s.setHealth(100);
@@ -1018,6 +1107,7 @@ export class Sandbox {
     this.combat.dispose();
     this.police.dispose();
     this.destruction.dispose();
+    this.interiors.dispose();
     this.lock.destroy();
     this.wheel.destroy();
     const pop = this.app.world.population;

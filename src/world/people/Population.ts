@@ -9,6 +9,7 @@ import { CharacterModel, type CharAction } from '@/render/CharacterModel';
 import { randomAppearance, type Appearance } from '@/data/appearance';
 import { Rng, angleLerp } from '@/core/math';
 import { DISTRICTS } from '@/world/map/layout';
+import { RETAIL_KINDS, shopProfile, staffNeeded, staffShifts } from '@/world/interiors/shops';
 
 /** Somewhere a resident spends time. Indoor places hide them. */
 export interface Place {
@@ -18,6 +19,8 @@ export interface Place {
   indoor: boolean;
   /** Parking space for drivers (−1 = none). */
   spot: number;
+  /** Index of the building (in city.structures), for indoor places. */
+  si?: number;
 }
 
 /** One block of a resident's day: be at `place` from `from` to `to` (minutes of the day). */
@@ -246,7 +249,7 @@ export class Population {
       }
       return best;
     };
-    const place = (i: number, kind: Place['kind'], spot = -1): Place => ({ ...this.door(i), kind, indoor: true, spot });
+    const place = (i: number, kind: Place['kind'], spot = -1): Place => ({ ...this.door(i), kind, indoor: true, spot, si: i });
     city.structures.forEach((s, hi) => {
       if (!HOMES.includes(s.kind)) return;
       const spots = homeSpots.get(hi) ?? [];
@@ -288,7 +291,51 @@ export class Population {
         }
       }
     });
+    this.staffShops(place);
   }
+
+  /**
+   * Shops, bars and restaurants get a crew whose shifts cover the opening
+   * hours: weekday and weekend staff, early and late. Short-handed places
+   * hire from the neighbourhood.
+   */
+  private staffShops(place: (i: number, kind: Place['kind'], spot?: number) => Place): void {
+    const crews = new Map<number, Resident[]>();
+    for (const r of this.residents) if (r.work?.si !== undefined) (crews.get(r.work.si) ?? crews.set(r.work.si, []).get(r.work.si)!).push(r);
+    const retail = new Set<Resident>();
+    this.city.structures.forEach((s, i) => {
+      const prof = shopProfile(s);
+      if (!prof) return;
+      const crew = crews.get(i) ?? [];
+      const need = staffNeeded(prof);
+      if (crew.length < need) {
+        const pool = this.residents
+          .filter((r) => !retail.has(r) && !crew.includes(r) && (r.work === null || !this.isRetail(r.work.si)))
+          .map((r) => ({ r, d: Math.hypot(r.home.x - s.x, r.home.z - s.z) }))
+          .sort((a, b) => a.d - b.d);
+        for (let k = 0; crew.length < need && k < pool.length; k++) {
+          const r = pool[k].r;
+          r.work = place(i, 'work', -1);
+          crew.push(r);
+        }
+      }
+      staffShifts(prof, crew.length).forEach((sh, k) => {
+        const r = crew[k];
+        r.workStart = sh.start;
+        r.workEnd = sh.end;
+        r.workDays = sh.days;
+        retail.add(r);
+      });
+      this.crews.set(i, crew);
+    });
+  }
+
+  private isRetail(si: number | undefined): boolean {
+    return si !== undefined && RETAIL_KINDS.includes(this.city.structures[si].kind);
+  }
+
+  /** Staff of each shop (by structure index). */
+  readonly crews = new Map<number, Resident[]>();
 
   // ------------------------------------------------------------ schedule
 
@@ -312,7 +359,7 @@ export class Population {
     const working = r.work && r.workDays[weekday];
     if (working) {
       add(r.work!, r.workStart, r.workEnd);
-      if (rnd.next() < 0.3) add(r.leisure, r.workEnd + 50, r.workEnd + H(1 + rnd.next() * 1.5));
+      if (rnd.next() < 0.3 && r.workEnd < H(20.5)) add(r.leisure, r.workEnd + 50, r.workEnd + H(1 + rnd.next() * 1.5));
     } else if (weekday >= 5) {
       const roll = rnd.next();
       if (roll < 0.45) add(r.outing, H(10.5 + rnd.next() * 2), H(16 + rnd.next() * 2));
@@ -984,6 +1031,12 @@ export class Population {
     a.then = 'idle';
     a.idleFace = a.heading = face;
     return a;
+  }
+
+  /** Makes someone react to being attacked (fight back or run). */
+  provoke(a: Actor, from: { x: number; z: number }): void {
+    a.ctl = null;
+    if (a.mood === 'calm') this.decide(a, from);
   }
 
   /** Takes someone off the street now. */
