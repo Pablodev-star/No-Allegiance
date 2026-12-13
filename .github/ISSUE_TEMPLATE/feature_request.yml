@@ -1,0 +1,25 @@
+name: Idea or feedback
+description: Suggest a feature or share feedback on feel, readability or accessibility.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What would you like, and why would it make the game better?
+    validations:
+      required: true
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Which area?
+      description: See ROADMAP.md for what each phase covers.
+      options:
+        - UI / menus / HUD (Phase 1)
+        - World, map, characters (Phase 2)
+        - Driving & city simulation (Phase 3)
+        - Crime, combat & police (Phase 4)
+        - Missions, economy & progression (Phase 5)
+        - Polish, controllers & performance (Phase 6)
+        - Accessibility
+        - Other

@@ -1,0 +1,626 @@
+import * as THREE from 'three';
+import type { App } from '@/App';
+import type { GameSession } from './GameSession';
+import { CharacterModel } from '@/render/CharacterModel';
+import { toon } from '@/render/Materials';
+import { MeshBuilder, hex } from '@/render/MeshBuilder';
+import { FX_LAYER } from '@/render/PixelRenderer';
+import { disableCutaway, setCutaway } from '@/render/Cutaway';
+import { defaultAppearance, type Appearance } from '@/data/appearance';
+import { DIALOGUES, SPEAKERS } from '@/data/dialogues';
+import { ITEMS } from '@/data/items';
+import { MISSIONS } from '@/data/missions';
+import { angleLerp, clamp, damp, formatMoney } from '@/core/math';
+import type { InteractionPrompt } from '@/ui/systems/InteractionPrompt';
+import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
+import { DialogueScreen } from '@/ui/screens/DialogueScreen';
+import type { WeatherType } from '@/render/Environment';
+
+export interface Interactable {
+  id: string;
+  position: THREE.Vector3;
+  radius: number;
+  verb: string;
+  label: string;
+  hold?: number;
+  enabled: () => boolean;
+  onInteract: () => void;
+}
+
+const ZOOMS = [28, 40, 56, 78];
+const WEATHER_CYCLE: WeatherType[] = ['clear', 'clear', 'cloudy', 'rain', 'clear', 'fog', 'storm', 'cloudy'];
+
+/**
+ * PHASE 1 PLACEHOLDER GAMEPLAY. A minimal walkable slice of the city that
+ * exists to exercise the HUD, tutorials, dialogue, interactions, missions and
+ * saving. Phase 2 replaces movement/physics/animation with the real systems.
+ */
+export class Sandbox {
+  readonly player: CharacterModel;
+  readonly group = new THREE.Group();
+  readonly interactables: Interactable[] = [];
+  private npcs: { model: CharacterModel; home: THREE.Vector3; face: number }[] = [];
+  private pickups: { mesh: THREE.Object3D; base: number; id: string }[] = [];
+  private pos = new THREE.Vector3();
+  private heading = 0;
+  private speed = 0;
+  private yawTarget: number;
+  private zoomIndex = 0;
+  private prompt: InteractionPrompt;
+  private holdTime = 0;
+  private focused: Interactable | null = null;
+  private district = '';
+  private stepTimer = 0;
+  private sprinting = false;
+  private sprintToggle = false;
+  private staminaLock = 0;
+  private moved = 0;
+  private sprintTime = 0;
+  private objectiveMarker: THREE.Group;
+  private waypointMarker: THREE.Group;
+  private weatherTimer = 240;
+  private weatherIndex = 0;
+  private regenTimer = 0;
+  private offs: (() => void)[] = [];
+  dialogueOpen = false;
+  private cutPoint = new THREE.Vector3();
+  private cutAmount = 0;
+  private occluded = false;
+  private occlusionTimer = 0;
+  private toCamera = new THREE.Vector3();
+  /** Soft light that follows the player so narrow, shadowed streets stay readable. */
+  private fill = new THREE.PointLight(0xffe2c4, 0, 16, 1.4);
+
+  constructor(
+    private app: App,
+    private session: GameSession,
+  ) {
+    const d = session.data;
+    this.pos.set(d.position.x, 0, d.position.z);
+    this.heading = d.heading;
+    this.yawTarget = d.cameraYaw;
+    this.player = new CharacterModel(d.appearance);
+    this.player.root.position.copy(this.pos);
+    this.addXray(this.player.root);
+    this.group.add(this.player.root, this.fill);
+    app.scene.add(this.group);
+    this.prompt = new Prompt(app.layers.worldUi);
+
+    app.rig.target.copy(this.pos).setY(1);
+    app.rig.yaw = d.cameraYaw;
+    app.rig.pitch = THREE.MathUtils.degToRad(35);
+    app.rig.viewHeight = ZOOMS[this.zoomIndex];
+    app.env.hour = (d.clock / 60) % 24;
+    app.env.timeScale = 1 / 60; // 1 game minute per real second
+    app.env.setWeather(d.weather, true);
+    app.env.weatherBlendSpeed = 0.05;
+
+    this.objectiveMarker = this.makeBeacon(0xffd24a);
+    this.waypointMarker = this.makeBeacon(0xff3e6c);
+    this.group.add(this.objectiveMarker, this.waypointMarker);
+    this.buildPrologue();
+    this.offs.push(app.input.events.on('release', (p) => p.game.includes('interact') && (this.holdTime = 0)));
+  }
+
+  // ----------------------------------------------------------------- props
+
+  /**
+   * Draws a flat silhouette of the player wherever buildings hide them, so the
+   * player is never lost behind a tower in the isometric view.
+   */
+  private addXray(root: THREE.Object3D): void {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xff3e6c, depthWrite: false, depthFunc: THREE.GreaterDepth });
+    const meshes: THREE.Mesh[] = [];
+    root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    for (const m of meshes) {
+      m.renderOrder = 2;
+      const x = new THREE.Mesh(m.geometry, mat);
+      x.renderOrder = 1;
+      x.layers.set(FX_LAYER);
+      m.add(x);
+    }
+  }
+
+  private makeBeacon(color: number): THREE.Group {
+    const g = new THREE.Group();
+    const beamGeo = new THREE.CylinderGeometry(0.6, 0.6, 14, 6, 1, true);
+    beamGeo.translate(0, 7, 0);
+    const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    beam.layers.set(FX_LAYER);
+    const ringGeo = new THREE.RingGeometry(1.1, 1.5, 12);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6) }));
+    ring.position.y = 0.3;
+    ring.layers.set(FX_LAYER);
+    const chev = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.4) }));
+    chev.position.y = 3.2;
+    chev.name = 'chev';
+    beam.name = 'beam';
+    g.add(beam, ring, chev);
+    g.visible = false;
+    return g;
+  }
+
+  /** Nudges a point out of buildings/water so NPCs and props are reachable. */
+  private freeSpot(x: number, z: number): THREE.Vector3 {
+    const q = this.app.cityQuery;
+    for (let r = 0; r < 30; r += 1.5)
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+        const px = x + Math.cos(a) * r;
+        const pz = z + Math.sin(a) * r;
+        if (q.isLand(px, pz) && !q.buildingAt(px, pz, 1.2)) return new THREE.Vector3(px, 0, pz);
+      }
+    return new THREE.Vector3(x, 0, z);
+  }
+
+  private npc(speakerId: string, at: THREE.Vector3, face: number): CharacterModel {
+    const a: Appearance = { ...defaultAppearance(), ...(SPEAKERS[speakerId].appearance ?? {}) } as Appearance;
+    const m = new CharacterModel(a);
+    m.root.position.copy(at);
+    m.root.rotation.y = face;
+    this.group.add(m.root);
+    this.npcs.push({ model: m, home: at.clone(), face });
+    return m;
+  }
+
+  private buildPrologue(): void {
+    const s = this.session;
+    const prologue = MISSIONS.find((m) => m.id === 'prologue')!;
+    const [talk, bag, motel] = prologue.objectives.map((o) => this.freeSpot(o.target!.x, o.target!.z));
+    // Keep mission data aligned with the reachable positions.
+    prologue.objectives[0].target = { x: talk.x, z: talk.z };
+    prologue.objectives[1].target = { x: bag.x, z: bag.z };
+    prologue.objectives[2].target = { x: motel.x, z: motel.z };
+
+    // Taco truck next to Marisol.
+    const truck = new MeshBuilder();
+    truck.box(-3, 0.5, -1.3, 3, 3.2, 1.3, { color: hex(0xf4f1ea) });
+    truck.box(-3.02, 1.2, -1.32, 3.02, 1.6, 1.32, { color: hex(0xff3e6c), top: false });
+    truck.box(1.4, 1.7, 1.28, 2.8, 2.8, 1.32, { color: hex(0x1f2a3a), top: false });
+    truck.box(-2.4, 1.7, 1.28, 0.8, 2.8, 1.32, { color: hex(0x2a2236), top: false });
+    truck.box(-2.6, 2.9, 1.3, 1.0, 3.0, 2.4, { color: hex(0xffb347) });
+    for (const x of [-2, 2]) for (const z of [-1.35, 1.35]) truck.box(x - 0.45, 0, z - 0.15, x + 0.45, 0.9, z + 0.15, { color: hex(0x15151a) });
+    truck.box(-3.2, 3.2, -0.5, -1.6, 4.2, 0.5, { color: hex(0xffd24a) });
+    const truckMesh = new THREE.Mesh(truck.build(), toon({ vertexColors: true }));
+    truckMesh.castShadow = truckMesh.receiveShadow = true;
+    truckMesh.position.set(talk.x + 1, 0, talk.z - 4);
+    this.group.add(truckMesh);
+    const marisol = this.npc('marisol', talk, Math.PI * 0.85);
+
+    // Bench + duffel bag.
+    const bench = new MeshBuilder();
+    bench.box(-1.6, 0.45, -0.4, 1.6, 0.6, 0.4, { color: hex(0x9b7653) });
+    bench.box(-1.6, 0.6, -0.45, 1.6, 1.2, -0.3, { color: hex(0x9b7653) });
+    for (const x of [-1.4, 1.4]) bench.box(x - 0.1, 0, -0.35, x + 0.1, 0.45, 0.35, { color: hex(0x3a3f4a) });
+    const benchMesh = new THREE.Mesh(bench.build(), toon({ vertexColors: true }));
+    benchMesh.castShadow = true;
+    benchMesh.position.set(bag.x - 1.8, 0, bag.z);
+    this.group.add(benchMesh);
+    const duffel = new MeshBuilder();
+    duffel.box(-0.55, 0, -0.3, 0.55, 0.55, 0.3, { color: hex(0x3f6b4a) });
+    duffel.box(-0.2, 0.55, -0.05, 0.2, 0.75, 0.05, { color: hex(0x222222) });
+    duffel.box(-0.56, 0.2, -0.31, 0.56, 0.28, 0.31, { color: hex(0xd8c8a8), top: false });
+    const bagMesh = new THREE.Mesh(duffel.build(), toon({ vertexColors: true }));
+    bagMesh.castShadow = true;
+    bagMesh.position.copy(bag);
+    bagMesh.visible = !s.data.flags.bagTaken;
+    this.group.add(bagMesh);
+
+    // Newspaper stand + vendor near the spawn.
+    const newsAt = this.freeSpot(s.data.position.x + 6, s.data.position.z - 18);
+    const stand = new MeshBuilder();
+    stand.box(-1, 0, -0.6, 1, 1.4, 0.6, { color: hex(0x2f6fb5) });
+    stand.box(-1.1, 1.4, -0.7, 1.1, 1.55, 0.7, { color: hex(0xf4f1ea) });
+    stand.box(-0.8, 0.9, 0.61, 0.8, 1.3, 0.63, { color: hex(0xf6ead7), top: false });
+    const standMesh = new THREE.Mesh(stand.build(), toon({ vertexColors: true }));
+    standMesh.castShadow = true;
+    standMesh.position.set(newsAt.x + 1.6, 0, newsAt.z);
+    this.group.add(standMesh);
+    this.npc('vendor', newsAt, 0.4);
+
+    // Cash pickups scattered around the start.
+    const cashSpots = [
+      [s.data.position.x - 4, s.data.position.z + 12],
+      [talk.x - 10, talk.z + 6],
+      [motel.x + 8, motel.z + 6],
+    ];
+    cashSpots.forEach(([x, z], i) => {
+      const id = `cash${i}`;
+      if (s.data.flags[id]) return;
+      const at = this.freeSpot(x, z);
+      const g = new THREE.Group();
+      const note = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.4), toon({ color: 0x6cc76a }));
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.42), toon({ color: 0xf2e6c2 }));
+      g.add(note, band);
+      g.position.set(at.x, 0.6, at.z);
+      g.castShadow = true;
+      this.group.add(g);
+      this.pickups.push({ mesh: g, base: 0.6, id });
+      this.interactables.push({
+        id,
+        position: at,
+        radius: 1.8,
+        verb: 'Pick up',
+        label: 'Cash',
+        enabled: () => !s.data.flags[id],
+        onInteract: () => {
+          s.data.flags[id] = true;
+          g.visible = false;
+          const amount = [40, 25, 60][i];
+          s.addMoney(amount);
+          this.app.notify.toast({ kind: 'money', title: `+${formatMoney(amount)}`, body: 'Found some cash', silent: true });
+          this.app.audio.play('money');
+        },
+      });
+    });
+
+    // Interactions.
+    this.interactables.push({
+      id: 'marisol',
+      position: talk,
+      radius: 2.6,
+      verb: 'Talk',
+      label: 'Marisol',
+      enabled: () => true,
+      onInteract: () => {
+        const first = s.objective?.id === 'talk';
+        this.faceTowards(marisol, this.pos);
+        this.openDialogue(first ? 'marisol' : 'marisolAfter', () => {
+          if (s.completeObjective('talk')) this.onObjectiveAdvanced();
+        });
+      },
+    });
+    this.interactables.push({
+      id: 'newsie',
+      position: newsAt,
+      radius: 2.4,
+      verb: 'Talk',
+      label: 'Newspaper Vendor',
+      enabled: () => true,
+      onInteract: () => this.openDialogue('newsie'),
+    });
+    this.interactables.push({
+      id: 'bag',
+      position: bag,
+      radius: 2,
+      verb: 'Pick up',
+      label: 'Duffel Bag',
+      hold: 0.8,
+      enabled: () => !s.data.flags.bagTaken && s.objective?.id === 'bag',
+      onInteract: () => {
+        s.data.flags.bagTaken = true;
+        bagMesh.visible = false;
+        s.addItem('duffel');
+        s.addItem('photo');
+        this.app.notify.toast({ kind: 'item', title: ITEMS.duffel.name, body: 'Added to inventory' });
+        this.app.bus.emit('item:pickup', 'duffel');
+        if (s.completeObjective('bag')) this.onObjectiveAdvanced();
+      },
+    });
+  }
+
+  private faceTowards(m: CharacterModel, p: THREE.Vector3): void {
+    const n = this.npcs.find((x) => x.model === m);
+    if (!n) return;
+    n.face = Math.atan2(p.x - n.home.x, p.z - n.home.z);
+  }
+
+  openDialogue(id: string, done?: () => void): void {
+    const def = DIALOGUES[id];
+    if (!def) return;
+    this.dialogueOpen = true;
+    this.session.data.stats.conversations++;
+    this.app.bus.emit('dialogue:start', id);
+    this.app.screens.push(
+      new DialogueScreen(def, this.session.data.appearance, (emits) => {
+        this.dialogueOpen = false;
+        for (const e of emits) this.app.bus.emit(e, id);
+        done?.();
+      }),
+    );
+  }
+
+  private onObjectiveAdvanced(): void {
+    const s = this.session;
+    const obj = s.objective;
+    if (obj) {
+      this.app.notify.toast({ kind: 'mission', title: 'New objective', body: obj.text });
+    }
+  }
+
+  private completeMission(): void {
+    const s = this.session;
+    const m = MISSIONS.find((x) => x.id === 'prologue')!;
+    s.addMoney(m.reward);
+    s.addItem('motelKey');
+    this.app.notify.banner('mission-passed', m.title, '', `+${formatMoney(m.reward)}`);
+    setTimeout(() => {
+      s.pushMessage('Unknown', `Glad you made it, ${s.data.appearance.firstName}. Room 12 is yours. Get some sleep. We start tomorrow.`);
+      this.app.notify.toast({ kind: 'message', title: 'New message', body: 'Unknown: "Glad you made it…"' });
+    }, 5200);
+    setTimeout(() => this.app.notify.toast({ kind: 'info', title: 'End of the Phase 1 prologue', body: 'Free roam unlocked. More story arrives in Phase 5.', duration: 7 }), 9000);
+    this.app.saveGame('auto', false);
+  }
+
+  /** Called when gameplay first becomes visible. */
+  onEnterPlay(fresh: boolean): void {
+    const s = this.session;
+    const m = s.mission;
+    if (fresh && m) {
+      setTimeout(() => this.app.notify.banner('mission-start', m.title, m.chapter), 600);
+    } else {
+      this.app.notify.toast({ kind: 'info', title: 'Welcome back', body: s.missionTitle, icon: 'home' });
+    }
+    this.district = '';
+  }
+
+  // ----------------------------------------------------------------- input
+
+  /**
+   * Gameplay presses, routed here by GameScreen only when no screen consumed
+   * them — so the key that closes a dialogue can never re-trigger an interaction.
+   */
+  onPress(game: string[]): void {
+    const c = this.app.settings.controls;
+    if (game.includes('cameraLeft')) {
+      this.yawTarget += Math.PI / 2;
+      this.app.bus.emit('tut:camera', null);
+      this.app.audio.play('whoosh', { volume: 0.4 });
+    }
+    if (game.includes('cameraRight')) {
+      this.yawTarget -= Math.PI / 2;
+      this.app.bus.emit('tut:camera', null);
+      this.app.audio.play('whoosh', { volume: 0.4 });
+    }
+    const zin = game.includes(c.invertZoom ? 'zoomOut' : 'zoomIn');
+    const zout = game.includes(c.invertZoom ? 'zoomIn' : 'zoomOut');
+    if (zin || zout) {
+      const n = clamp(this.zoomIndex + (zin ? -1 : 1), 0, ZOOMS.length - 1);
+      if (n !== this.zoomIndex) {
+        this.zoomIndex = n;
+        this.app.bus.emit('tut:camera', null);
+        this.app.audio.play('tab', { pitch: zin ? 1.2 : 0.8, volume: 0.5 });
+      }
+    }
+    if (game.includes('sprint') && c.toggleSprint) this.sprintToggle = !this.sprintToggle;
+    if (game.includes('interact') && this.focused && !this.focused.hold) {
+      this.focused.onInteract();
+    }
+  }
+
+  // ----------------------------------------------------------------- update
+
+  update(dt: number, paused: boolean): void {
+    const app = this.app;
+    const s = this.session;
+    const rig = app.rig;
+    if (paused) {
+      this.prompt.hide();
+      return;
+    }
+    s.data.playTime += dt;
+    s.data.clock = (s.data.clock + dt) % (24 * 60);
+
+    // Weather slowly cycles during free roam.
+    this.weatherTimer -= dt;
+    if (this.weatherTimer <= 0) {
+      this.weatherTimer = 200 + Math.random() * 160;
+      this.weatherIndex = (this.weatherIndex + 1) % WEATHER_CYCLE.length;
+      app.env.setWeather(WEATHER_CYCLE[this.weatherIndex]);
+      s.data.weather = WEATHER_CYCLE[this.weatherIndex];
+    }
+
+    // Movement (camera-relative, isometric).
+    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true;
+    const mv = blocked ? { x: 0, y: 0 } : app.input.moveVector();
+    const moving = Math.hypot(mv.x, mv.y) > 0.01;
+    const c = app.settings.controls;
+    const wantSprint = (c.toggleSprint ? this.sprintToggle : app.input.isDown('sprint')) && moving;
+    const staminaMax = s.data.appearance.origin === 'drifter' ? 125 : 100;
+    this.staminaLock = Math.max(0, this.staminaLock - dt);
+    this.sprinting = wantSprint && s.data.stamina > 0 && this.staminaLock <= 0;
+    if (this.sprinting) {
+      s.data.stamina = Math.max(0, s.data.stamina - dt * 18);
+      if (s.data.stamina <= 0) {
+        this.staminaLock = 1.5;
+        if (c.toggleSprint) this.sprintToggle = false;
+      }
+      this.sprintTime += dt;
+      s.data.stats.sprintTime += dt;
+      if (this.sprintTime > 1.5) app.bus.emit('tut:sprinted', null);
+    } else {
+      this.regenTimer = moving ? this.regenTimer : this.regenTimer + dt;
+      s.data.stamina = Math.min(staminaMax, s.data.stamina + dt * (moving ? 8 : 22));
+    }
+    // Field medics heal over time.
+    if (s.data.appearance.origin === 'medic' && s.data.health < 100) s.setHealth(s.data.health + dt * 1.5);
+
+    const walk = app.input.isDown('walk');
+    const target = moving ? (this.sprinting ? 8.2 : walk ? 2.2 : 4.6) : 0;
+    this.speed += (target - this.speed) * damp(10, dt);
+    if (moving) {
+      const dir = rig.screenToWorldDir(mv.x, mv.y);
+      const want = Math.atan2(dir.x, dir.y);
+      this.heading = angleLerp(this.heading, want, damp(14, dt));
+      const prevX = this.pos.x;
+      const prevZ = this.pos.z;
+      const mag = Math.min(1, Math.hypot(mv.x, mv.y));
+      const nx = this.pos.x + dir.x * this.speed * mag * dt;
+      const nz = this.pos.z + dir.y * this.speed * mag * dt;
+      const r = app.cityQuery.resolve(nx, nz, 0.45, prevX, prevZ);
+      this.pos.x = r.x;
+      this.pos.z = r.z;
+      const d = Math.hypot(this.pos.x - prevX, this.pos.z - prevZ);
+      this.moved += d;
+      s.data.stats.distance += d;
+      if (this.moved > 6) app.bus.emit('tut:moved', null);
+      this.stepTimer -= dt * (this.speed / 4.6);
+      if (this.stepTimer <= 0) {
+        this.stepTimer = 0.36;
+        app.audio.play('step', { pitch: 0.8 + Math.random() * 0.4, volume: this.sprinting ? 1 : 0.6 });
+      }
+    }
+    // Stay on the sidewalk level when standing on a curb.
+    this.player.root.position.set(this.pos.x, 0, this.pos.z);
+    this.player.root.rotation.y = this.heading;
+    this.player.update(dt, this.speed / 4.6);
+
+    // NPCs idle and turn towards the player when close.
+    for (const n of this.npcs) {
+      const near = n.home.distanceTo(this.pos) < 6;
+      const want = near ? Math.atan2(this.pos.x - n.home.x, this.pos.z - n.home.z) : n.face;
+      n.model.root.rotation.y = angleLerp(n.model.root.rotation.y, want, damp(4, dt));
+      n.model.update(dt, 0);
+    }
+    for (const p of this.pickups) {
+      p.mesh.rotation.y += dt * 2;
+      p.mesh.position.y = p.base + Math.sin(performance.now() / 300) * 0.15;
+    }
+
+    // Keep the player visible: dithered see-through circle in front of them.
+    this.cutPoint.copy(this.pos).setY(1.1);
+    // Open a see-through hole only while a building actually hides the player.
+    this.occlusionTimer -= dt;
+    if (this.occlusionTimer <= 0) {
+      this.occlusionTimer = 0.1;
+      this.occluded = this.isPlayerHidden();
+    }
+    this.cutAmount = clamp(this.cutAmount + (this.occluded ? dt * 5 : -dt * 3), 0, 1);
+    const open = 1 - (1 - this.cutAmount) ** 3;
+    setCutaway(app.rig.camera, this.cutPoint, rig.viewHeight * 0.24 * open);
+    this.fill.position.set(this.pos.x, 5, this.pos.z);
+    this.fill.intensity = 14 + app.env.state.night * 26;
+
+    // Camera follow.
+    const smooth = 3 + (1 - c.cameraSmoothing) * 12;
+    rig.target.x += (this.pos.x - rig.target.x) * damp(smooth, dt);
+    rig.target.z += (this.pos.z - rig.target.z) * damp(smooth, dt);
+    rig.target.y = 1;
+    rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(10, dt));
+    rig.viewHeight += (ZOOMS[this.zoomIndex] - rig.viewHeight) * damp(8, dt);
+
+    // District changes.
+    const dist = app.cityQuery.district(this.pos.x, this.pos.z);
+    if (dist.id !== this.district) {
+      this.district = dist.id;
+      app.notify.location(dist.name, dist.tagline, dist.color);
+    }
+
+    // Markers.
+    const obj = s.objective;
+    this.objectiveMarker.visible = !!obj?.target;
+    if (obj?.target) this.objectiveMarker.position.set(obj.target.x, 0, obj.target.z);
+    const wp = s.data.waypoint;
+    this.waypointMarker.visible = !!wp;
+    if (wp) {
+      this.waypointMarker.position.set(wp.x, 0, wp.z);
+      if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < 3) {
+        s.setWaypoint(null);
+        app.notify.toast({ kind: 'info', title: 'Waypoint reached', icon: 'pin' });
+      }
+    }
+    for (const m of [this.objectiveMarker, this.waypointMarker]) {
+      // Fade the beam out up close so it never hides the NPC or prop it marks.
+      const beam = m.getObjectByName('beam') as THREE.Mesh | undefined;
+      if (beam) {
+        const near = clamp((Math.hypot(m.position.x - this.pos.x, m.position.z - this.pos.z) - 2) / 8, 0, 1);
+        (beam.material as THREE.MeshBasicMaterial).opacity = 0.32 * near;
+        beam.visible = near > 0.01;
+      }
+      const chev = m.getObjectByName('chev');
+      if (chev) {
+        chev.rotation.y += dt * 2.5;
+        chev.position.y = 3.2 + Math.sin(performance.now() / 260) * 0.25;
+      }
+    }
+
+    // Reaching the motel completes the prologue.
+    if (obj?.id === 'motel' && obj.target && Math.hypot(obj.target.x - this.pos.x, obj.target.z - this.pos.z) < 3.2) {
+      if (s.completeObjective('motel') === 'completed') this.completeMission();
+    }
+
+    this.updateInteraction(dt);
+  }
+
+  private updateInteraction(dt: number): void {
+    const app = this.app;
+    let best: Interactable | null = null;
+    let bestD = Infinity;
+    if (!this.dialogueOpen) {
+      for (const it of this.interactables) {
+        if (!it.enabled()) continue;
+        const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
+        if (d < it.radius && d < bestD) {
+          best = it;
+          bestD = d;
+        }
+      }
+    }
+    if (best !== this.focused) {
+      this.focused = best;
+      this.holdTime = 0;
+      if (best) app.audio.play('hover', { pitch: 0.7 });
+    }
+    if (!best) {
+      this.prompt.hide();
+      return;
+    }
+    if (best.hold && app.input.isDown('interact')) {
+      this.holdTime += dt;
+      if (this.holdTime >= best.hold) {
+        this.holdTime = 0;
+        best.onInteract();
+        this.focused = null;
+      }
+    }
+    const p = app.rig.worldToScreen(new THREE.Vector3(best.position.x, 2.6, best.position.z), app.renderer.cssWidth, app.renderer.cssHeight);
+    this.prompt.show(best.verb, best.label, p.x, p.y, best.hold ? this.holdTime / best.hold : -1);
+  }
+
+  /** Player world position (for HUD and map). */
+  /** Casts rays from the player's feet and head towards the camera. */
+  private isPlayerHidden(): boolean {
+    const d = this.app.rig.camera.getWorldDirection(this.toCamera).negate();
+    const q = this.app.cityQuery;
+    // Start a little out from the player so the building they hug doesn't count as "in front" from inside.
+    for (const y of [0.4, 1.8]) {
+      if (q.rayHitsBuilding(this.pos.x + d.x * 0.6, y + d.y * 0.6, this.pos.z + d.z * 0.6, d.x, d.y, d.z)) return true;
+    }
+    return false;
+  }
+
+  get position(): THREE.Vector3 {
+    return this.pos;
+  }
+  get facing(): number {
+    return this.heading;
+  }
+  get cameraYaw(): number {
+    return this.app.rig.yaw;
+  }
+  get isSprinting(): boolean {
+    return this.sprinting;
+  }
+
+  writeToSession(): void {
+    const d = this.session.data;
+    d.position = { x: this.pos.x, z: this.pos.z };
+    d.heading = this.heading;
+    d.cameraYaw = this.yawTarget;
+    d.weather = this.app.env.weather;
+  }
+
+  dispose(): void {
+    this.writeToSession();
+    this.offs.forEach((f) => f());
+    this.prompt.destroy();
+    this.player.dispose();
+    for (const n of this.npcs) n.model.dispose();
+    this.app.scene.remove(this.group);
+    this.app.env.timeScale = 0.01;
+    this.app.env.weatherBlendSpeed = 0.25;
+    disableCutaway();
+  }
+}
