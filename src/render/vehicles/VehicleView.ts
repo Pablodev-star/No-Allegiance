@@ -8,7 +8,10 @@ import type { VehicleSpec } from '@/world/vehicles/catalog';
 
 export type LightName = keyof typeof LK;
 
-const BEAM_MAT = new THREE.MeshBasicMaterial({ map: makeGlowTexture(4), color: 0xfff0c8, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending });
+let beamMat: THREE.MeshBasicMaterial | null = null;
+/** Headlight pool material, made on first use (needs a canvas). */
+const BEAM_MAT = (): THREE.MeshBasicMaterial =>
+  (beamMat ??= new THREE.MeshBasicMaterial({ map: makeGlowTexture(4), color: 0xfff0c8, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
 const BEAM_GEO = (() => {
   const g = new THREE.PlaneGeometry(3.4, 7);
   g.rotateX(-Math.PI / 2);
@@ -146,7 +149,7 @@ export class VehicleView {
     this.wheelMesh.frustumCulled = false;
     this.root.add(this.wheelMesh);
     for (const b of g.beams) {
-      const beam = new THREE.Mesh(BEAM_GEO, BEAM_MAT);
+      const beam = new THREE.Mesh(BEAM_GEO, BEAM_MAT());
       beam.position.set(b.x * 0.6, 0.12, b.z);
       beam.layers.set(FX_LAYER);
       beam.visible = false;

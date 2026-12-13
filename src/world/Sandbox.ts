@@ -14,7 +14,7 @@ import { angleLerp, clamp, damp, formatMoney } from '@/core/math';
 import type { InteractionPrompt } from '@/ui/systems/InteractionPrompt';
 import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
 import { DialogueScreen } from '@/ui/screens/DialogueScreen';
-import type { WeatherType } from '@/render/Environment';
+import { nextWeather } from './weather';
 import { PlayerVehicle } from './PlayerVehicle';
 import { Gps } from './Gps';
 import { vehicleName } from './vehicles/catalog';
@@ -32,24 +32,6 @@ export interface Interactable {
 }
 
 const ZOOMS = [28, 40, 56, 78];
-/** Weather moves to a neighbouring state: clear ⇄ cloudy ⇄ rain ⇄ storm, with sea fog around dawn. */
-export function nextWeather(w: WeatherType, hour: number, rand: () => number): WeatherType {
-  const dawn = hour > 4 && hour < 9;
-  const r = rand();
-  switch (w) {
-    case 'clear':
-      return dawn && r < 0.3 ? 'fog' : r < 0.55 ? 'clear' : 'cloudy';
-    case 'cloudy':
-      return r < 0.35 ? 'clear' : r < 0.6 ? 'cloudy' : r < 0.92 ? 'rain' : 'storm';
-    case 'rain':
-      return r < 0.3 ? 'cloudy' : r < 0.7 ? 'rain' : 'storm';
-    case 'storm':
-      return r < 0.65 ? 'rain' : 'storm';
-    case 'fog':
-      return dawn && r < 0.5 ? 'fog' : r < 0.8 ? 'clear' : 'cloudy';
-  }
-}
-
 /**
  * PHASE 1 PLACEHOLDER GAMEPLAY. A minimal walkable slice of the city that
  * exists to exercise the HUD, tutorials, dialogue, interactions, missions and
