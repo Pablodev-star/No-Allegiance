@@ -522,12 +522,15 @@ export class HubScreen extends Screen {
 }
 
 const CODEX: Record<DistrictId, string> = {
-  downtown: 'Glass and steel on top of the old cannery district. Halloran money paved the boulevards; Halloran lawyers make sure nobody asks where it came from.',
-  midtown: 'Office blocks, diners and parking garages. Everybody in Solmera passes through Midtown — which makes it the best place in the city to be seen, or to disappear.',
-  neon: 'Clubs, motels, arcades and the beach. The Neon Mile is where the bay spends its money after dark, and the Ortegas make sure the house always wins.',
-  harbor: 'The old fishing harbor and the lighthouse on the point. Half the boats here have never caught a fish. The other half are for sale, cheap, no questions.',
-  palmcrest: 'Pastel villas behind white walls and private security. Palmcrest votes, donates and complains. It never sees what pays for its lawns.',
-  ironside: 'Cranes, containers and the dry docks. The Vosses run the unions, the unions run the port, and the port runs everything that arrives at night.',
-  flats: 'Low-rise blocks baking in the sun. Corner stores, block parties and the city\'s best mechanics. The Flats remember every promise the mayor ever broke.',
-  keys: 'A chain of islands linked by a single toll bridge. Yacht clubs, private villas and one very exclusive marina. Getting in is easy. Getting invited is not.',
+  oldtown: 'Brick storefronts, a white church and a town hall older than the highway. Old Town is where Solmera Bay began — and where every deal still gets a handshake on the square.',
+  beach: 'Motels, bars, the pier and the Ferris wheel. The Sunset Strip is where the bay spends its money after dark, and the Ortegas make sure the house always wins.',
+  harbor: 'Fish market, cold storage and four rotten finger docks. Half the boats here have never caught a fish. The other half are for sale, cheap, no questions.',
+  point: 'Cliffs, wind and the Cape Marrow lighthouse. Somebody built a glass mansion out here last year. Nobody saw the trucks that poured its foundations.',
+  palmcrest: 'Cul-de-sacs, pools and sprinklers at six a.m. Palmcrest votes, donates and complains. It never sees what pays for its lawns.',
+  route9: 'Gas, grease and getaway cars. Truck stops, a mall and the only road out of town. If something leaves Solmera Bay in a hurry, it leaves on Route 9.',
+  flats: 'Trailers, shrimp shacks and pawn shops on the cove. The Flats remember every promise the mayor ever broke — and who was paid to forget the rest.',
+  valley: 'Corn, cattle and three old farm families. The barns are older than the town, and some of them hold a lot more than hay.',
+  airfield: 'Two hangars, a tower and a runway long enough for anything with propellers. Small planes, big favours, no customs officer after five.',
+  northgate: 'Chain-link, survey stakes and a billboard promising an international airport. The Hallorans bought every acre before the plans were public.',
+  keys: 'Islands linked by a single causeway. Yacht clubs, private villas and one very exclusive marina. Getting in is easy. Getting invited is not.',
 };

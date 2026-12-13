@@ -40,7 +40,7 @@ export class LoadingScreen extends Screen {
   }
 
   protected build(): void {
-    const d = Object.values(DISTRICTS)[Math.floor(Math.random() * 8)];
+    const d = Object.values(DISTRICTS)[Math.floor(Math.random() * Object.keys(DISTRICTS).length)];
     const skyline = h('div.loading__skyline');
     for (let i = 0; i < 36; i++) {
       const b = h('i');

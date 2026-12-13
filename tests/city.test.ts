@@ -1,57 +1,109 @@
 import { describe, expect, it } from 'vitest';
-import { generateCity, CityQuery, MASK_RES, DISTRICTS } from '@/world/CityData';
+import { generateCity, CityQuery, MASK_RES, DISTRICTS, DISTRICT_LIST, districtAt, type StructureKind } from '@/world/CityData';
+import { obbOverlap } from '@/world/map/geom';
 
-describe('CityData', () => {
-  const city = generateCity();
-  const q = new CityQuery(city);
+const city = generateCity();
+const q = new CityQuery(city);
+const count = (k: StructureKind) => city.structures.filter((s) => s.kind === k).length;
 
+describe('map generation', () => {
   it('is deterministic for a seed', () => {
     const again = generateCity();
-    expect(again.buildings.length).toBe(city.buildings.length);
-    expect(again.buildings[10]).toEqual(city.buildings[10]);
+    expect(again.structures.length).toBe(city.structures.length);
+    expect(again.structures[40]).toEqual(city.structures[40]);
+    expect(again.props.length).toBe(city.props.length);
   });
 
-  it('has land, roads, buildings and traffic', () => {
+  it('has land, an irregular road network and traffic', () => {
     const landCells = city.land.reduce((a, b) => a + b, 0);
-    expect(landCells).toBeGreaterThan(MASK_RES * MASK_RES * 0.3);
-    expect(city.roads.length).toBeGreaterThan(60);
-    expect(city.buildings.length).toBeGreaterThan(120);
+    expect(landCells).toBeGreaterThan(MASK_RES * MASK_RES * 0.25);
+    expect(city.roads.length).toBeGreaterThan(40);
+    expect(new Set(city.roads.map((r) => r.type)).size).toBe(5);
+    expect(city.junctions.some((j) => j.island > 0)).toBe(true);
     expect(city.carLoops.length).toBeGreaterThan(5);
-    expect(city.palms.length).toBeGreaterThan(50);
   });
 
-  it('spawns the player on walkable land', () => {
-    expect(q.isLand(city.spawn.x, city.spawn.z)).toBe(true);
-    expect(q.buildingAt(city.spawn.x, city.spawn.z, 1)).toBeNull();
+  it('fills every district with something different', () => {
+    const per = new Map<string, Set<StructureKind>>();
+    for (const s of city.structures) {
+      if (!per.has(s.district)) per.set(s.district, new Set());
+      per.get(s.district)!.add(s.kind);
+    }
+    for (const d of DISTRICT_LIST) expect(per.get(d.id)?.size ?? 0, d.id).toBeGreaterThan(1);
   });
 
-  it('places every district on land', () => {
-    for (const d of Object.values(DISTRICTS)) expect(q.isLand(d.label.x, d.label.z), d.id).toBe(true);
+  it('builds the requested landmarks and small-town buildings', () => {
+    for (const k of ['lighthouse', 'hangar', 'tower', 'mall', 'school', 'mansion', 'motel', 'hotel', 'barn', 'silo', 'church', 'fire'] as StructureKind[]) expect(count(k), k).toBeGreaterThan(0);
+    expect(count('house') + count('bungalow')).toBeGreaterThan(60);
+    expect(count('shop') + count('strip') + count('store')).toBeGreaterThan(40);
+    expect(count('restaurant') + count('bar') + count('diner')).toBeGreaterThan(20);
+    expect(city.boats.length).toBeGreaterThan(20);
+    expect(city.props.length).toBeGreaterThan(4000);
   });
 
-  it('keeps buildings on land and off landmarks', () => {
-    for (const b of city.buildings) expect(q.isLand(b.x, b.z)).toBe(true);
+  it('keeps the town low-rise so nothing walls off the view', () => {
+    const tall = city.structures.filter((s) => s.kind !== 'lighthouse' && s.kind !== 'ferris' && s.kind !== 'tower' && s.kind !== 'watertower' && s.kind !== 'silo' && s.kind !== 'sign' && s.kind !== 'billboard' && s.h > 24);
+    expect(tall.map((s) => s.kind)).toEqual([]);
   });
 
-  it('resolves collisions out of buildings', () => {
-    const b = city.buildings[0];
-    const p = q.resolve(b.x, b.z, 0.5, b.x - b.w, b.z);
-    expect(q.buildingAt(p.x, p.z)).toBeNull();
+  it('leaves room for the big interiors phase', () => {
+    expect(city.reserves.length).toBeGreaterThanOrEqual(2);
+    for (const s of city.structures)
+      for (const r of city.reserves) {
+        const inside = s.x > Math.min(...r.poly.map((p) => p.x)) + 20 && s.x < Math.max(...r.poly.map((p) => p.x)) - 20 && s.z > Math.min(...r.poly.map((p) => p.z)) + 20 && s.z < Math.max(...r.poly.map((p) => p.z)) - 20;
+        if (inside) expect(['shed', 'trailer', 'billboard', 'sign']).toContain(s.kind);
+      }
+  });
+
+  it('keeps solid buildings on land and apart from each other', () => {
+    const solid = city.structures.filter((s) => s.solid && s.kind !== 'sign' && s.kind !== 'billboard' && s.kind !== 'lifeguard' && s.kind !== 'kiosk');
+    for (const s of solid) expect(q.isLand(s.x, s.z), `${s.kind} at ${s.x.toFixed(0)},${s.z.toFixed(0)}`).toBe(true);
+    let overlaps = 0;
+    for (let i = 0; i < solid.length; i++)
+      for (let j = i + 1; j < solid.length; j++) {
+        const a = solid[i];
+        const b = solid[j];
+        if (Math.abs(a.x - b.x) > 140 || Math.abs(a.z - b.z) > 140) continue;
+        if (obbOverlap({ x: a.x, z: a.z, hw: a.w / 2, hd: a.d / 2, rot: a.rot }, { x: b.x, z: b.z, hw: b.w / 2, hd: b.d / 2, rot: b.rot }, -0.3)) overlaps++;
+      }
+    expect(overlaps).toBe(0);
+  });
+
+  it('places every district label inside its own district on land', () => {
+    for (const d of Object.values(DISTRICTS)) {
+      expect(q.isLand(d.label.x, d.label.z), d.id).toBe(true);
+      expect(districtAt(d.label.x, d.label.z), d.id).toBe(d.id);
+    }
   });
 });
 
-
-describe('CityQuery.rayHitsBuilding', () => {
-  const city = generateCity();
-  const q = new CityQuery(city);
-  const b = city.buildings.find((x) => x.h > 30)!;
-
-  it('hits a tower the ray passes through', () => {
-    // From the far side of the building, pointing back across it at mid-height.
-    expect(q.rayHitsBuilding(b.x - b.w, b.h / 2, b.z, 1, 0, 0)).toBe(true);
+describe('CityQuery', () => {
+  it('spawns the player on free, walkable ground', () => {
+    expect(q.walkable(city.spawn.x, city.spawn.z)).toBe(true);
+    expect(q.buildingAt(city.spawn.x, city.spawn.z, 1)).toBeNull();
   });
 
-  it('misses when the ray passes above every roof', () => {
-    expect(q.rayHitsBuilding(b.x, 500, b.z, 0, 1, 0)).toBe(false);
+  it('lets you walk out on the pier, above the water', () => {
+    const { pier } = city.landmarks;
+    const z = (pier.z0 + pier.z1) / 2;
+    expect(q.isLand(pier.x, z)).toBe(false);
+    expect(q.walkable(pier.x, z)).toBe(true);
+    expect(q.groundY(pier.x, z)).toBeGreaterThan(0.5);
+    expect(q.groundY(city.spawn.x, city.spawn.z)).toBe(0);
+  });
+
+  it('resolves collisions out of buildings', () => {
+    const b = city.structures.find((s) => s.solid && s.kind === 'shop')!;
+    const p = q.resolve(b.x, b.z, 0.5, b.x, b.z + b.d);
+    expect(q.buildingAt(p.x, p.z)).toBeNull();
+  });
+
+  it('only reports a hidden player when a real building is in the way', () => {
+    const b = city.structures.find((s) => s.kind === 'mall')!;
+    const h = city.structures.find((s) => s.kind === 'house')!;
+    // Through the mall at mid-height.
+    expect(q.rayHitsBuilding(b.x - Math.cos(b.rot) * b.w, 3, b.z + Math.sin(b.rot) * b.w, Math.cos(b.rot), 0, -Math.sin(b.rot))).toBe(true);
+    // Straight up from a house roof clears everything.
+    expect(q.rayHitsBuilding(h.x, 40, h.z, 0, 1, 0)).toBe(false);
   });
 });

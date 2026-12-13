@@ -19,14 +19,25 @@ src/
 │   ├── PixelRenderer.ts Low-res target → normal/depth pass → composite shader
 │   ├── IsoCamera.ts     Orthographic rig, snapped to the pixel grid (no shimmer)
 │   ├── Environment.ts   Time of day, weather, lights, fog, rain, lightning
-│   ├── CityScene.ts     Builds the city meshes from CityData (instanced)
+│   ├── CityScene.ts     Builds the city from CityData: ground, chunked structures, instanced props, water, traffic
+│   ├── city/            City building blocks
+│   │   ├── Ground.ts    Layered ground: land, sand, pads, roads, paint, decks, pools, fences, wires
+│   │   ├── Kit.ts       Low-level mesh kit (boxes, prisms, roofs, signs) with per-material buckets
+│   │   ├── Buildings.ts One builder per structure kind (shops, houses, gas stations, hangars…)
+│   │   ├── Props.ts     Decoration models, instanced per kind and chunk
+│   │   └── Boats.ts     Static boats at real scale
 │   ├── CinematicDirector.ts  Camera shots for the menu and intro
 │   ├── CharacterModel.ts     Voxel-style characters + 2D portraits from an Appearance
 │   ├── StudioScene.ts   The character creator's turntable studio
 │   ├── Cutaway.ts       Shader patch that opens a dithered hole in occluders
 │   └── Materials.ts / Textures.ts / MeshBuilder.ts / pixelFont.ts
 ├── world/               Game state and simulation
-│   ├── CityData.ts      Deterministic procedural city + spatial queries
+│   ├── CityData.ts      Builds the map once and answers spatial queries (walkable, groundY, rays)
+│   ├── map/             The map as data
+│   │   ├── types.ts     Districts, roads, pads, structures, props, fences, boats, decks
+│   │   ├── layout.ts    Hand-placed district shapes, coastline and road network
+│   │   ├── generate.ts  Fills each district: lots, buildings, landmarks, decoration
+│   │   └── geom.ts      Polylines, frames, polygons and a seeded RNG
 │   ├── GameSession.ts   One playthrough: plain JSON data + typed events
 │   ├── SaveSystem.ts    Slot saves with an index for fast menus
 │   └── Sandbox.ts       Phase 1 on-foot sandbox: player, NPCs, prologue mission
@@ -51,6 +62,25 @@ src/
 
 `App.mode` (`boot`, `menu`, `creator`, `intro` or `game`) decides which of these are active.
 
+## The map
+
+The map is plain data, built once from a fixed seed, so every run sees the same Solmera Bay.
+
+1. **`layout.ts`** holds what is placed by hand: the coastline, the eleven district polygons, and the road network as named polylines between shared nodes.
+2. **`generate.ts`** walks each district and fills it. Roads become lots on either side, and each district has its own recipe: shop rows and plazas in Old Town, motels and beach props on the Sunset Strip, docks and boats in Old Harbor, farms in Verde Valley, and so on. Landmarks (lighthouse, pier, marina, airfield, the Keys club) are placed with local frames (`x`, `z`, `rot`), so their parts can be written in local `u`/`v` coordinates.
+3. **`CityData`** keeps the result and answers queries for the sandbox: what is walkable, the ground height at a point (piers and decks are walkable above the water), collision against solid structures, and ray tests for the cut-away.
+
+Buildings stay low (24 m at most) and keep their real size, so later phases can add seamless interiors. Two plots are reserved for large sites that arrive later: the international airport in Northgate and St. Agnes Medical Center in Palmcrest.
+
+### Building the scene
+
+`CityScene` turns the data into meshes:
+
+- **Ground.** Flat layers stacked 2 cm apart so they never z-fight: land (tinted per district), sand, pads (lawns, plazas, lots, courts, fields), sidewalks, asphalt, paint and markings. Land is cut into 48 m tiles, and coastal tiles are clipped against the shoreline.
+- **Structures.** `Buildings.ts` builds each structure with the `Kit`, which sorts faces into a few shared materials (walls, roofs, glass, lit windows, signs). Structures are merged into 160 m chunks, which keeps the draw-call count low.
+- **Props.** Each kind of decoration is one `InstancedMesh` per 448 m chunk, with per-instance colour. Street lamps add light pools at night on `FX_LAYER`.
+- **Animated parts.** Water, traffic, moving boats, the Ferris wheel, the lighthouse beam and the clouds are updated each frame.
+
 ## Rendering: pixel art that doesn't flicker
 
 The scene renders into a render target at a fraction of the screen size. The *pixel density* setting picks the fraction. The orthographic camera is snapped so that world-space movement is always a whole number of target pixels. Without that, edges crawl as the camera moves.
@@ -66,7 +96,7 @@ A second pass renders view-space normals with `scene.overrideMaterial`. The comp
 
 The result is upscaled with nearest-neighbour filtering. Objects on `FX_LAYER` (beams, x-ray silhouettes) skip the normal pass, so they get no outlines.
 
-**Cut-aways.** `Cutaway.ts` patches every city material's shader. When the sandbox's ray test finds a building between the player and the camera, fragments that are closer to the camera than the player, inside a dithered circle around them, are discarded. The circle animates open and closed. A flat x-ray silhouette (`depthFunc: GreaterDepth`) covers smaller occluders.
+**Cut-aways.** `Cutaway.ts` patches every city material's shader. The city is low-rise, so this is rare: the cut-away opens only when rays to both the player's feet and head are blocked by a building between them and the camera. Then fragments that are closer to the camera than the player, inside a dithered circle around them, are discarded. The circle animates open and closed. A flat x-ray silhouette (`depthFunc: GreaterDepth`) covers smaller occluders.
 
 ## UI
 

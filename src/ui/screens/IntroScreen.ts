@@ -42,12 +42,12 @@ export class IntroScreen extends Screen {
     this.pausesGame = true;
     const origin = ORIGINS.find((o) => o.id === a.origin)!;
     this.beats = [
-      { district: 'harbor', yaw: 0, mood: { hour: 5.9, weather: 'fog', timelapse: 0.25 }, view: 84, duration: 7, lines: ['Solmera Bay. Summer, 1987.', 'A city built on sun, salt and other people\'s money.'] },
-      { district: 'downtown', yaw: 1, mood: { hour: 20.4, weather: 'clear', timelapse: 0.05 }, view: 130, duration: 6.5, lines: ['The Hallorans own the skyline.', 'Every permit, every tower, every judge with a mortgage.'] },
-      { district: 'neon', yaw: 2, mood: { hour: 23.2, weather: 'rain' }, view: 92, duration: 6.5, lines: ['The Ortegas own the night.', 'If it glows, pours or deals cards on the Neon Mile, they get a cut.'] },
-      { district: 'ironside', yaw: 3, mood: { hour: 2.5, weather: 'storm' }, view: 100, duration: 6.5, lines: ['The Vosses own the docks —', 'and everything that comes through them without a manifest.'] },
-      { district: 'flats', yaw: 0, mood: { hour: 17.6, weather: 'cloudy', timelapse: 0.1 }, view: 110, duration: 6.5, lines: ['Three families. One truce. Nobody remembers who signed it.', 'Everyone remembers who broke the last one.'] },
-      { district: 'neon', yaw: 1, mood: { hour: 18.1, weather: 'clear', timelapse: 0.08 }, view: 42, duration: 7.5, lines: [`And then there's you, ${a.firstName}.`, `${origin.introLine}.`, 'Off the bus. No allegiance. Not yet.'] },
+      { district: 'point', yaw: 0, mood: { hour: 5.9, weather: 'fog', timelapse: 0.25 }, view: 84, duration: 7, lines: ['Solmera Bay. Summer, 1987.', 'A town built on sun, salt and other people\'s money.'] },
+      { district: 'keys', yaw: 1, mood: { hour: 19.6, weather: 'clear', timelapse: 0.05 }, view: 110, duration: 6.5, lines: ['The Hallorans own the land.', 'Every lot, every permit, every judge with a mortgage on the Keys.'] },
+      { district: 'beach', yaw: 2, mood: { hour: 23.2, weather: 'rain' }, view: 90, duration: 6.5, lines: ['The Ortegas own the night.', 'If it glows, pours or deals cards on the Sunset Strip, they get a cut.'] },
+      { district: 'harbor', yaw: 3, mood: { hour: 2.5, weather: 'storm' }, view: 95, duration: 6.5, lines: ['The Vosses own the docks —', 'and everything that comes through them without a manifest.'] },
+      { district: 'flats', yaw: 0, mood: { hour: 17.6, weather: 'cloudy', timelapse: 0.1 }, view: 105, duration: 6.5, lines: ['Three families. One truce. Nobody remembers who signed it.', 'Everyone remembers who broke the last one.'] },
+      { district: 'beach', yaw: 1, mood: { hour: 18.1, weather: 'clear', timelapse: 0.08 }, view: 42, duration: 7.5, lines: [`And then there's you, ${a.firstName}.`, `${origin.introLine}.`, 'Off the bus. No allegiance. Not yet.'] },
     ];
   }
 

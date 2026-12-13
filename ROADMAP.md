@@ -4,7 +4,7 @@ No Allegiance is built in six phases. Each phase ships a complete, working game 
 
 The goal is not to be a cheaper version of the genre's giants. The goal is a game that is **fun, addictive and long**, with arcade pacing, dramatic moments and a strong visual identity.
 
-## Phase 1: UI and first experience ✅ (current)
+## Phase 1: UI and first experience ✅
 
 - [x] Main menu: Continue, New Game, Saved Games, Settings, Credits, over a live 3D city with a cinematic camera and changing weather and time of day
 - [x] Character creation and customisation (identity, origin perks, body, face, hair, outfit, extras)
@@ -19,13 +19,14 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 - [x] Placeholder city, pixel renderer without shimmer, cut-aways
 - [x] Repository setup: docs, CI and GitHub Pages deploy
 
-## Phase 2: Engine, map and characters
+## Phase 2: The map ✅ (current)
 
-- Streaming world and level of detail; a larger, hand-tuned Solmera Bay with landmarks for each district
-- Pedestrians with schedules, animation states and a crowd system
-- Interiors (motel, shops, safehouses)
-- Character animation: run, jump, climb, fall, ragdoll-lite
-- Physics and collision layer
+- [x] A hand-laid Solmera Bay with an irregular road network instead of a grid
+- [x] Eleven districts that each look different: town, beach strip, harbour, lighthouse point, island estates, suburbs, highway strip, trailer flats, farms, airfield and a reserved airport site
+- [x] Low-rise buildings at real scale (shops, gas stations, diners, bars, hotels, a mall, a school, houses, mansions, farms) that never block the view for long
+- [x] Landmarks: lighthouse, beaches, pier with Ferris wheel, harbour and marina with boats, a small airfield with runway and taxiways
+- [x] Thousands of instanced decorations, fences, utility wires and a layered ground
+- [x] Large plots kept free for the international airport and the hospital
 
 ## Phase 3: Driving and city simulation
 
@@ -33,6 +34,8 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 - Traffic AI with lanes, lights and reactions
 - Living city: day and night routines, events, weather effects on driving
 - Getting in and out of vehicles, garages
+- Pedestrians with schedules, animation states and a crowd system
+- Character animation: run, jump, climb, fall, ragdoll-lite
 
 ## Phase 4: Crime, combat and police
 
@@ -50,6 +53,9 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 
 ## Phase 6: Expansion and polish
 
+- Seamless interiors, with no loading screens, for houses, shops and other buildings (they are already built at real scale)
+- Large sites on their reserved plots: Solmera International Airport and St. Agnes Medical Center
+- Boarding and driving the moored boats, and planes at Cutter Field
 - Full controller support and remapping, UI prompts per device
 - Performance pass: instancing, culling, worker offloading
 - Content expansion, balancing, juice and effects

@@ -1,2 +1,2 @@
-export const VERSION = '0.1.0';
-export const BUILD = 'Phase 1 · UI & First Experience';
+export const VERSION = '0.2.0';
+export const BUILD = 'Phase 2 · The Map';

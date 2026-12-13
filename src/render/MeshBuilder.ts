@@ -146,6 +146,11 @@ export class MeshBuilder {
     }
   }
 
+  /** Moves every vertex sitting at height `at` down to `to` (bases reach below the layered ground). */
+  sinkBase(at = 0, to = -0.25): void {
+    for (let i = 1; i < this.pos.length; i += 3) if (Math.abs(this.pos[i] - at) < 1e-6) this.pos[i] = to;
+  }
+
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
