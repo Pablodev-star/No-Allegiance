@@ -726,3 +726,24 @@
 .banner--down .banner__band {
   background: rgba(20, 0, 0, 0.72);
 }
+
+/* Vehicle rows share the vitals frame, below a hairline. */
+.hud-vehicle {
+  display: none;
+  gap: calc(var(--u) * 1.5);
+  padding-top: calc(var(--u) * 1.5);
+  border-top: var(--u) solid rgba(255, 255, 255, 0.12);
+}
+.hud-vehicle.is-shown {
+  display: grid;
+}
+.meter--fuel .meter__fill { background: #f2a33a; }
+.meter--fuel .meter__ghost { background: transparent; }
+.meter--fuel .meter__fill { transition: none; }
+.meter--car .meter__fill { background: #6fc3df; }
+.meter--car .meter__ghost { background: #fff; }
+.hud-vehicle.is-low-fuel .hud-vital--fuel .picon,
+.hud-vehicle.is-low-car .hud-vital--car .picon {
+  color: var(--health);
+  animation: blink 0.6s steps(2) infinite;
+}

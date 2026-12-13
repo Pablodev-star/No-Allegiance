@@ -7,7 +7,7 @@ import { MeshBuilder, hex } from '@/render/MeshBuilder';
 import { FX_LAYER } from '@/render/PixelRenderer';
 import { disableCutaway, setCutaway } from '@/render/Cutaway';
 import { defaultAppearance, type Appearance } from '@/data/appearance';
-import { DIALOGUES, SPEAKERS } from '@/data/dialogues';
+import { DIALOGUES, SPEAKERS, FUEL_PRICE, refuelDialogue, type DialogueDef } from '@/data/dialogues';
 import { ITEMS } from '@/data/items';
 import { MISSIONS } from '@/data/missions';
 import { angleLerp, clamp, damp, formatMoney } from '@/core/math';
@@ -16,6 +16,8 @@ import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
 import { DialogueScreen } from '@/ui/screens/DialogueScreen';
 import type { WeatherType } from '@/render/Environment';
 import { PlayerVehicle } from './PlayerVehicle';
+import { vehicleName } from './vehicles/catalog';
+import type { Vehicle } from './vehicles/Vehicle';
 
 export interface Interactable {
   id: string;
@@ -119,6 +121,7 @@ export class Sandbox {
       hurt: (n, cause) => this.hurt(n, cause),
       freeSpot: (x, z) => this.freeSpot(x, z),
       shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k)),
+      refuel: (car) => this.refuel(car),
     });
     if (this.drive.car) app.rig.target.set(this.drive.car.body.x, 1, this.drive.car.body.z);
     this.offs.push(app.input.events.on('release', (p) => p.game.includes('interact') && (this.holdTime = 0)));
@@ -329,17 +332,17 @@ export class Sandbox {
     n.face = Math.atan2(p.x - n.home.x, p.z - n.home.z);
   }
 
-  openDialogue(id: string, done?: () => void): void {
-    const def = DIALOGUES[id];
+  openDialogue(id: string | DialogueDef, done?: (emits: string[]) => void): void {
+    const def = typeof id === 'string' ? DIALOGUES[id] : id;
     if (!def) return;
     this.dialogueOpen = true;
     this.session.data.stats.conversations++;
-    this.app.bus.emit('dialogue:start', id);
+    this.app.bus.emit('dialogue:start', def.id);
     this.app.screens.push(
       new DialogueScreen(def, this.session.data.appearance, (emits) => {
         this.dialogueOpen = false;
-        for (const e of emits) this.app.bus.emit(e, id);
-        done?.();
+        for (const e of emits) this.app.bus.emit(e, def.id);
+        done?.(emits);
       }),
     );
   }
@@ -669,6 +672,25 @@ export class Sandbox {
     d.cameraYaw = this.yawTarget;
     d.weather = this.app.env.weather;
     d.vehicles = this.drive.save();
+  }
+
+  /** Talk to the pump attendant and pay for fuel. */
+  private refuel(car: Vehicle): void {
+    const s = this.session;
+    const missing = car.spec.fuel.cap - car.fuel;
+    const name = vehicleName(car.spec).split(' ').slice(1).join(' ') || 'ride';
+    this.openDialogue(refuelDialogue(name, missing, s.data.money), (emits) => {
+      const e = emits.find((x) => x.startsWith('fuel:'));
+      if (!e) return;
+      const litres = Math.min(missing, Number(e.slice(5)) || 0);
+      const cost = Math.min(s.data.money, Math.ceil(litres * FUEL_PRICE));
+      if (litres <= 0 || cost <= 0) return;
+      s.addMoney(-cost);
+      car.fuel = Math.min(car.spec.fuel.cap, car.fuel + litres);
+      car.lowFuelWarned = false;
+      this.app.audio.play('fuel');
+      this.app.notify.toast({ kind: 'money', title: `-${formatMoney(cost)}`, body: `${Math.round(litres)} L of fuel`, icon: 'fuel', silent: true });
+    });
   }
 
   // ------------------------------------------------------------ health

@@ -30,6 +30,9 @@ export class HUD {
   private health = meter('meter--health', 1, 10);
   private armor = meter('meter--armor', 0, 10);
   private stamina = meter('meter--stamina', 1, 0);
+  private fuel = meter('meter--fuel', 1, 0);
+  private carHealth = meter('meter--car', 1, 10);
+  private vehicleRows: HTMLElement;
   private objective: HTMLElement;
   private objTitle: HTMLElement;
   private objText: HTMLElement;
@@ -46,6 +49,12 @@ export class HUD {
     this.miniCtx = this.mini.getContext('2d')!;
     this.north = h('span.hud-minimap__north', { text: 'N' });
     this.districtLabel = h('span.hud-minimap__district');
+    this.vehicleRows = h(
+      'div.hud-vehicle',
+      null,
+      h('div.hud-vital.hud-vital--fuel', null, icon('fuel'), this.fuel),
+      h('div.hud-vital.hud-vital--car', null, icon('car'), this.carHealth),
+    );
     this.clock = h('span.hud-clock__time');
     this.weatherIcon = h('span.hud-clock__icon');
     this.weatherLabel = h('span.hud-clock__weather');
@@ -75,7 +84,14 @@ export class HUD {
         'div.hud-bottomleft',
         null,
         h('div.hud-minimap', null, this.mini, h('span.hud-minimap__frame'), this.north, h('span.hud-minimap__hint', null, actionKey('map'))),
-        h('div.hud-vitals', null, h('div.hud-vital', null, icon('heart'), this.health), h('div.hud-vital', null, icon('shield'), this.armor), h('div.hud-vital hud-vital--stamina', null, icon('play'), this.stamina)),
+        h(
+          'div.hud-vitals',
+          null,
+          h('div.hud-vital', null, icon('heart'), this.health),
+          h('div.hud-vital', null, icon('shield'), this.armor),
+          h('div.hud-vital.hud-vital--stamina', null, icon('play'), this.stamina),
+          this.vehicleRows,
+        ),
         this.districtLabel,
       ),
       h('div.hud-phone', null, actionKey('phone'), icon('phone'), this.phoneBadge),
@@ -158,6 +174,15 @@ export class HUD {
     this.stamina.set(d.stamina / staminaMax);
     this.root.classList.toggle('is-low-health', d.health < 25);
     this.root.querySelector('.hud-vital--stamina')?.classList.toggle('is-full', d.stamina >= staminaMax);
+    // Vehicle bars: only while in a vehicle.
+    const car = sb.drive.inVehicle ? sb.drive.car : null;
+    this.vehicleRows.classList.toggle('is-shown', !!car);
+    if (car) {
+      this.fuel.set(car.fuelFraction);
+      this.carHealth.set(car.health / 100);
+      this.vehicleRows.classList.toggle('is-low-fuel', car.fuelFraction < 0.12);
+      this.vehicleRows.classList.toggle('is-low-car', car.health < 25);
+    }
 
     // Objective tracker.
     const m = s.mission;

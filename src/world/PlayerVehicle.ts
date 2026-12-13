@@ -17,6 +17,8 @@ export interface DriverHost {
   /** A free spot on foot near a point (out of buildings and water). */
   freeSpot(x: number, z: number): THREE.Vector3;
   shake(amount: number): void;
+  /** Opens the pump attendant's conversation for this car. */
+  refuel(car: Vehicle): void;
 }
 
 type Phase = 'foot' | 'enter' | 'drive' | 'exit';
@@ -50,6 +52,8 @@ export class PlayerVehicle {
   private hoodIt: Interactable;
   private trunkIt: Interactable;
   private near: Vehicle | null = null;
+  private pumpIt: Interactable;
+  private pumps: { x: number; z: number }[];
   private offs: (() => void)[] = [];
   private healthWarned = false;
 
@@ -86,6 +90,19 @@ export class PlayerVehicle {
       enabled: () => this.phase === 'foot' && !!this.near?.view?.hasTrunk,
       onInteract: () => this.toggleLid('trunk'),
     };
+    this.pumps = app.city.parking.filter((p) => p.kind === 'fuel').map((p) => ({ x: p.x, z: p.z }));
+    this.pumpIt = {
+      id: 'veh:pump',
+      position: new THREE.Vector3(),
+      radius: 3.2,
+      verb: 'Talk',
+      label: 'Pump Attendant',
+      enabled: () => this.phase === 'foot' && !!this.pumpCar(),
+      onInteract: () => {
+        const car = this.pumpCar();
+        if (car) host.refuel(car);
+      },
+    };
     sys.events = {
       impact: (v, hit, other) => this.onImpact(v, hit, other),
       explode: (v, x, z) => this.onExplosion(v, x, z),
@@ -106,14 +123,31 @@ export class PlayerVehicle {
     return this.phase !== 'foot';
   }
 
+  /** The player's car, if it is parked at the pump the player stands by. */
+  private pumpCar(): Vehicle | null {
+    const car = this.sys.player;
+    if (!car?.view || car.condition !== 'ok' || car.spec.fuel.cap <= 0) return null;
+    const p = this.pumpIt.position;
+    return Math.hypot(car.body.x - p.x, car.body.z - p.z) < 6.5 ? car : null;
+  }
+
   /** Context prompts for the vehicle next to the player. */
   interactables(): Interactable[] {
     if (this.phase !== 'foot') return [];
     const p = this.host.pos;
+    const out: Interactable[] = [];
+    let bp = 3.2;
+    for (const q of this.pumps) {
+      const d = Math.hypot(q.x - p.x, q.z - p.z);
+      if (d < bp) {
+        bp = d;
+        this.pumpIt.position.set(q.x, 0, q.z);
+      }
+    }
+    if (bp < 3.2 && this.pumpCar()) out.push(this.pumpIt);
     const v = this.sys.closest(p.x, p.z, 7, (o) => !o.isTrailer && o.occupant === null && o.view !== null && o.condition !== 'exploded' && o.condition !== 'sunk');
     this.near = v;
-    if (!v) return [];
-    const out: Interactable[] = [];
+    if (!v) return out;
     const enterable = v.drivable && (!v.engineOn || v.playerOwned) && v.spec.doors.length > 0;
     if (enterable) {
       const d = this.nearestDoor(v);

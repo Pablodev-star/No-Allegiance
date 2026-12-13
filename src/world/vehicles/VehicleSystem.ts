@@ -10,7 +10,7 @@ import { Rng } from '@/core/math';
 import { VehicleView } from '@/render/vehicles/VehicleView';
 import { Skidmarks } from '@/render/vehicles/Skidmarks';
 import { Particles } from '@/render/vehicles/Particles';
-import { VEHICLES, VEHICLE_BY_ID, TRAILER_SETS, pickPaint, pickVehicle, type VehicleSpec } from './catalog';
+import { VEHICLES, VEHICLE_BY_ID, TRAILER_SETS, pickPaint, pickVehicle, pickVehicle as pickVehicleAll, type VehicleSpec } from './catalog';
 import { collidePair, collideStatic, kick, stepBody, stepVertical, type Box, type Impact, type Surface } from './physics';
 import { Vehicle, type HitResult } from './Vehicle';
 import { Driver, type TrafficView } from './Driver';
@@ -34,10 +34,10 @@ interface SpotRecord {
   owner: number;
 }
 
-const SPAWN_R = 115;
-const DESPAWN_R = 150;
+const SPAWN_R = 92;
+const DESPAWN_R = 125;
 const TRAFFIC_MIN = 62;
-const TRAFFIC_MAX = 128;
+const TRAFFIC_MAX = 120;
 
 const EVERYDAY = (s: VehicleSpec) => ['compact', 'hatch', 'sedan', 'wagon', 'coupe', 'suv', 'pickup', 'minivan', 'muscle', 'luxury', 'sports', 'super', 'taxi'].includes(s.cls);
 
@@ -114,6 +114,9 @@ export class VehicleSystem {
   }
 
   private specFor(s: ParkSpot, rand: () => number): VehicleSpec {
+    // Parking spaces are car-sized: long vehicles only appear in traffic.
+    const fits = (f: (v: VehicleSpec) => boolean) => (v: VehicleSpec) => v.length <= 5.5 && f(v);
+    const pickVehicle = (r: () => number, f: (v: VehicleSpec) => boolean) => pickVehicleAll(r, fits(f));
     switch (s.kind) {
       case 'police':
         return rand() < 0.5 ? VEHICLE_BY_ID.marshal : VEHICLE_BY_ID.sentinel;
@@ -353,7 +356,7 @@ export class VehicleSystem {
     }
     for (const v of [...this.vehicles]) {
       const d = Math.hypot(v.body.x - focus.x, v.body.z - focus.z);
-      if (d < DESPAWN_R || v.playerOwned || v === this.player) continue;
+      if (d < (v.parked ? DESPAWN_R : 165) || v.playerOwned || v === this.player) continue;
       if (v.tractor) continue;
       if (v.spot >= 0 && this.spotVehicle.get(v.spot) === v && v.parked) this.stow(v);
       else if (v.owner < 0 || v.condition !== 'ok') this.remove(v);
