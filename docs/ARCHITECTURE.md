@@ -19,13 +19,20 @@ src/
 │   ├── PixelRenderer.ts Low-res target → normal/depth pass → composite shader
 │   ├── IsoCamera.ts     Orthographic rig, snapped to the pixel grid (no shimmer)
 │   ├── Environment.ts   Time of day, weather, lights, fog, rain, lightning
-│   ├── CityScene.ts     Builds the city from CityData: ground, chunked structures, instanced props, water, traffic
+│   ├── CityScene.ts     Builds the city from CityData: ground, chunked structures, instanced props, water, clouds
+│   ├── TrafficSignals.ts  Signal poles, mast arms, lamp heads and walk lights, coloured from the road network
 │   ├── city/            City building blocks
 │   │   ├── Ground.ts    Layered ground: land, sand, pads, roads, paint, decks, pools, fences, wires
 │   │   ├── Kit.ts       Low-level mesh kit (boxes, prisms, roofs, signs) with per-material buckets
 │   │   ├── Buildings.ts One builder per structure kind (shops, houses, gas stations, hangars…)
 │   │   ├── Props.ts     Decoration models, instanced per kind and chunk
 │   │   └── Boats.ts     Static boats at real scale
+│   ├── vehicles/        Vehicle rendering
+│   │   ├── VBuilder.ts  Mesh kit for car bodies: lofted shells, glass, trim, lamps, wheels
+│   │   ├── VehicleModel.ts  One model per spec: body, doors, lids, wheels, light slots (cached geometry)
+│   │   ├── VehicleView.ts   A vehicle instance: paint, wheels, suspension pose, doors, lights, dents
+│   │   ├── Skidmarks.ts     Ring buffer of tyre marks on the road
+│   │   └── Particles.ts     Smoke, sparks, fire and debris
 │   ├── CinematicDirector.ts  Camera shots for the menu and intro
 │   ├── CharacterModel.ts     Voxel-style characters + 2D portraits from an Appearance
 │   ├── StudioScene.ts   The character creator's turntable studio
@@ -38,9 +45,22 @@ src/
 │   │   ├── layout.ts    Hand-placed district shapes, coastline and road network
 │   │   ├── generate.ts  Fills each district: lots, buildings, landmarks, decoration
 │   │   └── geom.ts      Polylines, frames, polygons and a seeded RNG
+│   ├── World.ts         The living city: road network, vehicles, signals and residents, updated together
+│   ├── roads/RoadNet.ts Lanes, junction control, traffic lights, routing for drivers and pedestrians
+│   ├── vehicles/        Vehicle simulation
+│   │   ├── catalog.ts   Every vehicle as data: shape, doors, lamps, performance, colours, rarity
+│   │   ├── physics.ts   Rigid-body car model: tyres, drift, suspension, box collisions
+│   │   ├── Vehicle.ts   One vehicle: body, fuel, health, condition, lights, signals
+│   │   ├── Driver.ts    AI driving along lanes: speed control, lights, queues, stop junctions, parking
+│   │   ├── VehicleSystem.ts  Spawning (parked and traffic), collisions, damage effects, sounds
+│   │   └── wheels.ts    Wheel positions per model
+│   ├── people/Population.ts  Residents, weekly schedules, passers-by, walking and driving actors
+│   ├── PlayerVehicle.ts Entering, stealing, driving and leaving vehicles; crashes and explosions for the player
+│   ├── Gps.ts           Route planning, progress, call-outs and travel estimates
+│   ├── weather.ts       Hour-to-hour weather changes
 │   ├── GameSession.ts   One playthrough: plain JSON data + typed events
 │   ├── SaveSystem.ts    Slot saves with an index for fast menus
-│   └── Sandbox.ts       Phase 1 on-foot sandbox: player, NPCs, prologue mission
+│   └── Sandbox.ts       The player on foot, the camera, interactions, the prologue mission, GPS and refuelling
 ├── data/                Content as data: appearance options, dialogues, items, missions, tutorials
 ├── ui/
 │   ├── core/            dom.ts (hyperscript), Screen, ScreenManager, Focus (spatial navigation)
@@ -56,7 +76,7 @@ src/
 `App.frame` runs once per animation frame:
 
 1. Poll input and update the **screen stack**.
-2. In `game` mode, update the **sandbox** (player, NPCs, markers, cut-away). It receives a `dt` of 0 while a pausing screen is open. Autosave runs every three minutes of play. In the menu, intro and boot modes, the **cinematic director** drives the camera instead.
+2. Update the **world** (vehicles, traffic lights, residents). Outside `game` mode it keeps running behind the menus so the backdrop has traffic. In `game` mode, update the **sandbox** (player, driving, markers, cut-away, GPS). It receives a `dt` of 0 while a pausing screen is open. Autosave runs every three minutes of play. In the menu, intro and boot modes, the **cinematic director** drives the camera instead.
 3. Update the **environment** (clock, weather) and render either the city or the creator's studio through the **PixelRenderer**.
 4. Update the HUD and the notifications.
 
@@ -79,7 +99,31 @@ Buildings stay low (24 m at most) and keep their real size, so later phases can 
 - **Ground.** Flat layers stacked 2 cm apart so they never z-fight: land (tinted per district), sand, pads (lawns, plazas, lots, courts, fields), sidewalks, asphalt, paint and markings. Land is cut into 48 m tiles, and coastal tiles are clipped against the shoreline.
 - **Structures.** `Buildings.ts` builds each structure with the `Kit`, which sorts faces into a few shared materials (walls, roofs, glass, lit windows, signs). Structures are merged into 160 m chunks, which keeps the draw-call count low.
 - **Props.** Each kind of decoration is one `InstancedMesh` per 448 m chunk, with per-instance colour. Street lamps add light pools at night on `FX_LAYER`.
-- **Animated parts.** Water, traffic, moving boats, the Ferris wheel, the lighthouse beam and the clouds are updated each frame.
+- **Animated parts.** Water, moving boats, the Ferris wheel, the lighthouse beam and the clouds are updated each frame.
+
+## The living city
+
+`World` owns everything that moves on its own. It is updated once per frame with the game clock in **world minutes** (one game minute per real second; the clock never wraps, so day-of-week is `floor(minutes / 1440) % 7`).
+
+### Roads
+
+`RoadNet` turns the map's road polylines into **lanes** (one per direction, offset to the right) and **connectors** through junctions. Each junction has a control: none, stop, roundabout, or signal. A signal junction gives each approach in turn a green then a yellow, and ends every cycle with an all-red walk phase for pedestrians. `routeDrive` runs A* over lanes and connectors; `routeWalk` follows the pavement and crosses at junctions. Both return a polyline, a length, an estimated time and the number of lights on the way.
+
+### Vehicles
+
+- **`catalog.ts`** describes every vehicle as data: body shape, doors, lids, lamps, performance, paint palette and rarity. `pickVehicle` draws by rarity.
+- **`physics.ts`** is a small rigid-body model. A sub-step loop at 120 Hz applies engine force, brakes, rolling and air drag, and a tyre model per axle with load transfer. The handbrake drops rear grip, so the tail slides; the player gets counter-steer help, AI drivers get none. Suspension is a spring per axis (heave, pitch, roll) driven by acceleration, tuned soft and bouncy. Collisions use oriented boxes, against static colliders and between vehicles, and report an `Impact` with normal and tangent speeds.
+- **`Vehicle`** keeps fuel, health and condition. `hit` turns an impact into damage (scrapes are rate-limited, head-on hits count more, small knocks are ignored below 25 health) and decides the ending: wrecked, burning or exploded, never fire without fuel.
+- **`Driver`** steers AI cars with a pure-pursuit controller along the lane polyline, picks a speed from the road type, curves ahead, the car in front and the light at the stop line, signals before turns and, when hit, waits and rejoins its route.
+- **`VehicleSystem`** spawns parked cars from the map's parking spaces (each space has a stable record, so the same car is there when you come back) and traffic on lanes around the focus point, and despawns them out of range. It resolves collisions, turns impacts into sparks, dents, fire and explosions, and plays engine, skid, horn and siren sounds for the closest vehicles.
+
+### People
+
+`Population` builds residents from the map's homes. Each has a home, maybe a job with hours and work days, favourite places, and maybe a car on a home parking space. `schedule(resident, weekday)` is deterministic: the same weekday always gives the same plan, so routines repeat every week while days differ. Only residents near the player become **actors**: they walk along `routeWalk` (waiting for the walk signal), get into their car with the door animation, drive with a `Driver`, park at the destination and walk in. Residents far away exist only as their schedule, and their parked car is moved between their home and work spaces to match it.
+
+### GPS
+
+`Gps.plan` routes to the waypoint by car or on foot and builds cues from the turns. `update` tracks progress along the route, recalculates after the player strays, and calls out turns at fixed distances. The HUD shows the next turn, distance, time, arrival time and lights left; the map shows both estimates.
 
 ## Rendering: pixel art that doesn't flicker
 
@@ -133,7 +177,10 @@ export class MyScreen extends Screen {
 `npm test` runs Vitest under jsdom. The tests cover:
 
 - city generation and queries,
-- session logic and save sanitising,
+- the road network, junction lights and routing,
+- vehicle catalogue rarity, driving physics, fuel, damage outcomes and repairs,
+- resident schedules, the GPS and the weather chain,
+- session logic and save sanitising (saved vehicles included),
 - persistence,
 - settings merging,
 - data integrity (dialogue graphs, unique ids, default bindings without conflicts).

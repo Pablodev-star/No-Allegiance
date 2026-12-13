@@ -19,7 +19,7 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 - [x] Placeholder city, pixel renderer without shimmer, cut-aways
 - [x] Repository setup: docs, CI and GitHub Pages deploy
 
-## Phase 2: The map ✅ (current)
+## Phase 2: The map ✅
 
 - [x] A hand-laid Solmera Bay with an irregular road network instead of a grid
 - [x] Eleven districts that each look different: town, beach strip, harbour, lighthouse point, island estates, suburbs, highway strip, trailer flats, farms, airfield and a reserved airport site
@@ -28,19 +28,29 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 - [x] Thousands of instanced decorations, fences, utility wires and a layered ground
 - [x] Large plots kept free for the international airport and the hospital
 
-## Phase 3: Driving and city simulation
+## Phase 3: Driving and city simulation ✅ (current)
 
-- Vehicles with arcade handling, damage and radio stations
-- Traffic AI with lanes, lights and reactions
-- Living city: day and night routines, events, weather effects on driving
-- Getting in and out of vehicles, garages
-- Pedestrians with schedules, animation states and a crowd system
-- Character animation: run, jump, climb, fall, ragdoll-lite
+- [x] 26 original vehicles with detailed models, several paint colours each and weighted rarity (two rare supercars)
+- [x] Arcade driving physics with per-wheel suspension, weight transfer, handbrake drifts, tyre smoke and skid marks
+- [x] Automatic lights: headlights, brake and reverse lights, turn signals; sirens on police cars and the ambulance
+- [x] Engine on and off, fuel use, running dry, and refuelling at gas stations by talking to the attendant
+- [x] Vehicle damage: dents, scrapes, crashes, fire and explosions; driver injury; NPC cars repaired after a game day
+- [x] Stealing parked cars, with door animations for everyone who gets in or out; opening trunks and hoods
+- [x] A lane-level road network with working traffic lights, queues and walk signals
+- [x] AI drivers on the same physics as the player
+- [x] Residents with weekly routines (work, shopping, beach, pool, evenings out), many with their own cars
+- [x] GPS navigation for walking and driving, with time, arrival time, traffic lights and turn call-outs
+- [x] Weather: gusty wind, wind-driven rain and litter, thunderstorms with lightning, weather that changes naturally
+
+Radio stations, garages and the character animation work (run, jump, climb, fall, ragdoll-lite) moved to Phase 4.
 
 ## Phase 4: Crime, combat and police
 
 - Melee and ranged combat, cover, lock-on
-- Wanted levels (the HUD stars come alive), police response, chases, escapes
+- Wanted levels (the HUD stars come alive), police response with the Phase 3 police cars, chases, escapes
+- Fighting and robbing pedestrians; car alarms
+- Buying vehicles, garages and radio stations
+- Character animation: run, jump, climb, fall, ragdoll-lite
 - Three families: territory, reputation and turf wars
 - Heists and street crime
 

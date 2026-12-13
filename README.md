@@ -9,7 +9,7 @@
 Solmera Bay, 1987. Three families split the city between them. You just got off the bus with a duffel bag, a debt and no allegiance. Not yet.
 
 [![CI](https://github.com/Pablodev-star/No-Allegiance/actions/workflows/ci.yml/badge.svg)](https://github.com/Pablodev-star/No-Allegiance/actions/workflows/ci.yml)
-![Phase](https://img.shields.io/badge/phase-2%20of%206-ff3e6c)
+![Phase](https://img.shields.io/badge/phase-3%20of%206-ff3e6c)
 ![Status](https://img.shields.io/badge/status-early%20development-ffb347)
 ![Built with](https://img.shields.io/badge/built%20with-three.js%20%C2%B7%20TypeScript%20%C2%B7%20Vite-2ee6c9)
 
@@ -25,10 +25,30 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 
 - **Real 3D, pixel-art output.** The world is rendered in 3D, then shown at a low internal resolution with a pixel-snapped orthographic camera, toon lighting, crisp outlines and ordered dithering. The result looks hand-pixelled and **never shimmers** when the camera moves.
 - **An isometric view you can rotate,** with low-rise streets that rarely hide your character, and a cut-away that opens a window when something does.
-- **A hand-laid city to explore:** eleven districts that each look different, from beach strips and harbours to farms, suburbs and a small airfield, with day and night, five weather types, traffic, boats, neon and rain.
+- **A hand-laid city to explore:** eleven districts that each look different, from beach strips and harbours to farms, suburbs and a small airfield, with day and night, changing weather with storms and wind, boats and neon.
+- **A city that lives on its own:** twenty-six drivable vehicles, traffic that obeys working traffic lights, and hundreds of residents with weekly routines.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 2, the map, is the current one.**
+The project is built in six phases. **Phase 3, driving and the living city, is the current one.**
+
+## Phase 3 highlights
+
+| | |
+|---|---|
+| <img src="docs/screenshots/driving.png" alt="Drifting down the Sunset Strip" /> | <img src="docs/screenshots/night-traffic.png" alt="Traffic lights at night" /> |
+| **Driving.** Arcade handling with exaggerated suspension on every wheel, handbrake drifts with tyre smoke and skid marks, and fuel and damage bars in the HUD. | **Traffic.** Working traffic lights, queues, turn signals, brake lights and headlights. Residents cross at the walk signal. |
+| <img src="docs/screenshots/storm.png" alt="Thunderstorm" /> | <img src="docs/screenshots/gps.png" alt="GPS on the map" /> |
+| **Weather.** Gusty wind that slants the rain and blows litter, thunderstorms with lightning bolts, and weather that changes naturally through the day. | **GPS.** Walking and driving routes with distance, time, arrival time and traffic lights, plus turn call-outs on the HUD. |
+
+- **26 vehicles, all original designs:** compacts, hatchbacks, sedans, wagons, coupés, a muscle car, luxury and sports cars, SUVs, a pickup, a minivan, a panel van, a box truck, a semi with trailers of several sizes (or two at once), a stretch limo, an ice-cream truck, a taxi, an ambulance, two police cars (an SUV and a classic sedan) and two very rare supercars. Each comes in several colours typical of its kind.
+- **Balanced spawns:** everyday cars are almost everything you see. The supercars turn up rarely, parked or driven, and the hypercar is the rarest vehicle in the game.
+- **Detailed models:** shaped bodies, glass, mirrors, round animated wheels, working lights, doors that open when anyone gets in or out, and a trunk and hood you can open (the hypercar shows its engine).
+- **Lights that run themselves:** headlights at night, brake and reverse lights, and turn signals that switch on for a real turn and off when it ends. Police cars and the ambulance have lights and sirens you can switch on.
+- **Fuel:** every car burns fuel while the engine runs, more under power. Run dry and the car rolls to a stop. Gas stations sell fuel by the litre: talk to the attendant and pick how much you can afford.
+- **Damage:** scrapes cost little and crashes cost a lot, depending on both speeds (head-on is worst). A badly damaged car ignores small knocks. When its health runs out, a car is wrecked, catches fire or explodes, depending on the crash and on whether it has fuel. Bad crashes can hurt you, and an explosion nearby can kill you. NPC cars repair themselves a full game day after the last hit; yours never do.
+- **Stealing:** walk up to a parked car and press Interact. There are no alarms or police yet.
+- **Residents with routines:** people leave home, drive to work, park, work their hours, drive back and go to bed. At weekends they head to the beach, the park, the shops or their own pool. Days vary but repeat every week.
+- **AI drivers** use the same physics as you, follow lanes, stop at lights, queue and signal. If you crash into them, they carry on with their day.
 
 ## Phase 2 highlights
 
@@ -76,10 +96,12 @@ All keys can be rebound in **Settings → Controls**. Basic gamepad support cove
 |---|---|---|---|---|
 | Move | `W A S D` / arrows | | Pause | `Esc` / `P` |
 | Sprint / walk | `Shift` / `Alt` | | Map | `M` |
-| Interact (hold for pick-ups) | `E` | | Inventory | `Tab` / `I` |
+| Interact / enter or leave a vehicle | `E` | | Inventory | `Tab` / `I` |
 | Rotate camera | `Q` / `R` | | Journal | `J` |
 | Zoom | Mouse wheel / `+` `-` | | Phone | `T` |
-| Skip cinematic (hold) | `Space` | | | |
+| Skip cinematic (hold) | `Backspace` | | | |
+
+**In a vehicle:** `W` accelerate, `S` brake and reverse, `A` / `D` steer, `Space` handbrake, `H` horn, `X` engine on or off, `L` headlights (auto, on, off), `G` siren and lights on emergency vehicles (hazard lights on everything else). On a gamepad, the triggers accelerate and brake.
 
 Menus: arrows or `WASD` to move, `Enter` to select, `Esc` to go back, `Q` / `E` to switch tabs.
 
@@ -121,8 +143,8 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together.
 | Phase | Focus | Status |
 |---|---|---|
 | 1 | UI and first experience | ✅ |
-| 2 | The map | ✅ **Current** |
-| 3 | Driving and city simulation | ⏳ |
+| 2 | The map | ✅ |
+| 3 | Driving and city simulation | ✅ **Current** |
 | 4 | Crime, combat and police | ⏳ |
 | 5 | Missions, economy, progression and saves | ⏳ |
 | 6 | Expansion, polish, controller support and optimisation | ⏳ |
