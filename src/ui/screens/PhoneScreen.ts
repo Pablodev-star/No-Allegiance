@@ -11,8 +11,12 @@ import { WEATHER_LABELS, type WeatherType } from '@/render/Environment';
 import { formatMoney, formatTime } from '@/core/math';
 import { Storage } from '@/core/Storage';
 import type { InputPress } from '@/core/Input';
+import { BUSINESSES, dailyIncome, payDay } from '@/data/businesses';
+import { MISSIONS, chapterName, type MissionDef } from '@/data/missions';
+import { RANKS, rankOf } from '@/world/missions/MissionRunner';
+import { placeSpot } from '@/world/missions/places';
 
-type AppId = 'home' | 'messages' | 'contacts' | 'camera' | 'photos' | 'bank' | 'weather' | 'jobs' | 'taxi' | 'settings';
+type AppId = 'home' | 'messages' | 'contacts' | 'camera' | 'photos' | 'bank' | 'property' | 'weather' | 'jobs' | 'taxi' | 'settings';
 
 const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] = [
   { id: 'messages', label: 'Messages', icon: 'message', color: '#2ee6c9' },
@@ -21,6 +25,7 @@ const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] 
   { id: 'camera', label: 'Camera', icon: 'camera', color: '#ff3e6c' },
   { id: 'photos', label: 'Photos', icon: 'photo', color: '#ffb347' },
   { id: 'bank', label: 'Bank', icon: 'bank', color: '#8ff07a' },
+  { id: 'property', label: 'Property', icon: 'home', color: '#ff9b5a' },
   { id: 'weather', label: 'Weather', icon: 'sun', color: '#ffd24a' },
   { id: 'taxi', label: 'Taxi', icon: 'car', color: '#ffd24a' },
   { id: 'jobs', label: 'Jobs', icon: 'target', color: '#b18cff' },
@@ -161,17 +166,66 @@ export class PhoneScreen extends Screen {
         break;
       }
       case 'bank': {
-        const earned = s.data.missions.completed.length ? 250 : 0;
+        const d = s.data;
+        const r = rankOf(d.respect ?? 0);
+        const from = RANKS[r.rank].at;
+        const k = r.next === null ? 1 : Math.min(1, ((d.respect ?? 0) - from) / (r.next - from));
+        const owned = Object.keys(d.businesses);
         content = h(
           'div.phone__bank',
           null,
           h('div.eyebrow', { text: 'Bay Federal · Checking' }),
-          h('div.phone__balance.money', { text: formatMoney(s.data.money) }),
-          h('div.phone__tx', null, h('span', { text: 'Opening balance' }), h('span', { text: formatMoney(120) })),
-          earned ? h('div.phone__tx', null, h('span', { text: 'Cash reward' }), h('span.money', { text: `+${formatMoney(earned)}` })) : null,
-          h('div.phone__tx', null, h('span', { text: 'Found on the street' }), h('span.money', { text: `+${formatMoney(Math.max(0, s.data.money - 120 - earned))}` })),
-          h('div.phone__locked', null, icon('lock'), 'Transfers, loans and investments open in Phase 5.'),
+          h('div.phone__balance.money', { text: formatMoney(d.money) }),
+          h('div.phone__rank', null, h('div.phone__tx', null, h('span', { text: 'Street rank' }), h('strong', { text: r.name })), h('div.phone__bar', null, h('i', { style: { width: `${Math.round(k * 100)}%` } })), h('small', { text: r.next === null ? `${d.respect ?? 0} respect · top rank` : `${d.respect ?? 0} / ${r.next} respect` })),
+          h('div.phone__tx', null, h('span', { text: 'Business income' }), h('span.money', { text: `${formatMoney(dailyIncome(d.businesses))} / day` })),
+          h('div.phone__tx', null, h('span', { text: 'Properties' }), h('span', { text: `${owned.length} / ${BUSINESSES.length}` })),
+          h('div.phone__tx', null, h('span', { text: 'Jobs done' }), h('span', { text: String(d.missions.completed.length) })),
         );
+        break;
+      }
+      case 'property': {
+        const list = h('div.phone__list');
+        const d = s.data;
+        const done = d.missions.completed;
+        const open = BUSINESSES.filter((b) => done.includes(b.after) || d.businesses[b.id] !== undefined);
+        list.append(h('div.phone__note', { text: open.length ? 'Each property pays its takings every morning at 6:00.' : 'Nothing on the market for someone like you. Yet. Keep working.' }));
+        for (const b of open) {
+          const mine = d.businesses[b.id] !== undefined;
+          const item = h(
+            'div.phone__prop',
+            { class: { 'is-owned': mine } },
+            h('div.phone__contact-name', { text: b.name }),
+            h('small', { text: b.blurb }),
+            h('div.phone__tx', null, h('span', { text: mine ? 'Owned' : formatMoney(b.price) }), h('span.money', { text: `+${formatMoney(b.income)} / day` })),
+          );
+          const row = h('div.phone__prop-actions');
+          const where = h('button.btn.btn--small', { attrs: { type: 'button' } }, icon('pin'), 'Show on map');
+          focusable(where);
+          where.addEventListener('click', () => {
+            const sp = placeSpot(app.city, b.place);
+            s.setWaypoint({ x: sp.x, z: sp.z });
+            app.audio.play('select');
+            app.notify.toast({ kind: 'info', title: b.name, body: 'Waypoint set', icon: 'pin', duration: 2 });
+          });
+          row.append(where);
+          if (!mine) {
+            const buy = h('button.btn.btn--small.btn--primary', { attrs: { type: 'button', disabled: d.money < b.price || !!app.sandbox?.missions.active } }, icon('money'), 'Buy');
+            focusable(buy);
+            buy.addEventListener('click', () => {
+              if (d.money < b.price || d.businesses[b.id] !== undefined || app.sandbox?.missions.active) return;
+              s.addMoney(-b.price);
+              d.businesses[b.id] = payDay(d.clock);
+              app.audio.play('buy');
+              app.notify.toast({ kind: 'money', title: `-${formatMoney(b.price)}`, body: `${b.name} is yours`, icon: 'home' });
+              if (app.canSave && app.settings.gameplay.autosave) app.saveGame('auto', false);
+              this.show('property');
+            });
+            row.append(buy);
+          }
+          item.append(row);
+          list.append(item);
+        }
+        content = list;
         break;
       }
       case 'weather': {
@@ -184,7 +238,7 @@ export class PhoneScreen extends Screen {
           null,
           h('div.phone__weather-now', null, icon(ICON[w], 'phone__weather-icon'), h('div', null, h('div.phone__temp', { text: `${temp}°` }), h('div', { text: WEATHER_LABELS[w] }))),
           h('div.phone__forecast', null, ...['+3h', '+6h', '+9h', '+12h'].map((t, i) => h('div', null, h('small', { text: t }), icon(i % 2 ? 'cloud' : ICON[w]), h('span', { text: `${temp - i}°` })))),
-          h('div.phone__note', { text: 'Solmera Bay Weather Service. Forecasts are approximate — dynamic weather arrives in Phase 2.' }),
+          h('div.phone__note', { text: 'Solmera Bay Weather Service. Forecasts are approximate.' }),
         );
         break;
       }
@@ -194,9 +248,44 @@ export class PhoneScreen extends Screen {
         this.refreshTaxi();
         break;
       }
-      case 'jobs':
-        content = h('div.phone__locked.phone__locked--big', null, icon('lock'), h('div', { text: 'No jobs available yet.' }), h('small', { text: 'Contracts, side hustles and crew requests arrive in Phase 5.' }));
+      case 'jobs': {
+        const list = h('div.phone__list');
+        const d = s.data;
+        const done = d.missions.completed;
+        const active = app.sandbox?.missions.active ?? null;
+        const avail = MISSIONS.filter((m) => !done.includes(m.id) && (m.after ?? []).every((x) => done.includes(x)));
+        const row = (m: MissionDef) => {
+          const tag = m.type === 'main' ? chapterName(m.chapter) : 'Side job';
+          const hours = m.hours ? ` · ${String(m.hours[0]).padStart(2, '0')}:00–${String(m.hours[1]).padStart(2, '0')}:00` : '';
+          const item = h(
+            'div.phone__prop',
+            { class: { 'is-owned': active?.id === m.id } },
+            h('div.eyebrow', { text: `${tag}${hours}` }),
+            h('div.phone__contact-name', { text: m.title }),
+            h('small', { text: m.description }),
+            h('div.phone__tx', null, h('span', { text: active?.id === m.id ? 'In progress' : m.start === 'phone' ? 'Wait for the call' : `Meet ${SPEAKERS[m.giver]?.name ?? m.giver}` }), h('span.money', { text: `+${formatMoney(m.reward)}` })),
+          );
+          if (m.start !== 'phone' && active?.id !== m.id) {
+            const where = h('button.btn.btn--small', { attrs: { type: 'button' } }, icon('pin'), 'Show on map');
+            focusable(where);
+            where.addEventListener('click', () => {
+              const sp = placeSpot(app.city, m.start as Exclude<MissionDef['start'], 'phone'>);
+              s.setWaypoint({ x: sp.x, z: sp.z });
+              app.audio.play('select');
+              app.notify.toast({ kind: 'info', title: m.title, body: 'Waypoint set', icon: 'pin', duration: 2 });
+            });
+            item.append(h('div.phone__prop-actions', null, where));
+          }
+          return item;
+        };
+        const main = avail.filter((m) => m.type === 'main');
+        const side = avail.filter((m) => m.type === 'side');
+        if (!main.length && !side.length) list.append(h('div.phone__empty', { text: 'Nothing on the board right now.' }));
+        if (main.length) list.append(h('div.eyebrow', { text: 'Story' }), ...main.map(row));
+        if (side.length) list.append(h('div.eyebrow', { text: 'Side jobs' }), ...side.map(row));
+        content = list;
         break;
+      }
       case 'settings': {
         const list = h('div.phone__list');
         for (const wp of WALLPAPERS) {
