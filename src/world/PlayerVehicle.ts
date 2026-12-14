@@ -674,6 +674,21 @@ export class PlayerVehicle {
     this.session.data.stats.driven += v.speed * dt;
   }
 
+  /** Straight into the driver's seat (a mission restarting with you at the wheel). */
+  seat(v: Vehicle): void {
+    if (this.phase !== 'foot') return;
+    this.car = v;
+    this.door = 0;
+    v.occupant = 'player';
+    this.claim(v);
+    if (v.spec.cls === 'moto') this.mountK = 1;
+    else this.host.setVisible(false);
+    this.phase = 'drive';
+    if (!v.engineOn) v.setEngine(true);
+    this.host.pos.set(v.body.x, 0, v.body.z);
+    this.app.bus.emit('vehicle:enter', v.spec.id);
+  }
+
   /** A vehicle bought at the lot: parked where it's handed over, full tank, yours. */
   deliver(spec: VehicleSpec, paint: { primary: number; secondary: number }, x: number, z: number, yaw: number): Vehicle {
     const v = new Vehicle(spec, paint, x, z, yaw, 1);

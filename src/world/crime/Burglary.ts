@@ -393,6 +393,7 @@ export class Burglary {
     const s = this.session;
     s.addMoney(j.total);
     s.data.stats.burglaries++;
+    this.app.bus.emit('crime:burgled', { si: j.home.si, x: j.home.step.x, z: j.home.step.z, total: j.total });
     this.app.audio.play('money');
     this.app.notify.toast({ kind: 'money', title: `+${formatMoney(j.total)}`, body: `Fenced ${j.haul.length} item${j.haul.length === 1 ? '' : 's'} from the ${KIND_NAME[j.home.s.kind] ?? 'house'}`, icon: 'bag' });
     if (this.app.canSave) setTimeout(() => this.app.saveGame('auto', true), 400);

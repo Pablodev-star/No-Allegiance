@@ -18,7 +18,7 @@ export const TUTORIALS: TutorialDef[] = [
   { id: 'move', title: 'Getting Around', body: 'Use {moveUp} {moveLeft} {moveDown} {moveRight} to walk around Solmera Bay.', completeOn: 'tut:moved' },
   { id: 'sprint', title: 'Sprinting', body: 'Hold {sprint} while moving to sprint. Watch your stamina bar under the minimap.', completeOn: 'tut:sprinted', highlight: '.hud-vitals' },
   { id: 'camera', title: 'Camera', body: 'Press {cameraLeft} / {cameraRight} to rotate the view. Use {zoomIn} / {zoomOut} to zoom.', completeOn: 'tut:camera' },
-  { id: 'talk', title: 'Talking', body: 'Walk up to Marisol (the marker by the taco truck) and press {interact} to talk.', completeOn: 'dialogue:start', highlight: '.hud-objective' },
+  { id: 'talk', title: 'Talking', body: 'Walk up to someone with a marker and press {interact} to talk.', completeOn: 'dialogue:start', highlight: '.hud-objective' },
   { id: 'objectives', title: 'Objectives', body: 'Your current objective is always shown on the right. Markers point the way on the minimap.', completeOn: 'never', timeout: 8, highlight: '.hud-objective' },
   { id: 'pickup', title: 'Picking Up', body: 'Hold {interact} near an item to pick it up.', completeOn: 'item:pickup' },
   { id: 'inventory', title: 'Inventory', body: 'Press {inventory} to check what you are carrying.', completeOn: 'hub:inventory' },

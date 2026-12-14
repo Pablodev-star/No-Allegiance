@@ -1,3 +1,4 @@
+import { chapterName } from '@/data/missions';
 import { ITEMS } from '@/data/items';
 import { h } from '../core/dom';
 import { icon } from '../components/icons';
@@ -244,8 +245,8 @@ export class HUD {
     const key = m && o ? `${m.id}:${o.id}` : 'none';
     if (key !== this.objKey) {
       this.objKey = key;
-      this.objTitle.textContent = m ? `${m.chapter} · ${m.title}` : 'Free Roam';
-      this.objText.textContent = o ? o.text : 'Explore Solmera Bay. New missions arrive in Phase 5.';
+      this.objTitle.textContent = m ? `${m.type === 'main' ? chapterName(m.chapter) : 'Side job'} · ${m.title}` : 'Free Roam';
+      this.objText.textContent = o ? o.text : 'Explore Solmera Bay. Yellow markers are jobs: walk up and talk.';
       this.objective.classList.remove('is-new');
       void this.objective.offsetWidth;
       this.objective.classList.add('is-new');
@@ -253,8 +254,9 @@ export class HUD {
     if (o?.target) {
       const dist = Math.hypot(o.target.x - sb.position.x, o.target.z - sb.position.z);
       const imperial = app.settings.gameplay.units === 'imperial';
-      this.objDist.textContent = imperial ? `${Math.round(dist * 3.281)} ft` : `${Math.round(dist)} m`;
-    } else this.objDist.textContent = '';
+      const d = imperial ? `${Math.round(dist * 3.281)} ft` : `${Math.round(dist)} m`;
+      this.objDist.textContent = o.extra ? `${d} · ${o.extra}` : d;
+    } else this.objDist.textContent = o?.extra ?? '';
 
     const unread = s.unreadMessages;
     this.phoneBadge.textContent = unread ? String(unread) : '';

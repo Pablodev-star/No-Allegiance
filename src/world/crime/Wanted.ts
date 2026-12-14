@@ -191,6 +191,19 @@ export class Wanted {
     if (this.stars !== prev) this.events.changed?.(this.stars, prev);
   }
 
+  /** A story beat sets the stars directly (the police already know where you are). */
+  force(n: number, x: number, z: number): void {
+    const prev = this.stars;
+    this.cap = Math.max(this.cap, Math.min(5, n));
+    this.stars = Math.max(this.stars, Math.min(5, n));
+    this.score = Math.max(this.score, n * 2.5);
+    this.lkp.x = x;
+    this.lkp.z = z;
+    this.unseen = 0;
+    this.seen = true;
+    if (this.stars !== prev) this.events.changed?.(this.stars, prev);
+  }
+
   /** The police can see the player at (x, z) in `car` (or on foot). */
   spotted(x: number, z: number, car: unknown): void {
     this.seen = true;

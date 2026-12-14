@@ -1,3 +1,4 @@
+import { chapterName } from '@/data/missions';
 import { h } from '../core/dom';
 import { Screen } from '../core/Screen';
 import { button, hintBar, meter } from '../components';
@@ -80,8 +81,8 @@ export class PauseScreen extends Screen {
       h(
         'div.status__mission',
         null,
-        h('div.eyebrow', { text: m ? `${m.chapter} · Current mission` : 'Free roam' }),
-        h('div.status__mission-title', { text: m ? m.title : 'Explore Solmera Bay' }),
+        h('div.eyebrow', { text: m ? `${m.type === 'main' ? chapterName(m.chapter) : 'Side job'} · Current mission` : 'Free roam' }),
+        h('div.status__mission-title', { text: m ? m.title : s.missionTitle }),
         o ? h('div.status__objective', null, icon('target'), h('span', { text: o.text })) : null,
       ),
     );
