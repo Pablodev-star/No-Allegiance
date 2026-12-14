@@ -1,4 +1,6 @@
 import { chapterName } from '@/data/missions';
+import { dailyIncome } from '@/data/businesses';
+import { rankOf } from '@/world/missions/MissionRunner';
 import { h } from '../core/dom';
 import { Screen } from '../core/Screen';
 import { button, hintBar, meter } from '../components';
@@ -72,6 +74,8 @@ export class PauseScreen extends Screen {
         'div.status__grid',
         null,
         h('div.stat', null, h('span.stat__k', { text: 'Cash' }), h('span.stat__v.money', { text: formatMoney(d.money) })),
+        h('div.stat', null, h('span.stat__k', { text: 'Rank' }), h('span.stat__v', { text: `${rankOf(d.respect ?? 0).name} · ${d.respect ?? 0}` })),
+        h('div.stat', null, h('span.stat__k', { text: 'Income' }), h('span.stat__v.money', { text: `${formatMoney(dailyIncome(d.businesses))}/day` })),
         h('div.stat', null, h('span.stat__k', { text: 'Played' }), h('span.stat__v', { text: formatDuration(d.playTime) })),
         h('div.stat', null, h('span.stat__k', { text: 'Location' }), h('span.stat__v', { style: { color: district.color }, text: district.name })),
         h('div.stat', null, h('span.stat__k', { text: 'Time' }), h('span.stat__v', { text: `${formatTime(d.clock, !app.settings.gameplay.clock24h)} · ${WEATHER_LABELS[app.env.weather]}` })),

@@ -11,6 +11,7 @@ import { PLACE_NAMES, placeSpot } from '@/world/missions/places';
 import { StealthArea } from '@/world/missions/Stealth';
 import { PrisonLevel, VaultLevel, type LevelHost } from '@/world/missions/levels';
 import { rankOf } from '@/world/missions/MissionRunner';
+import { BUSINESSES, businessById, collectIncome, dailyIncome, payDay } from '@/data/businesses';
 
 // jsdom has no 2D canvas: character faces and markers draw into a stub.
 HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
@@ -218,5 +219,28 @@ describe('stealth', () => {
       [-150, 820],
     ])
       for (let dx = -40; dx <= 40; dx += 10) for (let dz = -40; dz <= 40; dz += 10) expect(query.walkable(x + dx, z + dz)).toBe(false);
+  });
+});
+
+describe('businesses', () => {
+  it('are unlocked by real missions and stand on known places', () => {
+    for (const b of BUSINESSES) {
+      expect(missionById(b.after), b.id).toBeTruthy();
+      if (typeof b.place === 'string') expect(PLACE_NAMES, b.id).toContain(b.place);
+      expect(b.price).toBeGreaterThan(b.income * 8);
+    }
+    expect(new Set(BUSINESSES.map((b) => b.id)).size).toBe(BUSINESSES.length);
+  });
+
+  it('pay every morning, at most three missed days at once', () => {
+    const owned: Record<string, number> = { diner: payDay(8 * 60) };
+    // Same day: nothing.
+    expect(collectIncome(owned, 20 * 60)).toBe(0);
+    // Next morning at 06:00.
+    expect(collectIncome(owned, 24 * 60 + 6 * 60)).toBe(businessById('diner')!.income);
+    expect(collectIncome(owned, 24 * 60 + 9 * 60)).toBe(0);
+    // A week later only three days are paid.
+    expect(collectIncome(owned, 8 * 1440 + 7 * 60)).toBe(3 * businessById('diner')!.income);
+    expect(dailyIncome({ diner: 0, pizza: 0 })).toBe(businessById('diner')!.income + businessById('pizza')!.income);
   });
 });

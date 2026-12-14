@@ -4,6 +4,7 @@ import type { GameSession } from '@/world/GameSession';
 import type { Interactable, Sandbox } from '@/world/Sandbox';
 import { CHAPTERS, MISSIONS, chapterName, missionById, type MissionDef, type PlaceRef } from '@/data/missions';
 import { formatMoney } from '@/core/math';
+import { collectIncome } from '@/data/businesses';
 import { VEHICLE_BY_ID, pickPaint, vehicleName } from '@/world/vehicles/catalog';
 import { Vehicle } from '@/world/vehicles/Vehicle';
 import { pointAt } from '@/world/roads/RoadNet';
@@ -58,6 +59,7 @@ export class MissionRunner implements MissionCtx {
   readonly cars = new Map<string, Vehicle>();
   private npcs = new Map<string, { root: THREE.Object3D; at: THREE.Vector3 }>();
   private castModels = new Map<string, THREE.Object3D>();
+  private incomeT = 0;
   private markers = new Map<string, { g: THREE.Group; it: Interactable; at: THREE.Vector3 }>();
   private def: MissionDef | null = null;
   private stepIdx = 0;
@@ -298,6 +300,16 @@ export class MissionRunner implements MissionCtx {
 
   update(dt: number): void {
     this.refresh -= dt;
+    // Businesses pay out every morning.
+    this.incomeT -= dt;
+    if (this.incomeT <= 0) {
+      this.incomeT = 1;
+      const got = collectIncome(this.s.data.businesses, this.s.data.clock);
+      if (got > 0) {
+        this.s.addMoney(got);
+        this.app.notify.toast({ kind: 'money', title: `+${formatMoney(got)}`, body: "Your businesses' takings", icon: 'home', duration: 4 });
+      }
+    }
     if (this.refresh <= 0) {
       this.refresh = 0.5;
       this.syncMarkers();
