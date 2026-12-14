@@ -762,6 +762,7 @@ export class VehicleSystem {
     });
     const L = v.lightLevels(this.blink < 0.4, this.sirenPhase);
     for (const k in L) view.setLight(k as never, L[k]);
+    if (view.cargoRev !== v.trunkRev) view.setCargo(v.trunk, v.trunkRev);
     view.update(dt, b.wheels.map((w) => w.spin));
     view.root.visible = v.submerged < 0.98;
     if (view.bike) {

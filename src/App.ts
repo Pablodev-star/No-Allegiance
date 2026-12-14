@@ -59,6 +59,8 @@ export class App {
   hud!: HUD;
   tutorial!: TutorialManager;
   city!: CityData;
+  /** Set when you are arrested: what survives the reload (trunk contents). */
+  arrestCarry: { trunks: Record<string, { id: string; qty: number }[]> } | null = null;
   cityQuery!: CityQuery;
   cityScene!: CityScene;
   world!: World;

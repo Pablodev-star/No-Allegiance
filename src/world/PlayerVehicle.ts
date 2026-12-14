@@ -8,6 +8,9 @@ import type { CrimeKind } from './crime/Wanted';
 import type { VehicleSystem } from './vehicles/VehicleSystem';
 import type { HitResult } from './vehicles/Vehicle';
 import { clamp } from '@/core/math';
+import { trunkSlots } from '@/data/trunk';
+
+const newUid = (): string => Math.random().toString(36).slice(2, 10);
 
 /** What the driving controller needs from the on-foot player. */
 export interface DriverHost {
@@ -25,6 +28,8 @@ export interface DriverHost {
   crime(kind: CrimeKind, x: number, z: number, bonus?: number): void;
   /** Plays a one-shot move on the player's character. */
   act(kind: 'grab'): void;
+  /** Opens the trunk screen for this car; `done` when it closes. */
+  openTrunk(v: Vehicle, done: () => void): void;
 }
 
 /** Most a car can be moving and still be carjacked (m/s). */
@@ -111,7 +116,7 @@ export class PlayerVehicle {
       verb: 'Open',
       label: 'Trunk',
       enabled: () => this.phase === 'foot' && !!this.near?.view?.hasTrunk,
-      onInteract: () => this.toggleLid('trunk'),
+      onInteract: () => this.useTrunk(),
     };
     this.pumps = app.city.parking.filter((p) => p.kind === 'fuel').map((p) => ({ x: p.x, z: p.z }));
     this.pumpIt = {
@@ -205,11 +210,24 @@ export class PlayerVehicle {
     if (v.view?.hasTrunk) {
       const z = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? v.body.hd + 0.6 : -v.body.hd - 0.6;
       local(v, 0, z, this.trunkIt.position);
-      this.trunkIt.verb = v.view.lidOpen('trunk') ? 'Close' : 'Open';
+      this.trunkIt.verb = v.playerOwned && trunkSlots(v.spec) > 0 ? 'Store' : v.view.lidOpen('trunk') ? 'Close' : 'Open';
       this.trunkIt.label = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? 'Front Trunk' : 'Trunk';
       out.push(this.trunkIt);
     }
     return out;
+  }
+
+  /** Your own car's trunk opens a storage screen; anyone else's just pops the lid. */
+  private useTrunk(): void {
+    const v = this.near;
+    if (!v?.view) return;
+    if (!v.playerOwned || trunkSlots(v.spec) <= 0) return this.toggleLid('trunk');
+    v.view.openLid('trunk', true);
+    this.app.audio.play('hatch');
+    this.host.openTrunk(v, () => {
+      v.view?.openLid('trunk', false);
+      this.app.audio.play('hatch', { pitch: 0.85 });
+    });
   }
 
   private toggleLid(kind: 'hood' | 'trunk'): void {
@@ -569,9 +587,9 @@ export class PlayerVehicle {
     const v = new Vehicle(spec, paint, x, z, yaw, 1);
     v.body.y = this.app.cityQuery.groundY(x, z);
     this.sys.add(v);
-    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== v);
-    while (owned.length >= MAX_OWNED) owned.shift()!.playerOwned = false;
+    this.makeRoom(v);
     v.playerOwned = true;
+    v.uid ||= newUid();
     return v;
   }
 
@@ -582,13 +600,23 @@ export class PlayerVehicle {
     this.healthWarned = v.health < LOW_HEALTH;
     if (v.playerOwned) return;
     v.playerOwned = true;
+    v.uid ||= newUid();
     this.app.world.population.carTaken(v);
     v.owner = -1;
     this.sys.drivers.delete(v);
-    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== v);
+    this.makeRoom(v);
+  }
+
+  /** Keeps only the newest few cars; the one dropped is the oldest with the emptiest trunk. */
+  private makeRoom(keep: Vehicle): void {
+    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== keep);
     while (owned.length >= MAX_OWNED) {
+      owned.sort((a, b) => a.trunk.length - b.trunk.length);
       const old = owned.shift()!;
+      if (old.trunk.length) this.app.notify.toast({ kind: 'warning', title: 'You lost a car', body: 'Whatever was in its trunk went with it.', icon: 'car' });
       old.playerOwned = false;
+      old.trunk = [];
+      old.trunkRev++;
     }
   }
 
@@ -610,6 +638,11 @@ export class PlayerVehicle {
   }
 
   private onExplosion(v: Vehicle, x: number, z: number): void {
+    if (v.playerOwned && v.trunk.length) {
+      v.trunk = [];
+      v.trunkRev++;
+      this.app.notify.toast({ kind: 'error', title: 'Your car blew up', body: 'Everything in the trunk is gone.', icon: 'car' });
+    }
     const inside = v === this.car && this.phase !== 'foot';
     if (inside) {
       this.host.hurt(999, 'explosion');
@@ -674,6 +707,9 @@ export class PlayerVehicle {
       v.fuel = sv.fuel * spec.fuel.cap;
       v.health = sv.health;
       v.playerOwned = true;
+      v.uid = sv.uid || newUid();
+      v.trunk = this.app.arrestCarry?.trunks[v.uid] ?? sv.trunk ?? [];
+      v.trunkRev++;
       if (sv.condition !== 'ok') v.setCondition(sv.condition);
       v.body.y = this.app.cityQuery.groundY(sv.x, sv.z);
       this.sys.add(v);
@@ -704,7 +740,16 @@ export class PlayerVehicle {
         health: v.health,
         condition: v.condition,
         driving: v === this.car && this.phase === 'drive',
+        uid: v.uid || (v.uid = newUid()),
+        trunk: v.trunk.map((s) => ({ ...s })),
       }));
+  }
+
+  /** What every car of yours is carrying, by id (kept through an arrest). */
+  trunkSnapshot(): Record<string, { id: string; qty: number }[]> {
+    const out: Record<string, { id: string; qty: number }[]> = {};
+    for (const v of this.sys.vehicles) if (v.playerOwned && v.uid && v.trunk.length && v.condition !== 'exploded' && v.condition !== 'sunk') out[v.uid] = v.trunk.map((s) => ({ ...s }));
+    return out;
   }
 
   dispose(): void {

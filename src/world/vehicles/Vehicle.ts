@@ -2,6 +2,7 @@ import type { VehicleSpec } from './catalog';
 import { makeBody, NO_CONTROLS, forwardSpeed, speedOf, type Body, type Controls, type Impact } from './physics';
 import { modelWheels } from './wheels';
 import type { VehicleView } from '@/render/vehicles/VehicleView';
+import type { ItemStack } from '@/data/items';
 
 /** Lifecycle of a damaged vehicle. */
 export type Condition = 'ok' | 'wrecked' | 'burning' | 'exploded' | 'sunk';
@@ -47,6 +48,12 @@ export class Vehicle {
   lastHit = -Infinity;
   /** Owned by the player (kept in the world and in saves). */
   playerOwned = false;
+  /** Stable id of a player's car, so a trunk survives a reload. */
+  uid = '';
+  /** What the player left in the trunk. */
+  trunk: ItemStack[] = [];
+  /** Bumped whenever the trunk changes, so the view knows to redraw its load. */
+  trunkRev = 0;
   /** Resident who owns the car, or −1. */
   owner = -1;
   /** Parking space it was spawned on (−1 once it has moved away). */

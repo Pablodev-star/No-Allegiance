@@ -34,6 +34,8 @@ import { Interiors, type Shop } from './interiors/Interiors';
 import { clockText, type StockItem } from './interiors/shops';
 import { shopDialogue } from '@/data/dialogues';
 import { ShopScreen, type ShopEntry } from '@/ui/screens/ShopScreen';
+import { TrunkScreen } from '@/ui/screens/TrunkScreen';
+import { BAG_SLOTS, canStore, confiscate, transfer, trunkSlots } from '@/data/trunk';
 import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
 import { weaponMesh } from '@/render/WeaponModels';
 import { VehicleView } from '@/render/vehicles/VehicleView';
@@ -84,6 +86,9 @@ export class Sandbox {
   private regenTimer = 0;
   private offs: (() => void)[] = [];
   dialogueOpen = false;
+  /** A docked screen is up: the camera lifts the scene above it. */
+  private liftWant = false;
+  private lift = 0;
   private cutPoint = new THREE.Vector3();
   private cutAmount = 0;
   private occluded = false;
@@ -161,6 +166,7 @@ export class Sandbox {
       shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k)),
       refuel: (car) => this.refuel(car),
       lockpick: (v, done) => this.startLock(v, done),
+      openTrunk: (v, done) => this.openTrunk(v, done),
       crime: (kind, x, z, bonus) => this.crime(kind, x, z, undefined, bonus),
       act: (k) => this.player.play(k),
     });
@@ -519,6 +525,47 @@ export class Sandbox {
       this.app.notify.toast({ kind: 'info', title: 'Welcome back', body: s.missionTitle, icon: 'home' });
     }
     this.district = '';
+    // Back from a night in the cells: the bag is gone, the trunks are not.
+    const carry = this.app.arrestCarry;
+    if (carry) {
+      this.app.arrestCarry = null;
+      s.data.inventory = confiscate(s.data.inventory);
+      s.data.equipped = 'fists';
+      this.combat.equip('fists', true);
+      s.events.emit('inventory', { stacks: s.data.inventory });
+      const kept = Object.keys(carry.trunks).length > 0;
+      setTimeout(() => this.app.notify.toast({ kind: 'warning', title: 'Belongings confiscated', body: kept ? 'The police kept your bag. What was in your cars\' trunks is safe.' : 'The police kept everything you were carrying.', icon: 'lock' }), 1200);
+    }
+  }
+
+  /** The trunk screen for one of your cars. */
+  private openTrunk(v: Vehicle, done: () => void): void {
+    const s = this.session;
+    const slots = trunkSlots(v.spec);
+    this.dialogueOpen = true;
+    this.liftWant = true;
+    this.app.screens.push(
+      new TrunkScreen({
+        car: vehicleName(v.spec),
+        slots,
+        bagSlots: BAG_SLOTS,
+        bag: () => s.data.inventory,
+        trunk: () => v.trunk,
+        move: (dir, id, qty) => {
+          const n = dir === 'in' ? (canStore(id) ? transfer(s.data.inventory, v.trunk, id, qty, slots) : 0) : transfer(v.trunk, s.data.inventory, id, qty, BAG_SLOTS);
+          if (!n) return 0;
+          v.trunkRev++;
+          if (!s.data.inventory.some((x) => x.id === s.data.equipped)) this.combat.equip('fists', true);
+          s.events.emit('inventory', { stacks: s.data.inventory });
+          return n;
+        },
+        onClose: () => {
+          this.dialogueOpen = false;
+          this.liftWant = false;
+          done();
+        },
+      }),
+    );
   }
 
   // ----------------------------------------------------------------- input
@@ -705,8 +752,12 @@ export class Sandbox {
       if (ll > lim) this.camLead.multiplyScalar(lim / ll);
       zoom *= 1 + Math.min(0.55, sp / 55);
     } else this.camLead.multiplyScalar(1 - damp(3, dt));
-    const fx = this.pos.x + this.camLead.x;
-    const fz = this.pos.z + this.camLead.y;
+    // A screen docked at the bottom (the trunk): nudge the view so the car stays in sight above it.
+    this.lift += ((this.liftWant ? 1 : 0) - this.lift) * damp(5, dt);
+    const lf = this.lift * rig.viewHeight * 0.27;
+    const ld = rig.screenToWorldDir(0, -1);
+    const fx = this.pos.x + this.camLead.x + ld.x * lf;
+    const fz = this.pos.z + this.camLead.y + ld.y * lf;
     const k = damp(this.drive.driving ? Math.max(smooth, 6) : smooth, dt);
     rig.target.x += (fx - rig.target.x) * k;
     rig.target.z += (fz - rig.target.z) * k;
@@ -921,7 +972,9 @@ export class Sandbox {
     this.robbery.abort();
     const latest = app.saves.latest();
     if (latest) {
-      // Everything since the last save is lost (stolen cars and cash included).
+      // Everything since the last save is lost (stolen cars and cash included),
+      // and the bag is emptied, but what sits in your cars' trunks stays there.
+      app.arrestCarry = { trunks: this.drive.trunkSnapshot() };
       this.bustT = 0.01;
       setTimeout(() => app.loadGame(latest.slot), 0);
       return;
