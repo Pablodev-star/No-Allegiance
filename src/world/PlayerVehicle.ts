@@ -139,6 +139,19 @@ export class PlayerVehicle {
   get sys(): VehicleSystem {
     return this.app.world.vehicles;
   }
+  /** 0 standing beside a bike … 1 in the saddle (mount and dismount animation). */
+  mountK = 0;
+
+  /** Where the player steps off a bike to. */
+  get dismountAt(): THREE.Vector3 {
+    return this.from;
+  }
+
+  /** The bike the player is on, getting on or getting off. */
+  get bike(): Vehicle | null {
+    return this.phase !== 'foot' && this.car?.spec.cls === 'moto' ? this.car : null;
+  }
+
   get driving(): boolean {
     return this.phase === 'drive' && !!this.car;
   }
@@ -173,11 +186,12 @@ export class PlayerVehicle {
     this.near = v;
     if (!v) return out;
     const jack = v.occupant === 'ai';
-    const enterable = v.drivable && (!v.engineOn || v.playerOwned || jack) && v.spec.doors.length > 0;
+    const enterable = v.drivable && (!v.engineOn || v.playerOwned || jack) && (v.spec.doors.length > 0 || v.spec.cls === 'moto');
     if (enterable) {
       const d = jack ? 0 : this.nearestDoor(v);
       this.doorPoint(v, d, this.enterIt.position);
-      this.enterIt.verb = jack ? 'Carjack' : v.playerOwned || this.unlocked.has(v) ? 'Get in' : 'Steal';
+      const bike = v.spec.cls === 'moto';
+      this.enterIt.verb = jack ? (bike ? 'Knock off' : 'Carjack') : v.playerOwned || this.unlocked.has(v) ? (bike ? 'Ride' : 'Get in') : 'Steal';
       this.enterIt.label = vehicleName(v.spec);
       out.push(this.enterIt);
     }
@@ -291,6 +305,7 @@ export class PlayerVehicle {
     this.host.setVisible(true);
     this.phase = 'foot';
     this.car = null;
+    this.mountK = 0;
     if (water) {
       this.host.hurt(8, 'water');
       this.app.notify.toast({ kind: 'warning', title: 'The car went under', body: 'You swam back to shore.' });
@@ -417,6 +432,22 @@ export class PlayerVehicle {
       }
       return;
     }
+    const bike = v.spec.cls === 'moto';
+    if (bike) {
+      // Swing a leg over: up onto the saddle in half a second.
+      this.mountK = clamp(t / 0.5, 0, 1);
+      if (t > 0.3 && v.occupant !== 'player') {
+        v.occupant = 'player';
+        this.claim(v);
+      }
+      if (t > 0.55) {
+        this.mountK = 1;
+        this.phase = 'drive';
+        if (!v.engineOn && v.setEngine(true)) this.app.audio.play('engineStart', { pitch: 1.4 });
+        this.app.bus.emit('vehicle:enter', v.spec.id);
+      }
+      return;
+    }
     if (t > 0.42 && v.occupant !== 'player') {
       v.occupant = 'player';
       this.host.setVisible(false);
@@ -436,6 +467,24 @@ export class PlayerVehicle {
 
   private updateExit(dt: number, v: Vehicle): void {
     this.t += dt;
+    if (v.spec.cls === 'moto') {
+      // Kickstand down, leg over, step off.
+      if (this.t < dt * 1.5) {
+        const out = this.exitSpot(v);
+        this.from.set(out.x, 0, out.z);
+      }
+      this.mountK = clamp(1 - this.t / 0.45, 0, 1);
+      if (this.t > 0.45) {
+        v.occupant = null;
+        this.host.pos.set(this.from.x, 0, this.from.z);
+        this.host.heading = v.body.yaw;
+        this.mountK = 0;
+        this.phase = 'foot';
+        this.car = null;
+        this.app.bus.emit('vehicle:exit', v.spec.id);
+      }
+      return;
+    }
     if (this.t > 0.3 && v.occupant === 'player') {
       v.occupant = null;
       const out = this.exitSpot(v);

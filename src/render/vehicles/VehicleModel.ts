@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildMoto } from './MotoModel';
 import { VBuilder, rgb, shade, LK, type RGB, type V3 } from './VBuilder';
 import type { VehicleSpec, LampSpec, DoorSpec, LidSpec } from '@/world/vehicles/catalog';
 
@@ -810,6 +811,6 @@ const cache = new Map<string, ModelGeo>();
 /** Template geometry for a model, built once and cloned per vehicle. */
 export function modelGeo(spec: VehicleSpec): ModelGeo {
   let m = cache.get(spec.id);
-  if (!m) cache.set(spec.id, (m = buildModel(spec)));
+  if (!m) cache.set(spec.id, (m = spec.cls === 'moto' ? buildMoto(spec) : buildModel(spec)));
   return m;
 }

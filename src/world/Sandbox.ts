@@ -18,6 +18,9 @@ import { nextWeather } from './weather';
 import { PlayerVehicle } from './PlayerVehicle';
 import { Gps } from './Gps';
 import { VEHICLE_BY_ID, pickPaint, vehicleName, vehicleTier } from './vehicles/catalog';
+import { riderSeat } from '@/render/vehicles/MotoModel';
+
+const Y_UP = new THREE.Vector3(0, 1, 0);
 import type { Vehicle } from './vehicles/Vehicle';
 import { Combat } from './combat/Combat';
 import { Wanted, type CrimeKind } from './crime/Wanted';
@@ -654,9 +657,14 @@ export class Sandbox {
     const car = this.drive.car;
     const gy = car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
     this.groundY += (gy - this.groundY) * damp(12, dt);
-    this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
-    this.player.root.rotation.y = this.heading;
-    this.player.update(dt, this.drive.phase === 'enter' ? 1 : this.speed / 4.6);
+    const bike = this.drive.bike;
+    if (bike?.view && this.drive.mountK > 0) this.placeRider(bike, dt);
+    else {
+      this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
+      this.player.root.rotation.set(0, this.heading, 0);
+      if (this.player.pose === 'ride') this.player.pose = 'none';
+      this.player.update(dt, this.drive.phase === 'enter' ? 1 : this.speed / 4.6);
+    }
 
     // NPCs idle and turn towards the player when close.
     for (const n of this.npcs) {
@@ -1010,6 +1018,33 @@ export class Sandbox {
     d.dead = [...this.app.world.population.deadUntil.entries()];
   }
 
+  private seatAt = new THREE.Vector3();
+  private seatQ = new THREE.Quaternion();
+  private standQ = new THREE.Quaternion();
+
+  /** On a bike: from standing beside it, a hop and a leg over onto the saddle (and back). */
+  private placeRider(v: Vehicle, dt: number): void {
+    const m = this.player;
+    const view = v.view!;
+    const k = this.drive.mountK;
+    const e = k * k * (3 - 2 * k);
+    view.chassis.updateMatrixWorld(true);
+    const seat = riderSeat(v.spec);
+    this.seatAt.set(0, seat.y - m.hipHeight + 0.04, seat.z).applyMatrix4(view.chassis.matrixWorld);
+    view.chassis.getWorldQuaternion(this.seatQ);
+    this.standQ.setFromAxisAngle(Y_UP, this.heading);
+    const st = this.drive.phase === 'exit' ? this.drive.dismountAt : this.pos;
+    const sx = st.x;
+    const sz = st.z;
+    const sy = this.app.cityQuery.groundY(sx, sz);
+    m.root.position.set(sx + (this.seatAt.x - sx) * e, sy + (this.seatAt.y - sy) * e + Math.sin(Math.PI * k) * 0.3, sz + (this.seatAt.z - sz) * e);
+    m.root.quaternion.copy(this.standQ).slerp(this.seatQ, e);
+    m.root.visible = true;
+    m.pose = k > 0.55 ? 'ride' : 'none';
+    m.rideLean = v.spec.extras.includes('fairing') ? Math.min(1, 0.4 + v.speed / 40) : v.spec.extras.includes('cruiser') ? -0.3 : 0.2;
+    m.update(dt, 0);
+  }
+
   /** Inside a shop you walked into unseen. */
   private isHidden(): boolean {
     return !this.drive.inVehicle && ((!!this.interiors.current && this.interiors.hidden) || (this.burglary.inHome && !this.wanted.recentlySeen));
@@ -1176,19 +1211,19 @@ export class Sandbox {
 
   private carEntries(): ShopEntry[] {
     const rnd = new Rng(this.app.city.seed + Math.floor(this.app.world.minutes / 1440));
-    const order = ['Everyday', 'Performance', 'Utility'];
+    const order = ['Everyday', 'Performance', 'Utility', 'Bikes'];
     const list = dealerStock().map((spec) => {
       const t = vehicleTier(spec);
       const paint = pickPaint(spec, () => rnd.next());
-      const group = ['pickup', 'van', 'minivan', 'suv'].includes(spec.cls) ? 'Utility' : t >= 2 ? 'Performance' : 'Everyday';
+      const group = spec.cls === 'moto' ? 'Bikes' : ['pickup', 'van', 'minivan', 'suv'].includes(spec.cls) ? 'Utility' : t >= 2 ? 'Performance' : 'Everyday';
       return {
         key: `${spec.id}:${paint.primary}:${paint.secondary}`,
         name: vehicleName(spec),
         sub: spec.cls,
         group,
         price: vehiclePrice(spec),
-        icon: 'car',
-        blurb: `${spec.perf.drive.toUpperCase()} · ${spec.engine === 'none' ? 'no' : spec.engine} engine · ${spec.doors.length} doors. Delivered to the lot with a full tank.`,
+        icon: spec.cls === 'moto' ? 'bike' : 'car',
+        blurb: `${spec.perf.drive.toUpperCase()} · ${spec.engine === 'none' ? 'no' : spec.engine} engine · ${spec.cls === 'moto' ? 'two wheels' : `${spec.doors.length} doors`}. Delivered to the lot with a full tank.`,
         stats: vehicleStats(spec),
         tag: `Tier ${t}`,
         preview: (): { obj: THREE.Object3D; dispose: () => void; fit: THREE.Object3D } => {
