@@ -654,7 +654,7 @@ class Generator {
   gasStations(): void {
     this.gasStation({ x: -190, z: -340, rot: -Math.PI / 2 }, GAS_BRANDS[0]);
     this.gasStation({ x: -296, z: -120, rot: Math.PI / 2 }, GAS_BRANDS[1]);
-    this.gasStation({ x: -88, z: 330, rot: Math.PI * 0.85 }, GAS_BRANDS[2]);
+    this.gasStation({ x: -78, z: 296, rot: Math.PI * 0.85 }, GAS_BRANDS[2]);
     this.gasStation({ x: -500, z: -320, rot: Math.PI }, GAS_BRANDS[3]);
   }
 
@@ -909,8 +909,8 @@ class Generator {
   }
 
   mansionOnPoint(): void {
-    this.mansion({ x: 612, z: 236, rot: -Math.PI / 2 - 0.3 }, 66, 62);
-    this.lm.mansion = { x: 612, z: 236 };
+    this.mansion({ x: 572, z: 232, rot: Math.PI / 2 - 0.3 }, 66, 62);
+    this.lm.mansion = { x: 572, z: 232 };
   }
 
   // ------------------------------------------------------------------- lots
