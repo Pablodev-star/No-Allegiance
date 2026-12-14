@@ -15,7 +15,8 @@ export type CrimeKind =
   | 'burglaryAttempt'
   | 'burglary'
   | 'robbery'
-  | 'bankRobbery';
+  | 'bankRobbery'
+  | 'planeTheft';
 
 interface CrimeDef {
   /** Stars this crime is worth on its own. */
@@ -47,6 +48,8 @@ export const CRIMES: Record<CrimeKind, CrimeDef> = {
   burglary: { stars: 2, cap: 3, score: 2, sight: 22 },
   robbery: { stars: 2, cap: 4, score: 3, sight: 0, certain: true },
   bankRobbery: { stars: 3, cap: 5, score: 6, sight: 0, certain: true },
+  /** The tower watches the apron: a stolen aircraft is always called in. */
+  planeTheft: { stars: 4, cap: 5, score: 12, sight: 0, certain: true },
 };
 
 /** Heat needed for each star (index = stars). */

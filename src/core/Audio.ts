@@ -647,6 +647,91 @@ export class AudioEngine {
     };
   }
 
+  /**
+   * Aircraft engines: a buzzing propeller, a whining jet, or the thump of a
+   * rotor (noise chopped by the blade passing rate). Same voice shape as cars.
+   */
+  aircraft(kind: 'prop' | 'jet' | 'rotor'): EngineVoice {
+    const silent: EngineVoice = { set: () => {}, stop: () => {} };
+    if (!this.ctx) return silent;
+    const ctx = this.ctx;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(this.buses.sfx);
+    const n = ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    n.loop = true;
+    const nf = ctx.createBiquadFilter();
+    const ng = ctx.createGain();
+    n.connect(nf).connect(ng);
+    const o = ctx.createOscillator();
+    const of = ctx.createBiquadFilter();
+    of.type = 'lowpass';
+    const og = ctx.createGain();
+    o.connect(of).connect(og).connect(out);
+    // Amplitude chop: propeller blades or rotor thump.
+    const chop = ctx.createGain();
+    chop.gain.value = 0.6;
+    const lfo = ctx.createOscillator();
+    lfo.type = kind === 'rotor' ? 'sawtooth' : 'square';
+    const lg = ctx.createGain();
+    lg.gain.value = kind === 'jet' ? 0 : 0.5;
+    lfo.connect(lg).connect(chop.gain);
+    ng.connect(chop).connect(out);
+    if (kind === 'prop') {
+      o.type = 'sawtooth';
+      nf.type = 'lowpass';
+      nf.Q.value = 1;
+      ng.gain.value = 0.5;
+      og.gain.value = 0.55;
+    } else if (kind === 'jet') {
+      o.type = 'triangle';
+      nf.type = 'bandpass';
+      nf.Q.value = 0.6;
+      ng.gain.value = 1;
+      og.gain.value = 0.18;
+    } else {
+      o.type = 'sine';
+      nf.type = 'lowpass';
+      nf.Q.value = 0.8;
+      ng.gain.value = 1.1;
+      og.gain.value = 0.35;
+    }
+    o.start();
+    lfo.start();
+    n.start(0, Math.random());
+    let alive = true;
+    return {
+      set: (rpm, load, gain) => {
+        if (!alive) return;
+        const t = ctx.currentTime;
+        if (kind === 'prop') {
+          o.frequency.setTargetAtTime(34 + rpm * 70 + load * 18, t, 0.08);
+          of.frequency.setTargetAtTime(300 + rpm * 900 + load * 600, t, 0.08);
+          nf.frequency.setTargetAtTime(500 + rpm * 1400, t, 0.08);
+          lfo.frequency.setTargetAtTime(8 + rpm * 46, t, 0.08);
+        } else if (kind === 'jet') {
+          o.frequency.setTargetAtTime(500 + rpm * 2600 + load * 400, t, 0.3);
+          of.frequency.setTargetAtTime(3000 + rpm * 4000, t, 0.2);
+          nf.frequency.setTargetAtTime(300 + rpm * 900 + load * 1600, t, 0.25);
+        } else {
+          o.frequency.setTargetAtTime(30 + rpm * 24, t, 0.2);
+          of.frequency.setTargetAtTime(200 + rpm * 300, t, 0.2);
+          nf.frequency.setTargetAtTime(180 + rpm * 420 + load * 300, t, 0.15);
+          lfo.frequency.setTargetAtTime(rpm * 7.5, t, 0.15);
+        }
+        out.gain.setTargetAtTime(gain * (0.07 + 0.06 * load) * Math.min(1, rpm * 1.6), t, 0.1);
+      },
+      stop: () => {
+        if (!alive) return;
+        alive = false;
+        const t = ctx.currentTime;
+        out.gain.setTargetAtTime(0, t, 0.1);
+        for (const s of [o, n, lfo]) s.stop(t + 0.6);
+      },
+    };
+  }
+
   /** Looping vehicle sounds; `param` drives pitch/rate where it applies. */
   loop(kind: 'skid' | 'police' | 'ambulance' | 'horn' | 'fire' | 'jingle'): LoopVoice {
     const silent: LoopVoice = { set: () => {}, stop: () => {} };

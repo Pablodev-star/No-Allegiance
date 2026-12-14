@@ -49,7 +49,7 @@ function decalTexture(text: string, fg: number, bg: number): THREE.Texture {
 }
 
 /** Toon material that understands the per-vertex light slots and burn. */
-function vehicleMaterial(): { mat: THREE.MeshToonMaterial; lights: Float32Array; burn: { value: number } } {
+export function vehicleMaterial(): { mat: THREE.MeshToonMaterial; lights: Float32Array; burn: { value: number } } {
   const lights = new Float32Array(LIGHT_SLOTS);
   const burn = { value: 0 };
   const mat = new THREE.MeshToonMaterial({ gradientMap: TOON_RAMP, vertexColors: true, side: THREE.DoubleSide });

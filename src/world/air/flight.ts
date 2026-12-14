@@ -168,6 +168,12 @@ function stepPlane(spec: AircraftSpec, s: FlightState, input: FlightInput, dt: n
     const vyWant = climb * lift + (1 - lift) * -14;
     s.vy += (vyWant - s.vy) * Math.min(1, dt * 2.2);
     if (s.y > f.ceiling) s.vy = Math.min(s.vy, (f.ceiling - s.y) * 0.6);
+    // Arcade flare: a shallow approach is eased onto the ground (or the water).
+    const agl = s.y - gy;
+    if (agl < 6 && s.pitch > -0.35 && !s.stalled) {
+      s.vy = Math.max(s.vy, -5.5);
+      if (agl < 3) s.pitch = toward(s.pitch, Math.max(s.pitch, 0.03), dt * 0.5);
+    }
   }
   const hs = s.speed * Math.cos(s.pitch);
   s.x += Math.sin(s.yaw) * hs * dt;
@@ -199,6 +205,9 @@ function stepHeli(spec: AircraftSpec, s: FlightState, input: FlightInput, dt: nu
     s.vy += (lift * f.climb - s.vy) * Math.min(1, dt * 1.8);
     // Hold a gentle hover sink when the rotor is winding down.
     if (!spun) s.vy = Math.min(s.vy, -4);
+    // Ground cushion: the last few metres come down softly.
+    const agl = s.y - env.groundY(s.x, s.z);
+    if (spun && agl < 10) s.vy = Math.max(s.vy, -(1.5 + agl * 0.55));
     s.yaw += input.roll * f.turn * dt;
     const want = clamp(input.throttle, -0.4, 1) * f.max;
     s.speed += (want - s.speed) * Math.min(1, dt * 0.7);
@@ -228,7 +237,7 @@ function touchdown(spec: AircraftSpec, s: FlightState, env: FlightEnv, ev: Fligh
   if (s.y > gy) return;
   s.y = gy;
   const wet = env.isWater(s.x, s.z);
-  const gentle = s.vy > (spec.vtol ? -6 : -7.5) && Math.abs(s.roll) < 0.5 && s.pitch > -0.28;
+  const gentle = s.vy > (spec.vtol ? -6 : -8) && Math.abs(s.roll) < 0.6 && s.pitch > -0.38;
   if (wet) {
     if (spec.water && gentle && (!spec.retract || spec.water === 'float' || s.gearK < 0.5 || spec.water === 'amphib')) {
       s.ground = true;

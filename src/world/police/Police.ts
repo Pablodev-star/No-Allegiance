@@ -59,6 +59,8 @@ export interface PoliceHost {
   fire(from: THREE.Vector3, yaw: number, weapon: string): void;
   /** The shut front door of the home the player is hiding in, if any: officers force it. */
   homeDoor?(): { x: number; z: number; breach(): void } | null;
+  /** Flying: nobody can grab you, but everyone can see you. */
+  airborne?(): boolean;
 }
 
 const COP_LOOK = (rand: () => number): Appearance => ({
@@ -284,16 +286,18 @@ export class Police {
 
   // ------------------------------------------------------------------ sight
 
-  private anyCopSees(x: number, z: number, r: number): boolean {
+  private anyCopSees(x: number, z: number, r: number, sky = false): boolean {
     const pop = this.app.world.population;
+    // Something in the sky isn't hidden by the buildings in between.
+    const see = sky ? () => true : (ax: number, az: number, bx: number, bz: number) => pop.canSee(ax, az, bx, bz);
     for (const u of this.units) {
       if (u.mode === 'leave') continue;
       const b = u.car.body;
-      if (u.car.occupant === 'ai' && Math.hypot(b.x - x, b.z - z) < r && pop.canSee(b.x, b.z, x, z)) return true;
-      for (const o of u.officers) if (o.mood !== 'dead' && Math.hypot(o.pos.x - x, o.pos.z - z) < r && pop.canSee(o.pos.x, o.pos.z, x, z)) return true;
+      if (u.car.occupant === 'ai' && Math.hypot(b.x - x, b.z - z) < r && see(b.x, b.z, x, z)) return true;
+      for (const o of u.officers) if (o.mood !== 'dead' && Math.hypot(o.pos.x - x, o.pos.z - z) < r && see(o.pos.x, o.pos.z, x, z)) return true;
     }
     // Officers on foot anywhere (beat cops).
-    for (const a of pop.people()) if (a.role === 'cop' && Math.hypot(a.pos.x - x, a.pos.z - z) < r && pop.canSee(a.pos.x, a.pos.z, x, z)) return true;
+    for (const a of pop.people()) if (a.role === 'cop' && Math.hypot(a.pos.x - x, a.pos.z - z) < r && see(a.pos.x, a.pos.z, x, z)) return true;
     return false;
   }
 
@@ -310,6 +314,8 @@ export class Police {
     const known = pc ? this.wanted.knownCar === pc : this.wanted.knownCar === null;
     if (!known) range = pc && pc.speed > 16 ? 40 : 24;
     if (this.host.hidden()) range = 5;
+    // An aircraft overhead is hard to miss.
+    if (this.host.airborne?.()) return this.anyCopSees(p.x, p.z, Math.max(range, 150), true);
     return this.anyCopSees(p.x, p.z, range);
   }
 
@@ -592,7 +598,7 @@ export class Police {
     }
     // Arrest: a hand on the player (or on a stopped car's door).
     const reach = pc ? 1.2 : 1.05;
-    if (!this.busted && d < reach && (!pc || pc.speed < 2)) {
+    if (!this.busted && d < reach && (!pc || pc.speed < 2) && !this.host.airborne?.()) {
       this.busted = true;
       a.model.play('grab');
       this.host.bust();
