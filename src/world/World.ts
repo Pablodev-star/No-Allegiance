@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Place } from '@/data/places';
 import type { CityData, CityQuery } from './CityData';
 import type { AudioEngine } from '@/core/Audio';
 import type { EnvState } from '@/render/CityScene';
@@ -20,6 +21,8 @@ export class World {
   readonly population: Population;
   /** The player's position while on foot (null when driving or in menus). */
   playerOnFoot: () => THREE.Vector3 | null = () => null;
+  /** Extra places for the map search (bus stops and the like), added by whoever owns them. */
+  extraPlaces: () => Place[] = () => [];
   /** World clock in minutes since day 0 (never wraps). */
   minutes = 0;
 

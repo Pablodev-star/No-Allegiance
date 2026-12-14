@@ -1314,6 +1314,7 @@
   clip-path: var(--corners-s);
 }
 .map__legend {
+  font-variant-ligatures: none;
   padding: calc(var(--u) * 4);
   display: flex;
   flex-direction: column;
@@ -1347,6 +1348,91 @@
 .map__district.is-focused {
   background: var(--ink-700);
   color: var(--paper);
+}
+.map__search {
+  width: 100%;
+  padding: calc(var(--u) * 1.5) calc(var(--u) * 2);
+  font: inherit;
+  font-size: var(--fs-s);
+  color: var(--paper);
+  background: var(--ink-800);
+  border: 0;
+  box-shadow: inset 0 0 0 var(--u) var(--ink-500);
+}
+.map__search:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--u) var(--accent);
+}
+.map__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 1);
+  margin-top: calc(var(--u) * 1);
+}
+.map__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 1.5);
+  padding: calc(var(--u) * 0.8) calc(var(--u) * 2);
+  font: inherit;
+  font-size: calc(var(--u) * 2.6);
+  color: var(--paper-dim);
+  background: var(--ink-800);
+  border: 0;
+  cursor: pointer;
+}
+.map__chip i,
+.map__place i {
+  display: block;
+  width: calc(var(--u) * 2.4);
+  height: calc(var(--u) * 2.4);
+  flex: none;
+  background: var(--c);
+}
+.map__chip.is-on {
+  color: var(--ink-950);
+  background: var(--c);
+}
+.map__chip.is-on i {
+  background: var(--ink-950);
+}
+.map__results {
+  display: grid;
+  gap: calc(var(--u) * 0.5);
+  margin-top: calc(var(--u) * 1.5);
+}
+.map__place {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 2);
+  padding: var(--u) calc(var(--u) * 2);
+  font: inherit;
+  font-size: var(--fs-s);
+  color: var(--paper-dim);
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.map__place-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map__place-dist {
+  color: var(--paper-dim);
+  font-family: var(--font-mono);
+}
+.map__place.is-on,
+.map__place.is-focused {
+  background: var(--ink-700);
+  color: var(--paper);
+}
+.map__tip {
+  opacity: 0.6;
+  font-size: calc(var(--u) * 2.5);
 }
 .map__key {
   display: flex;

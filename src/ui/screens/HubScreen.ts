@@ -12,6 +12,7 @@ import { TUTORIALS } from '@/data/tutorials';
 import { formatMoney, formatTime, clamp } from '@/core/math';
 import type { InputPress } from '@/core/Input';
 import { estimate } from '@/world/Gps';
+import { PLACE_CATS, PLACE_CAT, buildPlaces, buildingLabel, findPlaces, type Place, type PlaceCat } from '@/data/places';
 
 const TABS = [
   { label: 'Map', icon: 'map' },
@@ -53,6 +54,15 @@ export class HubScreen extends Screen {
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private mapPointer: { x: number; y: number } | null = null;
   private time = 0;
+  // place search
+  private places: Place[] = [];
+  private placeCat: PlaceCat | null = null;
+  private placeText = '';
+  private picked: Place | null = null;
+  private results = h('div.map__results');
+  private search = h('input.map__search', { attrs: { type: 'search', placeholder: 'Search the map…', 'aria-label': 'Search the map', maxlength: 24 } }) as HTMLInputElement;
+  private chips: HTMLButtonElement[] = [];
+  private lastResultKey = '';
   // inventory state
   private cat: ItemCategory | 'all' = 'all';
 
@@ -111,10 +121,41 @@ export class HubScreen extends Screen {
     const canvas = h('canvas.map__canvas') as HTMLCanvasElement;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.places = buildPlaces(this.app.city, this.app.world.extraPlaces?.() ?? []);
+    this.search.addEventListener('input', () => {
+      this.placeText = this.search.value;
+      this.lastResultKey = '';
+    });
+    this.search.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const first = this.findResults()[0];
+        if (first) this.pick(first);
+        this.search.blur();
+      }
+    });
+    this.chips = PLACE_CATS.map((c) => {
+      const b = h('button.map__chip', { attrs: { type: 'button' }, style: { '--c': c.color } as Record<string, string> }, h('i'), h('span', { text: c.label })) as HTMLButtonElement;
+      focusable(b);
+      b.addEventListener('click', () => {
+        this.app.audio.play('select');
+        this.placeCat = this.placeCat === c.id ? null : c.id;
+        this.lastResultKey = '';
+        this.chips.forEach((o, i) => o.classList.toggle('is-on', PLACE_CATS[i].id === this.placeCat));
+        if (this.placeCat) {
+          const first = this.findResults()[0];
+          if (first) this.pick(first, false);
+        } else this.picked = null;
+      });
+      return b;
+    });
     const legend = h(
       'div.map__legend.panel',
       null,
-      h('div.panel__title', { text: 'GPS' }),
+      h('div.panel__title', { text: 'Find a place' }),
+      this.search,
+      h('div.map__chips', null, ...this.chips),
+      this.results,
+      h('div.panel__title.map__legend-title', { text: 'GPS' }),
       this.routeInfo,
       h('div.panel__title.map__legend-title', { text: 'Districts' }),
       ...(Object.keys(DISTRICTS) as DistrictId[]).map((id) => {
@@ -182,8 +223,55 @@ export class HubScreen extends Screen {
     return c;
   }
 
+  private findResults(): ReturnType<typeof findPlaces> {
+    const sb = this.app.sandbox;
+    return findPlaces(this.places, { cat: this.placeCat, text: this.placeText }, sb?.position.x ?? this.cx, sb?.position.z ?? this.cz);
+  }
+
+  /** Centre the map on a place and mark it. */
+  private pick(p: Place, sound = true): void {
+    this.picked = p;
+    this.cx = p.x;
+    this.cz = p.z;
+    this.targetScale = Math.max(this.targetScale, 2.2);
+    if (sound) this.app.audio.play('select');
+  }
+
+  private refreshResults(): void {
+    const list = this.findResults();
+    const dist = (m: number) => (this.app.settings.gameplay.units === 'imperial' ? `${(m / 1609).toFixed(1)} mi` : m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+    const shown = list.slice(0, this.placeCat || this.placeText ? 7 : 0);
+    const key = `${this.placeCat}|${this.placeText}|${shown.map((r) => r.id + Math.round(r.dist / 20)).join()}|${this.picked?.id}`;
+    if (key === this.lastResultKey) return;
+    this.lastResultKey = key;
+    if (!this.placeCat && !this.placeText) {
+      this.results.replaceChildren(h('div.map__route-row', { text: 'Pick a type of place, or type a name.' }));
+      return;
+    }
+    if (!shown.length) {
+      this.results.replaceChildren(h('div.map__route-row', { text: 'Nothing found.' }));
+      return;
+    }
+    this.results.replaceChildren(
+      ...shown.map((r) => {
+        const b = h(
+          'button.map__place',
+          { attrs: { type: 'button' }, class: { 'is-on': this.picked?.id === r.id }, style: { '--c': PLACE_CAT[r.cat].color } as Record<string, string> },
+          h('i'),
+          h('span.map__place-name', { text: r.name }),
+          h('span.map__place-dist', { text: dist(r.dist) }),
+        );
+        focusable(b);
+        b.addEventListener('click', () => this.pick(r));
+        b.addEventListener('dblclick', () => this.toggleWaypoint(r.x, r.z));
+        return b;
+      }),
+      h('div.map__route-row.map__tip', { text: 'Double-click or press Confirm on the pin to set a waypoint.' }),
+    );
+  }
+
   private zoom(d: number): void {
-    this.targetScale = clamp(this.targetScale * (d > 0 ? 1.35 : 1 / 1.35), 0.45, 4);
+    this.targetScale = clamp(this.targetScale * (d > 0 ? 1.35 : 1 / 1.35), 0.14, 4.5);
     HubScreen.lastScale = this.targetScale;
     this.app.audio.play('slider');
   }
@@ -283,6 +371,7 @@ export class HubScreen extends Screen {
       ctx.fillText(d.name.toUpperCase(), Math.round(x), Math.round(y));
     }
     ctx.restore();
+    this.drawPlaces(ctx, w, hh, P);
     // Blips.
     const o = s.objective;
     const pulse = Math.floor(this.time * 3) % 2 === 0;
@@ -332,6 +421,65 @@ export class HubScreen extends Screen {
     const text = land ? `${dist.name} · ${Math.round(from)} m` : `Solmera Bay (water) · ${Math.round(from)} m`;
     if (this.hover.textContent !== text) this.hover.textContent = text;
     this.hover.style.color = land ? dist.color : 'var(--info)';
+  }
+
+  /** Pins for the chosen category, and building names when you are zoomed right in. */
+  private drawPlaces(ctx: CanvasRenderingContext2D, w: number, hh: number, P: (x: number, z: number) => [number, number]): void {
+    this.refreshResults();
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '8px Silkscreen, monospace';
+    const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const label = (text: string, x: number, y: number, color: string, bg = 'rgba(7,6,13,0.8)'): void => {
+      const tw = ctx.measureText(text).width;
+      const r = { x0: x - tw / 2 - 3, y0: y - 6, x1: x + tw / 2 + 3, y1: y + 6 };
+      if (taken.some((t) => r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0)) return;
+      taken.push(r);
+      ctx.fillStyle = bg;
+      ctx.fillRect(Math.round(r.x0), Math.round(r.y0), Math.round(tw + 6), 11);
+      ctx.fillStyle = color;
+      ctx.fillText(text, Math.round(x), Math.round(y));
+    };
+    // The picked place first so its name always wins.
+    const pick = this.picked;
+    if (pick) {
+      const [x, y] = P(pick.x, pick.z);
+      const t = (this.time * 2) % 1;
+      ctx.strokeStyle = PLACE_CAT[pick.cat].color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(Math.round(x - 6 - t * 8) + 0.5, Math.round(y - 6 - t * 8) + 0.5, 12 + t * 16, 12 + t * 16);
+      label(pick.name.toUpperCase(), x, y - 14, '#ffffff', 'rgba(7,6,13,0.92)');
+    }
+    // Pins for the whole category.
+    if (this.placeCat) {
+      const col = PLACE_CAT[this.placeCat].color;
+      for (const p of this.places) {
+        if (p.cat !== this.placeCat) continue;
+        const [x, y] = P(p.x, p.z);
+        if (x < -10 || y < -10 || x > w + 10 || y > hh + 10) continue;
+        ctx.fillStyle = '#07060d';
+        ctx.fillRect(Math.round(x) - 4, Math.round(y) - 4, 9, 9);
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 7, 7);
+        if (this.scale > 1.3 && p !== pick) label(p.name.toUpperCase(), x, y - 10, col);
+      }
+    }
+    // Names on the buildings themselves.
+    if (this.scale >= 2.1) {
+      const r = (Math.max(w, hh) / 2 / this.scale) * 1.15;
+      let n = 0;
+      for (const st of this.app.city.structures) {
+        if (Math.abs(st.x - this.cx) > r || Math.abs(st.z - this.cz) > r) continue;
+        if (pick && Math.hypot(st.x - pick.x, st.z - pick.z) < 3) continue;
+        const l = buildingLabel(st);
+        if (!l || (l.minor && this.scale < 3.4)) continue;
+        const [x, y] = P(st.x, st.z);
+        label(l.text.toUpperCase(), x, y, l.minor ? '#b8b4c8' : '#ffe6a8');
+        if (++n > 140) break;
+      }
+    }
+    ctx.restore();
   }
 
   // ------------------------------------------------------------ inventory
