@@ -395,7 +395,7 @@ export function buildModel(spec: VehicleSpec): ModelGeo {
   const half = spec.width / 2;
 
   // --------------------------------------------------------- cabin inside
-  if (spec.seats > 0 && b.style !== 'box') {
+  if (spec.seats > 0 && b.style !== 'box' && !has('busInterior')) {
     const cabFront = b.zA - 0.15;
     const cabRear = b.style === 'cab' ? b.zC + 0.08 : Math.max(b.zC, b.zR2 - 0.25);
     const floorY = b.rideY + 0.14;
@@ -664,6 +664,58 @@ export function buildModel(spec: VehicleSpec): ModelGeo {
         { x: 0, y: 0, z: 0 },
       );
     body.box(-s.wTop * 0.9, b.roofY, b.zR2 + 0.15, s.wTop * 0.9, b.roofY + 0.55, b.zR2 + 0.2, ctx.paint, 1);
+  }
+
+  // ------------------------------------------------------------ city bus
+  if (has('busInterior')) {
+    const wIn = sectionAt(spec, 0).w - 0.1;
+    const fy = b.rideY + 0.14;
+    const seatC = rgb(0x2f4f8a);
+    const trim = rgb(0x3a3b40);
+    body.box(-wIn, fy - 0.05, zR + 0.1, wIn, fy, zF - 0.1, rgb(0x55585e));
+    body.box(-0.06, fy, zR + 0.2, 0.06, fy + 0.01, zF - 0.5, rgb(0xd8b43a));
+    const inDoor = (side: number, z: number) => spec.doors.some((d) => d.side === side && z < d.z0 + 0.35 && z > d.z1 - 0.35);
+    const zStart = spec.cls === 'trailer' ? zF - 0.8 : zF - 2.7;
+    for (let z = zStart; z > zR + 0.9; z -= 0.82) {
+      for (const sx of [1, -1]) {
+        if (inDoor(sx, z)) continue;
+        const x0 = sx * (wIn - 0.52);
+        const x1 = sx * (wIn - 0.04);
+        body.box(Math.min(x0, x1), fy + 0.34, z - 0.36, Math.max(x0, x1), fy + 0.44, z + 0.34, seatC);
+        body.box(Math.min(x0, x1), fy + 0.44, z - 0.36, Math.max(x0, x1), fy + 0.98, z - 0.28, seatC);
+        body.box(Math.min(x0, x1), fy, z - 0.3, Math.max(x0, x1), fy + 0.34, z + 0.28, trim);
+      }
+    }
+    // Poles by the doors and down the aisle.
+    for (const d of spec.doors) for (const dz of [d.z0 + 0.2, d.z1 - 0.2]) body.cyl('y', d.side * (wIn - 0.55), (fy + b.roofY) / 2, dz, 0.025, b.roofY - fy - 0.1, 6, CHROME);
+    for (let z = zF - 3.2; z > zR + 1; z -= 1.65) body.cyl('y', 0.0, (fy + b.roofY) / 2, z, 0.022, b.roofY - fy - 0.1, 6, CHROME);
+    if (spec.cls !== 'trailer') {
+      // Driver's seat, wheel and dash.
+      body.box(0.3, fy + 0.34, zF - 1.55, 0.85, fy + 0.46, zF - 1.0, rgb(0x1f1f24));
+      body.box(0.3, fy + 0.46, zF - 1.62, 0.85, fy + 1.0, zF - 1.55, rgb(0x1f1f24));
+      body.box(-wIn, fy + 0.2, zF - 0.55, wIn, fy + 0.85, zF - 0.1, rgb(0x232328));
+      for (let k = 0; k < 10; k++) {
+        const a = (k / 10) * Math.PI * 2;
+        body.box(0.58 + Math.cos(a) * 0.2 - 0.025, fy + 0.95 + Math.sin(a) * 0.12 - 0.025, zF - 0.85 - Math.sin(a) * 0.1, 0.58 + Math.cos(a) * 0.2 + 0.025, fy + 0.95 + Math.sin(a) * 0.12 + 0.025, zF - 0.81 - Math.sin(a) * 0.1, rgb(0x18181c));
+      }
+      // Destination sign over the windscreen.
+      body.box(-0.9, b.roofY - 0.42, zF - 0.62, 0.9, b.roofY - 0.2, zF - 0.55, rgb(0xff9a1a));
+    }
+  }
+  if (has('busRoof')) {
+    const hr = b.roofY + 0.03;
+    for (const z of [zF * 0.4, -zF * 0.35]) body.box(-0.8, hr, z - 0.8, 0.8, hr + 0.22, z + 0.8, rgb(0xd8dce2));
+  }
+  if (has('bellows')) {
+    // The accordion joint of an articulated bus, drawn as ribbed rings.
+    const front = has('bellowsFront');
+    const z0 = front ? zF : zR;
+    const dir = front ? 1 : -1;
+    for (let k = 0; k < 6; k++) {
+      const zz = z0 + dir * (0.03 + k * 0.07);
+      const w = k % 2 ? 1.16 : 1.22;
+      body.box(-w, b.rideY + 0.55, Math.min(zz, zz + dir * 0.07), w, b.roofY - 0.1, Math.max(zz, zz + dir * 0.07), k % 2 ? rgb(0x2b2b30) : rgb(0x1a1a1e));
+    }
   }
 
   // ------------------------------------------------------- lids & doors

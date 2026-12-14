@@ -27,6 +27,7 @@ export type VehicleClass =
   | 'ambulance'
   | 'police'
   | 'taxi'
+  | 'bus'
   | 'super'
   | 'moto';
 
@@ -1046,6 +1047,83 @@ export const VEHICLES: VehicleSpec[] = [
     seats: 2,
     extras: ['scooter', 'topbox'],
   },
+  {
+    id: 'citybus',
+    make: 'Transvia',
+    model: 'Metro 12',
+    cls: 'bus',
+    rarity: 0,
+    palette: [0x2f6fb5, 0xd92b2b, 0x3f9b62, 0xf2a03d],
+    secondary: [0xf2f0ea, 0xf2f0ea, 0xf2f0ea, 0xf2f0ea],
+    length: 11.0,
+    width: 2.55,
+    wheelR: 0.5,
+    wheelW: 0.3,
+    axles: [3.7, -3.3],
+    track: 2.05,
+    body: { style: 'van', rideY: 0.5, beltY: 1.0, roofY: 3.05, hoodY: 1.15, noseY: 1.0, deckY: 2.95, tailY: 2.95, zA: 5.35, zR1: 4.8, zR2: -5.15, zC: -5.35, roofW: 0.97, noseW: 0.98, tailW: 0.98, pillars: [4.3, 2.75, 1.55, 0.35, -0.85], noseRound: 0.12, tailRound: 0.12 },
+    doors: [{ side: -1, z0: 4.9, z1: 3.9, kind: 'slide' }, { side: -1, z0: -2.1, z1: -3.1, kind: 'slide' }],
+    engine: 'none',
+    rim: 'steel',
+    rimColor: 0xb8bcc2,
+    lamps: lampsFor({ hx: 0.85, hy: 0.78, hz: 5.5, tx: 1.0, ty: 1.1, tz: -5.51, hw: 0.34, hh: 0.2, tw: 0.2, th: 0.34 }),
+    perf: perf({ mass: 11500, power: 170, top: 24, grip: 0.9, brake: 5.5, steer: 0.5, spring: 0.9, damping: 0.34, cg: 1.15 }),
+    fuel: { cap: 260, use: 3.2 },
+    seats: 40,
+    extras: ['bumpers', 'mirrorsBig', 'plates', 'twoTone', 'busInterior', 'wipers', 'busRoof'],
+  },
+  {
+    id: 'citybus_art',
+    make: 'Transvia',
+    model: 'Metro 18',
+    cls: 'bus',
+    rarity: 0,
+    palette: [0x2f6fb5, 0xd92b2b, 0x3f9b62, 0xf2a03d],
+    secondary: [0xf2f0ea, 0xf2f0ea, 0xf2f0ea, 0xf2f0ea],
+    length: 8.4,
+    width: 2.55,
+    wheelR: 0.5,
+    wheelW: 0.3,
+    axles: [2.9, -2.6],
+    track: 2.05,
+    body: { style: 'van', rideY: 0.5, beltY: 1.0, roofY: 3.05, hoodY: 1.15, noseY: 1.0, deckY: 2.95, tailY: 2.95, zA: 4.05, zR1: 3.5, zR2: -3.85, zC: -4.05, roofW: 0.97, noseW: 0.98, tailW: 0.98, pillars: [3.4, 2.2, 1.0, -0.2], noseRound: 0.12, tailRound: 0.12 },
+    doors: [{ side: -1, z0: 4.0, z1: 3.0, kind: 'slide' }, { side: -1, z0: -1.9, z1: -2.9, kind: 'slide' }],
+    engine: 'none',
+    rim: 'steel',
+    rimColor: 0xb8bcc2,
+    lamps: lampsFor({ hx: 0.85, hy: 0.78, hz: 4.2, tx: 1.0, ty: 1.1, tz: -4.21, hw: 0.34, hh: 0.2, tw: 0.2, th: 0.34 }),
+    perf: perf({ mass: 9500, power: 190, top: 24, grip: 0.9, brake: 5.5, steer: 0.5, spring: 0.9, damping: 0.34, cg: 1.15 }),
+    fuel: { cap: 260, use: 3.2 },
+    hitch: -4.6,
+    seats: 24,
+    extras: ['bumpers', 'mirrorsBig', 'plates', 'twoTone', 'busInterior', 'wipers', 'busRoof', 'bellows'],
+  },
+  {
+    id: 'citybus_art_rear',
+    make: 'Transvia',
+    model: 'Metro 18 rear section',
+    cls: 'trailer',
+    rarity: 0,
+    palette: [0x2f6fb5, 0xd92b2b, 0x3f9b62, 0xf2a03d],
+    secondary: [0xf2f0ea, 0xf2f0ea, 0xf2f0ea, 0xf2f0ea],
+    length: 6.6,
+    width: 2.55,
+    wheelR: 0.5,
+    wheelW: 0.3,
+    axles: [-1.5],
+    track: 2.05,
+    body: { style: 'van', rideY: 0.5, beltY: 1.0, roofY: 3.05, hoodY: 2.95, noseY: 2.95, deckY: 2.95, tailY: 2.95, zA: 3.2, zR1: 3.1, zR2: -2.95, zC: -3.15, roofW: 0.97, noseW: 0.98, tailW: 0.98, pillars: [2.3, 1.1, -0.1, -1.6], noseRound: 0.1, tailRound: 0.12 },
+    doors: [{ side: -1, z0: 0.9, z1: -0.1, kind: 'slide' }],
+    engine: 'none',
+    rim: 'steel',
+    rimColor: 0xb8bcc2,
+    lamps: lampsFor({ hx: 0.85, hy: 0.78, hz: 3.3, tx: 1.0, ty: 1.1, tz: -3.31, hw: 0.34, hh: 0.2, tw: 0.2, th: 0.34 }).filter((l) => l.face === -1),
+    perf: perf({ mass: 5500, power: 0, top: 24, grip: 0.9, brake: 5.5, steer: 0.5, spring: 0.9, damping: 0.34, cg: 1.15 }),
+    fuel: { cap: 0, use: 0 },
+    kingpin: 3.7,
+    seats: 18,
+    extras: ['bumpers', 'plates', 'twoTone', 'busInterior', 'busRoof', 'bellows', 'bellowsFront'],
+  },
 ];
 
 export const VEHICLE_BY_ID: Record<string, VehicleSpec> = Object.fromEntries(VEHICLES.map((v) => [v.id, v]));
@@ -1055,7 +1133,7 @@ export function vehicleName(s: VehicleSpec): string {
 }
 
 /** Classes that appear in ordinary traffic and on driveways. */
-export const CIVILIAN: VehicleClass[] = ['moto', 'compact', 'hatch', 'sedan', 'wagon', 'coupe', 'muscle', 'luxury', 'sports', 'suv', 'pickup', 'minivan', 'van', 'boxtruck', 'semi', 'limo', 'icecream', 'taxi', 'super', 'ambulance', 'police'];
+export const CIVILIAN: VehicleClass[] = ['moto', 'compact', 'hatch', 'sedan', 'wagon', 'coupe', 'muscle', 'luxury', 'sports', 'suv', 'pickup', 'minivan', 'van', 'boxtruck', 'semi', 'limo', 'icecream', 'taxi', 'bus', 'super', 'ambulance', 'police'];
 
 /** Weighted pick by rarity. `rand` returns 0..1. */
 export function pickVehicle(rand: () => number, filter: (s: VehicleSpec) => boolean = (s) => s.rarity > 0): VehicleSpec {
