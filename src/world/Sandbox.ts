@@ -658,7 +658,8 @@ export class Sandbox {
     this.bus.update(dt, app.rig.target, s.data.clock % 1440);
     this.taxi.update(dt, app.rig.target);
     this.garage.update(dt, app.rig.target);
-    this.drive.footCollide(dt);
+    // In an aircraft the player is not a pedestrian: traffic below must not shove them.
+    if (!this.air.flying) this.drive.footCollide(dt);
     if (!this.air.flying && !this.drive.inVehicle) this.air.pushOut(this.pos);
     this.combat.update(dt);
     this.destruction.update(dt);
