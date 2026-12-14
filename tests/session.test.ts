@@ -6,23 +6,21 @@ import { MISSIONS } from '@/data/missions';
 const spawn = { x: 10, z: 20 };
 
 describe('GameSession', () => {
-  it('starts a new game at the prologue', () => {
+  it('starts a new game before the story', () => {
     const s = GameSession.create(defaultAppearance(), spawn);
     expect(s.data.position).toEqual(spawn);
-    expect(s.mission?.id).toBe('prologue');
-    expect(s.objective?.id).toBe(MISSIONS[0].objectives[0].id);
+    expect(s.mission).toBeNull();
+    expect(s.data.missions.completed).toEqual([]);
+    expect(s.missionTitle).toBe('Prologue');
     expect(s.unreadMessages).toBeGreaterThan(0);
   });
 
-  it('advances objectives in order and completes the mission', () => {
-    const s = GameSession.create(defaultAppearance(), spawn);
-    const ids = s.mission!.objectives.map((o) => o.id);
-    expect(s.completeObjective(ids[1])).toBeNull(); // out of order
-    for (let i = 0; i < ids.length - 1; i++) expect(s.completeObjective(ids[i])).toBe('advanced');
-    expect(s.completeObjective(ids[ids.length - 1])).toBe('completed');
-    expect(s.mission).toBeNull();
-    expect(s.data.missions.completed).toContain('prologue');
-    expect(s.missionTitle).toBe('Prologue complete');
+  it('names the chapter reached and drops missions from older stories', () => {
+    const s = GameSession.fromJSON({ missions: { active: 'p2', objective: 3, completed: ['prologue', 'p1', 'p2', 'c1a', 'p1'] } }, spawn);
+    expect(s.data.missions.active).toBeNull();
+    expect(s.data.missions.completed).toEqual(['p1', 'p2', 'c1a']);
+    expect(s.missionTitle).toContain('Chapter One');
+    expect(MISSIONS.find((m) => m.id === 'c1a')?.chapter).toBe(1);
   });
 
   it('handles money and inventory', () => {
@@ -68,7 +66,7 @@ describe('GameSession', () => {
     expect(s.data.inventory).toEqual([{ id: 'bandage', qty: 2 }, { id: 'pistol', qty: 1 }, { id: 'ammoPistol', qty: 18 }]);
     expect(s.data.flags.p4kit).toBe(true);
     expect(s.data.photos.length).toBe(8);
-    expect(s.data.missions.active).toBe('prologue');
+    expect(s.data.missions.active).toBeNull();
     expect(s.data.missions.objective).toBe(0);
     expect(GameSession.fromJSON(null, spawn).data.appearance).toEqual(defaultAppearance());
   });

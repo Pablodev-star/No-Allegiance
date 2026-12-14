@@ -160,6 +160,30 @@ export class AirSystem {
     return c;
   }
 
+  /**
+   * A mission needs this aircraft type ready: the nearest parked one (or a
+   * new one) is reset where it belongs, or at `at`. `lent`: taking it isn't theft.
+   */
+  stage(id: string, at: { x: number; z: number; yaw: number; water?: boolean } | null, lent: boolean): Craft | null {
+    const spec = AIRCRAFT_BY_ID[id];
+    if (!spec) return null;
+    const near = at ?? PARKED.find((p) => p.id === id) ?? null;
+    let c = this.crafts.filter((x) => x.spec.id === id && x.role === 'parked' && x !== this.mine).sort((a, b) => (near ? Math.hypot(a.st.x - near.x, a.st.z - near.z) - Math.hypot(b.st.x - near.x, b.st.z - near.z) : 0))[0];
+    const home = at ?? c?.home ?? near;
+    if (!c || c.wreckT >= 0) {
+      if (!home) return null;
+      if (c) this.remove(c);
+      c = this.spawnParked({ id, x: home.x, z: home.z, yaw: home.yaw, water: at?.water ?? PARKED.find((p) => p.id === id && Math.hypot(p.x - home.x, p.z - home.z) < 5)?.water });
+    } else if (home) {
+      const st = newFlight(home.x, 0, home.z, home.yaw);
+      Object.assign(c.st, st);
+      if (at?.water ?? PARKED.find((p) => p.id === id && Math.hypot(p.x - home.x, p.z - home.z) < 5)?.water) c.st.afloat = true;
+    }
+    c.stolen = lent;
+    c.wreckT = -1;
+    return c;
+  }
+
   private add(c: Craft): void {
     this.crafts.push(c);
     this.group.add(c.view.root);

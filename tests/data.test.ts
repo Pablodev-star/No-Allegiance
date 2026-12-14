@@ -25,12 +25,12 @@ describe('dialogue data', () => {
 });
 
 describe('game data', () => {
-  it('has unique mission and objective ids', () => {
+  it('has unique mission ids and missions that can be reached', () => {
     const ids = MISSIONS.map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const m of MISSIONS) {
-      const o = m.objectives.map((x) => x.id);
-      expect(new Set(o).size).toBe(o.length);
+      expect(m.steps.length).toBeGreaterThan(0);
+      for (const a of m.after ?? []) expect(ids).toContain(a);
     }
   });
 

@@ -48,6 +48,8 @@ export class Vehicle {
   /** World minute of the last damaging hit. */
   lastHit = -Infinity;
   /** Owned by the player (kept in the world and in saves). */
+  /** Held by a mission: never cleared away for being far from the player. */
+  mission = false;
   playerOwned = false;
   /** Stable id of a player's car, so a trunk survives a reload. */
   uid = '';

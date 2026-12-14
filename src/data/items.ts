@@ -37,6 +37,10 @@ export const ITEMS: Record<string, ItemDef> = {
   ammoRifle: { id: 'ammoRifle', name: 'Rifle Rounds', icon: 'ammo', category: 'item', description: 'For the Coyote.', stack: 360, rarity: 'common' },
   ammoSniper: { id: 'ammoSniper', name: 'Sniper Rounds', icon: 'ammo', category: 'item', description: '.308, match grade.', stack: 60, rarity: 'common' },
   snack: { id: 'snack', name: 'Snack Bar', icon: 'can', category: 'consumable', description: 'Peanuts, nougat, regret.', stack: 5, stat: '+10 HP', rarity: 'common' },
+  flightLog: { id: 'flightLog', name: "Nico's Logbook", icon: 'journal', category: 'key', description: 'Every flight your brother made since January. The last entry: "Keys drop · V. · cold storage".', stack: 1, rarity: 'story' },
+  ledger: { id: 'ledger', name: "Halloran's Ledger", icon: 'journal', category: 'key', description: 'Names, dates, amounts. Enough to bury a councilman, a detective and half a courthouse.', stack: 1, rarity: 'story' },
+  blockKey: { id: 'blockKey', name: 'Cell Block Key', icon: 'key', category: 'key', description: 'Lifted off a guard. Opens the cell block door.', stack: 1, rarity: 'story' },
+  keycard: { id: 'keycard', name: 'Keycard', icon: 'key', category: 'key', description: 'A magnetic card with a photo of somebody who will be in trouble tomorrow.', stack: 1, rarity: 'story' },
   motelKey: { id: 'motelKey', name: 'Motel Key #12', icon: 'key', category: 'key', description: 'Zest Motel, room 12. Paid for one week. By someone.', stack: 1, rarity: 'story' },
 };
 
@@ -47,8 +51,6 @@ export interface ItemStack {
 
 export const STARTING_INVENTORY: ItemStack[] = [
   { id: 'fists', qty: 1 },
-  { id: 'pistol', qty: 1 },
-  { id: 'ammoPistol', qty: 18 },
   { id: 'phone', qty: 1 },
   { id: 'wallet', qty: 1 },
   { id: 'bandage', qty: 2 },

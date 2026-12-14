@@ -28,10 +28,14 @@ const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] 
 ];
 
 const WALLPAPERS = ['sunset', 'neon', 'ocean', 'mono'];
-const CONTACTS = [
-  { id: 'marisol', name: 'Marisol Duarte', note: 'Taco truck · Solmera Pier', speaker: 'marisol' },
-  { id: 'unknown', name: 'Unknown Caller', note: 'Paid for your motel', speaker: 'phone' },
-  { id: 'beto', name: 'Tío Beto', note: 'Photographer · Old Harbor', speaker: null },
+/** People you can reach, as the story introduces them (`after`: a finished mission). */
+const CONTACTS: { id: string; name: string; note: string; speaker: string | null; after?: string }[] = [
+  { id: 'dez', name: 'Dez Okafor', note: 'Garage · The Flats', speaker: 'dez', after: 'p1' },
+  { id: 'cole', name: 'Cole Brandt', note: 'Truck stop diner · Route 9', speaker: 'cole', after: 'c1b' },
+  { id: 'nina', name: 'Nina Voss', note: 'Cold Storage · Harbor', speaker: 'nina', after: 'c2a' },
+  { id: 'kiki', name: 'Kiki Lau', note: 'Street races · Bayside Mall', speaker: 'kiki', after: 'c2b' },
+  { id: 'nico', name: 'Nico', note: 'Your brother', speaker: 'nico', after: 'c3a' },
+  { id: 'ortega', name: 'Augusto Ortega', note: 'Club · Main Street', speaker: 'ortega', after: 'c4a' },
   { id: 'cab', name: 'Bay Cabs', note: '24/7 dispatch', speaker: null },
 ];
 
@@ -123,7 +127,8 @@ export class PhoneScreen extends Screen {
       }
       case 'contacts': {
         const list = h('div.phone__list');
-        for (const c of CONTACTS) {
+        const done = app.session?.data.missions.completed ?? [];
+        for (const c of CONTACTS.filter((x) => !x.after || done.includes(x.after))) {
           const sp = c.speaker ? SPEAKERS[c.speaker] : null;
           const avatar = sp?.appearance ? drawPortrait({ ...defaultAppearance(), ...sp.appearance }, 24, '#1f1b3a') : h('span.phone__avatar-blank', null, icon(c.id === 'unknown' ? 'warn' : 'person'));
           (avatar as HTMLElement).classList.add('phone__avatar');
@@ -225,7 +230,6 @@ export class PhoneScreen extends Screen {
       app.audio.play('error', { volume: 0.5 });
     }, 1400);
     setTimeout(() => callEl.remove(), 2600);
-    app.notify.toast({ kind: 'info', title: 'Phone calls', body: 'Calling contacts unlocks in Phase 5.', silent: true });
   }
 
   private snap(): void {

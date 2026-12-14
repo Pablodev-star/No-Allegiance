@@ -2,7 +2,7 @@ import { cleanTune, type Tune } from '@/data/tuning';
 import { EventBus } from '@/core/EventBus';
 import { sanitizeAppearance, type Appearance } from '@/data/appearance';
 import { STARTING_INVENTORY, ITEMS, type ItemStack } from '@/data/items';
-import { MISSIONS, missionById } from '@/data/missions';
+import { MISSIONS, chapterName, missionById, type Objective } from '@/data/missions';
 import type { WeatherType } from '@/render/Environment';
 import { cleanTrunk, trunkSlots } from '@/data/trunk';
 import { VEHICLE_BY_ID } from './vehicles/catalog';
@@ -73,6 +73,12 @@ export interface SessionData {
   dead: [number, number][];
   /** Shops held up: structure index → minute the till is full again. */
   robbed?: Record<number, number>;
+  /** Standing in the underworld: earned on missions, unlocks ranks. */
+  respect: number;
+  /** What was taken at booking (prison), until it's recovered. */
+  stash?: ItemStack[];
+  /** Businesses owned: id → world minute income was last collected. */
+  businesses: Record<string, number>;
 }
 
 export interface SessionEvents {
@@ -92,6 +98,8 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 export class GameSession {
   readonly events = new EventBus<SessionEvents>();
   data: SessionData;
+  /** What the HUD shows for the running mission (set by the mission runner, not saved). */
+  objective: Objective | null = null;
 
   constructor(data: SessionData) {
     this.data = data;
@@ -103,7 +111,7 @@ export class GameSession {
       id: uid(),
       createdAt: Date.now(),
       appearance: sanitizeAppearance(appearance),
-      money: 64,
+      money: 40,
       health: 100,
       armor: 0,
       stamina: 100,
@@ -113,21 +121,23 @@ export class GameSession {
       clock: 16 * 60 + 10,
       weather: 'clear',
       playTime: 0,
-      missions: { active: 'prologue', objective: 0, completed: [] },
+      missions: { active: null, objective: 0, completed: [] },
       tutorialsDone: [],
       inventory: STARTING_INVENTORY.map((s) => ({ ...s })),
       flags: { p4kit: true },
       waypoint: null,
       photos: [],
       messages: [
-        { id: 'm1', from: 'Unknown', text: 'Welcome to Solmera. Find Marisol at the pier. She has your key.', time: 16 * 60 + 2, read: false },
-        { id: 'm2', from: 'Carrier', text: 'SolTel: You have 12 min of prepaid credit remaining. Top up at any Kwik-Stop!', time: 15 * 60 + 40, read: true },
+        { id: 'm1', from: 'SolTel', text: 'Welcome to Solmera Bay! Your prepaid line is active. 12 min of credit remaining.', time: 16 * 60 + 2, read: false },
+        { id: 'm2', from: 'Nico (old)', text: "This number's dead. If anything happens, find Dez in the Flats.", time: 15 * 60 + 40, read: true },
       ],
       stats: { distance: 0, sprintTime: 0, conversations: 0, driven: 0, crashes: 0, stolen: 0, burglaries: 0, robberies: 0 },
       vehicles: [],
       equipped: 'fists',
-      clips: { pistol: 12 },
+      clips: {},
       dead: [],
+      respect: 0,
+      businesses: {},
     });
   }
 
@@ -150,11 +160,15 @@ export class GameSession {
       clock: num(r.clock, base.clock),
       weather: (['clear', 'cloudy', 'rain', 'storm', 'fog'] as const).includes(r.weather as WeatherType) ? (r.weather as WeatherType) : 'clear',
       playTime: num(r.playTime, 0),
+      // Missions are never saved half-way; ids from older stories are dropped.
       missions: {
-        active: typeof r.missions?.active === 'string' || r.missions?.active === null ? (r.missions.active as string | null) : base.missions.active,
-        objective: num(r.missions?.objective, 0),
-        completed: Array.isArray(r.missions?.completed) ? r.missions!.completed.filter((x) => typeof x === 'string') : [],
+        active: null,
+        objective: 0,
+        completed: Array.isArray(r.missions?.completed) ? [...new Set(r.missions!.completed.filter((x) => typeof x === 'string' && !!missionById(x)))] : [],
       },
+      respect: Math.max(0, num(r.respect, 0)),
+      stash: Array.isArray(r.stash) ? r.stash.filter((s) => s && ITEMS[s.id] && s.qty > 0).map((s) => ({ id: s.id, qty: Math.floor(s.qty) })) : undefined,
+      businesses: r.businesses && typeof r.businesses === 'object' ? Object.fromEntries(Object.entries(r.businesses).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {},
       tutorialsDone: Array.isArray(r.tutorialsDone) ? r.tutorialsDone.filter((x) => typeof x === 'string') : [],
       inventory: Array.isArray(r.inventory) ? r.inventory.filter((s) => s && ITEMS[s.id] && s.qty > 0).map((s) => ({ id: s.id, qty: Math.floor(s.qty) })) : base.inventory,
       flags: r.flags && typeof r.flags === 'object' ? { ...r.flags } : {},
@@ -242,29 +256,6 @@ export class GameSession {
     return m.active ? missionById(m.active) ?? null : null;
   }
 
-  get objective() {
-    const m = this.mission;
-    return m ? m.objectives[this.data.missions.objective] ?? null : null;
-  }
-
-  /** Advances the active mission if `objectiveId` is the current objective. Returns 'advanced' | 'completed' | null. */
-  completeObjective(objectiveId: string): 'advanced' | 'completed' | null {
-    const m = this.mission;
-    const o = this.objective;
-    if (!m || !o || o.id !== objectiveId) return null;
-    const p = this.data.missions;
-    p.objective++;
-    let result: 'advanced' | 'completed' = 'advanced';
-    if (p.objective >= m.objectives.length) {
-      p.completed.push(m.id);
-      p.active = null;
-      p.objective = 0;
-      result = 'completed';
-    }
-    this.events.emit('mission', { progress: p });
-    return result;
-  }
-
   setWaypoint(p: { x: number; z: number } | null): void {
     this.data.waypoint = p;
     this.events.emit('waypoint', { point: p });
@@ -282,9 +273,10 @@ export class GameSession {
 
   get missionTitle(): string {
     const m = this.mission;
-    if (m) return `${m.chapter}: ${m.title}`;
-    const last = this.data.missions.completed[this.data.missions.completed.length - 1];
-    const lm = last ? MISSIONS.find((x) => x.id === last) : null;
-    return lm ? `${lm.chapter} complete` : 'Free roam';
+    if (m) return `${chapterName(m.chapter)}: ${m.title}`;
+    const main = this.data.missions.completed.map((id) => MISSIONS.find((x) => x.id === id)).filter((x) => x?.type === 'main');
+    const lm = main[main.length - 1];
+    if (!lm) return 'Prologue';
+    return lm.id === 'c5b' ? 'Story complete' : `${chapterName(lm.chapter)} · after "${lm.title}"`;
   }
 }

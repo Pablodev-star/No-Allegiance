@@ -170,6 +170,7 @@ export class Robbery {
       (s.data.robbed ??= {})[j.shop.si] = this.app.world.minutes + RESTOCK;
       s.data.stats.robberies++;
     }
+    this.app.bus.emit('crime:robbed', { cat: j.cat, si: j.shop.si, got: j.got, done });
     this.panel.progress(-1);
     this.panel.setHint(done ? 'Done · now lose the cops' : 'You ran with what you had');
     setTimeout(() => !this.job && this.panel.hide(), 2600);
