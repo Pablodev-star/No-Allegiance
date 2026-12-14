@@ -160,6 +160,9 @@ export class Burglary {
     if (this.active) return;
     const lock = homeLock(h.s);
     const inside = this.residentsHome(h);
+    // A finished job nearby still holds its house open: put it back first.
+    const prev = this.job;
+    if (prev && prev.home !== h && this.homes.current !== prev.home) this.homes.close(prev.home);
     const job: Job = { home: h, phase: 'picking', haul: [], total: 0, wasInside: false, spotted: false, inside, occupants: [], owner: null, check: 1, ownerCheck: 6 };
     this.job = job;
     this.panel.show('Burglary', lock.passes > 1 ? `Pick the lock · ${lock.passes} pins` : 'Pick the lock');
