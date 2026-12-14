@@ -240,6 +240,7 @@ export class Sandbox {
       hidden: () => this.isHidden(),
       bust: () => this.busted(),
       fire: (from, yaw, w) => this.combat.npcFire(WEAPONS[w], from, yaw),
+      homeDoor: () => this.burglary.shutDoor(),
     });
     this.wanted.events = {
       changed: (n, prev) => {

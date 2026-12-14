@@ -92,6 +92,26 @@
   gap: calc(var(--u) * 0.5);
   opacity: 0.45;
 }
+.hud-calling {
+  display: none;
+  align-items: center;
+  gap: var(--u);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 2);
+  font-size: calc(var(--u) * 3.2);
+  color: var(--paper);
+  background: rgba(200, 30, 60, 0.75);
+  box-shadow: 0 var(--u) 0 var(--ink-950);
+}
+.hud-calling.is-on {
+  display: flex;
+}
+.hud-calling.is-flash {
+  background: rgba(40, 80, 200, 0.8);
+}
+.hud-calling .picon {
+  width: calc(var(--u) * 3.5);
+  height: calc(var(--u) * 3.5);
+}
 .hud-wanted__star {
   width: calc(var(--u) * 5) !important;
   height: calc(var(--u) * 5) !important;

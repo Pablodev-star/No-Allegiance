@@ -50,6 +50,7 @@ export class HUD {
   private lastWeather = '';
   private phoneBadge: HTMLElement;
   private stars: HTMLElement;
+  private calling = h('div.hud-calling', null, icon('phone'), h('span', { text: 'Witness calling 911' }));
   private starIcons: HTMLElement[] = [];
   private shownStars = -1;
   private weaponIcon: HTMLElement;
@@ -103,6 +104,7 @@ export class HUD {
         h('div.hud-clock', null, this.weatherIcon, this.clock, this.weatherLabel),
         h('div.hud-money', null, this.moneyDelta, this.money),
         stars,
+        this.calling,
         h('div.hud-weapon', null, this.weaponIcon, h('div.hud-weapon__text', null, this.weaponName, this.weaponAmmo)),
       ),
       this.objective,
@@ -210,6 +212,10 @@ export class HUD {
       this.starIcons.forEach((el, i) => el.replaceChildren(icon(i < wanted.stars ? 'star' : 'starEmpty', 'hud-wanted__star')));
       this.stars.classList.toggle('is-wanted', wanted.stars > 0);
     }
+    // Someone is on the phone to the police: a few seconds to stop them, or get away.
+    const call = wanted.callIn;
+    this.calling.classList.toggle('is-on', call !== null);
+    if (call !== null) this.calling.classList.toggle('is-flash', Math.floor(this.blinkT * 3) % 2 === 0);
     this.blinkT += dt;
     const blink = wanted.stars > 0 && !wanted.seen && wanted.unseen > 1.5;
     this.stars.classList.toggle('is-blink', blink && Math.floor(this.blinkT * (2 + wanted.escapeProgress * 4)) % 2 === 0);

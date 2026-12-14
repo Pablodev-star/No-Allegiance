@@ -60,12 +60,17 @@ export function starsForScore(score: number): number {
 
 /** Seconds the police must go without seeing you before they give up. */
 export function escapeTime(stars: number): number {
-  return stars <= 0 ? 0 : 12 + stars * 11;
+  return stars <= 0 ? 0 : 24 + stars * 19;
 }
 
 /** How far from the last place they saw you before they give up. */
 export function escapeDistance(stars: number): number {
-  return stars <= 0 ? 0 : 50 + stars * 30;
+  return stars <= 0 ? 0 : 90 + stars * 45;
+}
+
+/** Seconds between a crime and the call reaching the police (nobody dials instantly). */
+export function reportDelay(rand: () => number = Math.random): number {
+  return 5 + rand() * 5;
 }
 
 interface Pending {
@@ -76,12 +81,18 @@ interface Pending {
   witnesses: Actor[];
   drivers: number;
   bonus: number;
+  /** The victim calls it in: no witnesses needed. */
+  sure: boolean;
+  /** Offences folded into this call (each one adds heat). */
+  n: number;
 }
 
 export interface WantedEvents {
   changed?(stars: number, prev: number): void;
   escaped?(): void;
   reported?(kind: CrimeKind): void;
+  /** Someone has started calling the police. */
+  calling?(kind: CrimeKind): void;
 }
 
 /**
@@ -115,15 +126,20 @@ export class Wanted {
     return this.stars > 0;
   }
 
-  /** A crime at (x, z). `bonus` adds stars (an expensive car). */
+  /**
+   * A crime at (x, z). `bonus` adds stars (an expensive car). A cop who sees it
+   * acts at once; anyone else takes 5–10 s to get the call through, and only
+   * if they are still alive (and, for witnesses, still around) by then.
+   */
   report(kind: CrimeKind, x: number, z: number, opts: { bonus?: number; victim?: Actor; certain?: boolean } = {}): void {
     const def = CRIMES[kind];
     const bonus = opts.bonus ?? 0;
-    if (def.certain || opts.certain || this.copSees(x, z)) {
-      this.apply(kind, x, z, bonus, this.copSees(x, z));
+    if (this.copSees(x, z)) {
+      this.apply(kind, x, z, bonus, true);
       return;
     }
-    // Who saw (or heard) it. Callers have a short delay before the call goes through.
+    const sure = !!(def.certain || opts.certain);
+    // Who saw (or heard) it.
     const witnesses: Actor[] = [];
     for (const a of this.population.people()) {
       if (a === opts.victim || a.role === 'cop') continue;
@@ -132,8 +148,27 @@ export class Wanted {
     }
     if (opts.victim && opts.victim.mood !== 'dead') witnesses.push(opts.victim);
     const drivers = this.population.witnesses(x, z, def.hear ?? def.sight) - witnesses.length;
-    if (!witnesses.length && drivers <= 0) return;
-    this.pending.push({ kind, x, z, t: 2 + Math.random() * 2, witnesses, drivers: Math.max(0, drivers), bonus });
+    if (!sure && !witnesses.length && drivers <= 0) return;
+    // One call per crime scene is enough: fold repeats into the pending one.
+    const same = this.pending.find((p) => Math.hypot(p.x - x, p.z - z) < 25);
+    if (same) {
+      if (CRIMES[kind].score > CRIMES[same.kind].score) same.kind = kind;
+      same.bonus = Math.max(same.bonus, bonus);
+      same.sure ||= sure;
+      for (const w of witnesses) if (!same.witnesses.includes(w)) same.witnesses.push(w);
+      same.drivers = Math.max(same.drivers, drivers);
+      same.n++;
+      return;
+    }
+    this.pending.push({ kind, x, z, t: reportDelay(), witnesses, drivers: Math.max(0, drivers), bonus, sure, n: 1 });
+    this.events.calling?.(kind);
+  }
+
+  /** Seconds until the first call goes through (null when nobody is calling). */
+  get callIn(): number | null {
+    let t: number | null = null;
+    for (const p of this.pending) t = t === null ? p.t : Math.min(t, p.t);
+    return t;
   }
 
   /** Puts the stars on. */
@@ -174,9 +209,9 @@ export class Wanted {
       if (p.t > 0) continue;
       this.pending.splice(i, 1);
       const alive = p.witnesses.filter((a) => a.mood !== 'dead').length + p.drivers;
-      if (alive > 0) this.apply(p.kind, p.x, p.z, p.bonus, false);
+      if (alive > 0 || p.sure) for (let k = 0; k < Math.min(p.n, 8); k++) this.apply(p.kind, p.x, p.z, p.bonus, false);
     }
-    this.score = Math.max(0, this.score - dt * (this.stars ? 0.01 : 0.04));
+    this.score = Math.max(0, this.score - dt * (this.stars ? 0.006 : 0.03));
     if (!this.stars) {
       this.seen = false;
       return;
@@ -186,9 +221,10 @@ export class Wanted {
       return;
     }
     const far = Math.hypot(px - this.lkp.x, pz - this.lkp.z);
-    let rate = calm ? 1.25 : 0.7;
-    if (hidden) rate *= 2;
-    if (far > escapeDistance(this.stars)) rate *= 1.6;
+    // Lying low (hidden, or calm and far away) is what loses them.
+    let rate = calm ? 1 : 0.55;
+    if (hidden) rate *= 1.7;
+    if (far > escapeDistance(this.stars)) rate *= 1.35;
     this.unseen += dt * rate;
     if (this.unseen >= escapeTime(this.stars) && (far > escapeDistance(this.stars) || hidden)) this.clear(true);
   }
