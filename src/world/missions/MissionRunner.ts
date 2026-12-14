@@ -139,7 +139,7 @@ export class MissionRunner implements MissionCtx {
       }
     }
     if (!placed) {
-      const n = this.app.world.roads.nearestLane(at.x, at.z, 40);
+      const n = this.app.world.roads.nearestLane(at.x, at.z, 150);
       if (n) {
         const q = pointAt(n.lane, n.s);
         x = q.x;
