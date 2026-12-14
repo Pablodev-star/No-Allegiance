@@ -72,8 +72,8 @@ export interface Body {
   drift: number;
   /** Seconds in the air. */
   air: number;
-  readonly mass: number;
-  readonly inertia: number;
+  mass: number;
+  inertia: number;
   /** Axle positions relative to the body origin. */
   readonly zf: number;
   readonly zr: number;

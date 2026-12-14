@@ -147,6 +147,8 @@ export interface VehicleSpec {
   seats: number;
   /** Named decorations the model builder knows how to draw. */
   extras: string[];
+  /** Workshop upgrades applied to this car (set by `applyTune`). */
+  tune?: import('@/data/tuning').Tune;
   /** Decal text painted on the sides / bonnet. */
   decal?: { text: string; fg: number; bg: number; where: 'side' | 'hood' | 'box' };
 }

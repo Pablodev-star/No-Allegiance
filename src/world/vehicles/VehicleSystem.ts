@@ -1,3 +1,4 @@
+import { popsOf, loudness, soundKind, exhaustTips } from '@/data/tuning';
 import * as THREE from 'three';
 import type { CityData, CityQuery, Collider } from '@/world/CityData';
 import type { ParkSpot } from '@/world/map/types';
@@ -185,6 +186,22 @@ export class VehicleSystem {
     this.group.add(v.view.root);
     this.syncView(v, 0);
     return v;
+  }
+
+  /** Replaces a vehicle's model (new paint, wheels, engine bay…). */
+  rebuildView(v: Vehicle): void {
+    if (!v.view) return;
+    this.group.remove(v.view.root);
+    v.view.dispose();
+    v.view = new VehicleView(v.spec, v.paint);
+    this.group.add(v.view.root);
+    this.syncView(v, 0);
+  }
+
+  /** Drops a car's engine voice so the next frame re-creates it (after an engine swap). */
+  resetEngineVoice(v: Vehicle): void {
+    this.engines.get(v)?.stop();
+    this.engines.delete(v);
   }
 
   remove(v: Vehicle): void {
@@ -440,6 +457,7 @@ export class VehicleSystem {
     this.collide(dt);
     this.ground(dt);
     this.damageFx(dt);
+    this.exhaustFx(dt);
     for (const v of this.vehicles) this.syncView(v, dt);
     this.skids.update(dt);
     this.fx.update(dt);
@@ -674,6 +692,41 @@ export class VehicleSystem {
 
   // ----------------------------------------------------------- fire & boom
 
+  /** Pops and flames from the exhaust when a tuned or sporty car lifts off the throttle. */
+  private exhaustFx(dt: number): void {
+    for (const v of this.vehicles) {
+      const th = v.controls.throttle;
+      const lifted = v.lastThrottle > 0.55 && th < 0.15;
+      v.lastThrottle = th;
+      if (!v.engineOn || v.condition !== 'ok' || v.view === null) continue;
+      const lvl = popsOf(v.spec);
+      if (lvl === 0) continue;
+      if (lifted && v.body.rpm > 0.5 && v.speed > 5 && v.popQ === 0) {
+        v.popQ = 2 + Math.floor(Math.random() * (lvl === 2 ? 4 : 2));
+        v.popT = 0.02;
+      }
+      if (v.popQ <= 0) continue;
+      v.popT -= dt;
+      if (v.popT > 0) continue;
+      v.popQ--;
+      v.popT = 0.05 + Math.random() * 0.14;
+      const b = v.body;
+      const sn = Math.sin(b.yaw);
+      const cs = Math.cos(b.yaw);
+      const near = this.vol(v, 60);
+      if (near > 0.01) this.audio.play('pop', { volume: near * (v === this.player ? 1 : 0.7) * Math.min(1.3, loudness(v.spec)), pitch: 0.85 + Math.random() * 0.4 });
+      for (const t of exhaustTips(v.spec)) {
+        const wx = b.x + t.x * cs + t.z * sn;
+        const wz = b.z - t.x * sn + t.z * cs;
+        if (lvl === 2) {
+          this.fx.emit('fire', wx, b.y + t.y, wz, -sn * 4 + (Math.random() - 0.5), 0.3, -cs * 4 + (Math.random() - 0.5), 0.55);
+          this.fx.emit('fire', wx - sn * 0.35, b.y + t.y, wz - cs * 0.35, -sn * 5, 0.2, -cs * 5, 0.4);
+        }
+        this.fx.burst('spark', wx, b.y + t.y, wz, lvl === 2 ? 3 : 1, 3, 1);
+      }
+    }
+  }
+
   private damageFx(dt: number): void {
     for (const v of this.vehicles) {
       const b = v.body;
@@ -816,10 +869,10 @@ export class VehicleSystem {
       if (!e) {
         const c = v.spec.cls;
         const kind = c === 'super' || c === 'sports' ? 'super' : c === 'muscle' || c === 'luxury' || c === 'limo' ? 'muscle' : c === 'compact' || c === 'hatch' ? 'small' : ['semi', 'boxtruck', 'ambulance', 'icecream'].includes(c) ? 'truck' : 'car';
-        this.engines.set(v, (e = this.audio.engine(kind)));
+        this.engines.set(v, (e = this.audio.engine(soundKind(v.spec, kind))));
       }
       const mine = v === this.player && v.occupant === 'player';
-      e.set(v.body.rpm, v.controls.throttle, (mine ? 1 : 0.6) * Math.max(mine ? 0.5 : 0, this.vol(v, 50)));
+      e.set(v.body.rpm, v.controls.throttle, (mine ? 1 : 0.6) * Math.min(1.4, loudness(v.spec)) * Math.max(mine ? 0.5 : 0, this.vol(v, 50)));
     }
     // Tyres: loudest slide within earshot.
     let skid = 0;

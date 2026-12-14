@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildMoto } from './MotoModel';
 import { VBuilder, rgb, shade, LK, type RGB, type V3 } from './VBuilder';
+import { tuneKey } from '@/data/tuning';
 import type { VehicleSpec, LampSpec, DoorSpec, LidSpec } from '@/world/vehicles/catalog';
 
 /**
@@ -310,6 +311,97 @@ function lamp(bd: VBuilder, l: LampSpec, x: number): void {
     bd.poly([P(u0, v0, 0.005), P(u1, v1, 0.005), P(u1, v1, 0.02), P(u0, v0, 0.02)], shade(c, 0.7), 0, lk, ref);
 }
 
+const hashOf = (t: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+};
+
+interface Bay {
+  y0: number;
+  top: number;
+  zc: number;
+  len: number;
+  wb: number;
+  z0: number;
+  z1: number;
+}
+
+/**
+ * The engine under the bonnet. The layout follows the car (a four in a
+ * hatchback, a V8 with a big air cleaner in a muscle car, a long straight six
+ * in a coupe…) and the workshop's engine choice dresses it differently:
+ * cold-air intake and red cam cover, turbo with intercooler and hoses, or a
+ * polished V8 with headers.
+ */
+function engineDetail(body: VBuilder, spec: VehicleSpec, o: Bay): void {
+  const { y0, top, zc, len, wb, z0, z1 } = o;
+  const kit = spec.tune?.engine ?? 'stock';
+  const r = hashOf(spec.id);
+  const cls = spec.cls;
+  const big = ['muscle', 'luxury', 'limo', 'pickup', 'suv', 'van', 'boxtruck'].includes(cls);
+  const style: 'i4' | 'i6' | 'v6' | 'v8' = kit === 'v8' ? 'v8' : big ? (r > 0.45 ? 'v8' : 'v6') : cls === 'sports' || cls === 'super' ? (r > 0.5 ? 'i6' : 'v6') : cls === 'compact' || cls === 'hatch' ? 'i4' : r > 0.7 ? 'v6' : 'i4';
+  const inline = style === 'i4' || style === 'i6';
+  const hgt = top - y0;
+  const head = Math.min(0.12, hgt * 0.3);
+  const cover = kit === 'sport' ? rgb(0xc8322f) : kit === 'v8' ? rgb(0x1f1f24) : style === 'v8' ? rgb(0x2a2a30) : [rgb(0xb02a2a), rgb(0x2f5fc8), rgb(0x1f1f24), rgb(0xc8a23a)][Math.floor(r * 4) % 4];
+  const plastic = rgb(0x2a2c31);
+  const cyls = style === 'i4' ? 4 : style === 'i6' ? 6 : style === 'v6' ? 3 : 4;
+  const span = Math.max(0.3, Math.min(len - 0.1, style === 'i6' ? 0.9 : 0.62));
+  const zb0 = zc - span / 2;
+  const topBlock = top - head - 0.04;
+  const zAt = (k: number) => zb0 + 0.06 + (k * (span - 0.12)) / Math.max(1, cyls - 1);
+  if (!inline) {
+    for (const sx of [1, -1]) {
+      body.box(sx * 0.04, y0, zb0, sx * 0.34, topBlock, zb0 + span, METAL);
+      body.box(sx * 0.1, topBlock, zb0 + 0.02, sx * 0.36, top - 0.04, zb0 + span - 0.02, style === 'v8' && kit === 'v8' ? CHROME : cover);
+      for (let k = 0; k < cyls; k++) body.cyl('y', sx * 0.22, top - 0.04, zAt(k), 0.04, 0.03, 8, rgb(0x15151a), true, rgb(0x55585e));
+    }
+    body.box(-0.1, topBlock + 0.02, zb0 + 0.04, 0.1, top - 0.02, zb0 + span - 0.04, kit === 'v8' ? CHROME : plastic);
+  } else {
+    body.box(-0.2, y0, zb0, 0.2, topBlock, zb0 + span, METAL);
+    body.box(-0.19, topBlock, zb0 + 0.02, 0.19, top - 0.04, zb0 + span - 0.02, cover);
+    for (let k = 0; k < cyls; k++) {
+      body.cyl('y', 0, top - 0.04, zAt(k), 0.035, 0.03, 8, rgb(0x15151a), true, rgb(0x55585e));
+      body.cyl('x', -0.27, topBlock - 0.02, zAt(k), 0.03, 0.14, 8, plastic);
+    }
+    body.box(-0.36, topBlock - 0.07, zb0 + 0.02, -0.24, topBlock + 0.03, zb0 + span - 0.02, plastic);
+  }
+  // Exhaust manifold or headers.
+  const hdr = kit === 'v8' || kit === 'turbo' ? CHROME : rgb(0x5a4a42);
+  for (const sx of inline ? [1] : [1, -1])
+    for (let k = 0; k < cyls; k++) body.cyl('x', sx * (inline ? 0.25 : 0.38), y0 + hgt * 0.35, zAt(k), 0.028, 0.08, 6, hdr);
+  for (const sx of inline ? [1] : [1, -1]) body.cyl('z', sx * (inline ? 0.25 : 0.4), y0 + hgt * 0.3, zc, 0.032, span, 6, hdr);
+  // Air intake.
+  const ax = wb - 0.32;
+  if (kit === 'sport' || kit === 'turbo') {
+    body.cyl('z', ax - 0.05, y0 + hgt * 0.5, z1 - 0.34, 0.1, 0.18, 12, rgb(0xd8dce2), true, rgb(0x15151a));
+    body.cyl('x', (ax - 0.05) / 2, top - 0.1, zc + span / 2 + 0.05, 0.04, ax - 0.05, 8, rgb(0x1f1f24));
+  } else if (style === 'v8' && (cls === 'muscle' || kit === 'v8')) {
+    body.cyl('y', 0, top - 0.02, zc, 0.19, 0.06, 18, kit === 'v8' ? CHROME : rgb(0x2a2a2e), true, rgb(0x15151a));
+  } else {
+    body.box(ax - 0.12, y0 + 0.02, z0 + 0.1, ax + 0.12, Math.min(y0 + 0.28, top - 0.04), z0 + 0.4, plastic);
+  }
+  // Oil cap, battery, coolant tank, brake fluid.
+  body.cyl('y', 0.14, top - 0.05, zb0 + 0.03, 0.025, 0.04, 8, rgb(0xe0b030));
+  body.box(-wb + 0.06, y0, z0 + 0.12, -wb + 0.3, Math.min(y0 + 0.26, top - 0.06), z0 + 0.4, rgb(0x1f1f24));
+  body.box(-wb + 0.06, y0, z0 + 0.5, -wb + 0.22, top - 0.1, z0 + 0.64, rgb(0x3a6a9a));
+  body.cyl('y', -wb + 0.2, top - 0.1, z0 + 0.43, 0.03, 0.06, 8, rgb(0xe8e4dc));
+  if (kit === 'sport' || kit === 'v8') body.cyl('x', 0, top - 0.02, z0 + 0.12, 0.02, wb * 2 - 0.2, 6, CHROME);
+  // Radiator, fan and belts at the nose.
+  body.box(-wb + 0.05, y0, z1 - 0.12, wb - 0.05, top - 0.04, z1 - 0.05, rgb(0x1f1f24));
+  body.cyl('z', 0, y0 + hgt * 0.5, z1 - 0.2, Math.min(0.2, hgt * 0.42), 0.04, 14, rgb(0x34363c), true, rgb(0x15151a));
+  for (let k = 0; k < 3; k++) body.box(-0.12 + k * 0.1, y0 + 0.02, zb0 + span, -0.07 + k * 0.1, top - 0.1, zb0 + span + 0.03, rgb(0x2a2a30));
+  if (kit === 'turbo') {
+    const tx = inline ? 0.34 : 0.44;
+    body.cyl('z', tx, y0 + hgt * 0.4, zb0 + span * 0.4, 0.085, 0.14, 14, rgb(0xb8b0a0), true, rgb(0x6b655a));
+    body.cyl('x', tx - 0.1, y0 + hgt * 0.4, zb0 + span * 0.4 + 0.08, 0.035, 0.22, 8, rgb(0x2f6fb5));
+    body.box(-0.32, y0 + 0.03, z1 - 0.07, 0.32, y0 + hgt * 0.45, z1 - 0.02, rgb(0x8a8f96));
+    body.cyl('z', 0.34, y0 + hgt * 0.3, (zb0 + span * 0.4 + z1) / 2, 0.03, Math.max(0.1, z1 - zb0 - span * 0.4 - 0.2), 8, rgb(0x2f6fb5));
+    body.cyl('y', -0.3, top - 0.06, zb0 + 0.1, 0.03, 0.08, 8, rgb(0xc8322f));
+  }
+}
+
 /** Builds every part of a vehicle in body space. */
 export function buildModel(spec: VehicleSpec): ModelGeo {
   const has = (e: string) => spec.extras.includes(e);
@@ -457,18 +549,10 @@ export function buildModel(spec: VehicleSpec): ModelGeo {
     const zc = (z0 + z1) / 2;
     const len = Math.max(0.3, z1 - z0 - 0.35);
     if (kind === 'engine') {
-      // Block, cam covers, air box, battery, coolant tank, radiator.
-      const head = Math.min(0.12, hgt * 0.3);
-      body.box(-0.32, y0, zc - len / 2, 0.32, top - head - 0.04, zc + len / 2, METAL);
-      body.box(-0.36, top - head - 0.06, zc - len / 2 + 0.05, -0.08, top - 0.04, zc + len / 2 - 0.05, rgb(0xb02a2a));
-      body.box(0.08, top - head - 0.06, zc - len / 2 + 0.05, 0.36, top - 0.04, zc + len / 2 - 0.05, rgb(0xb02a2a));
-      body.cyl('y', 0, top - 0.035, zc - 0.05, 0.2, 0.05, 14, rgb(0x2a2a2e), true, rgb(0x55585e));
-      body.box(wb - 0.32, y0, z0 + 0.1, wb - 0.08, Math.min(y0 + 0.26, top - 0.04), z0 + 0.36, RUBBER);
-      body.box(-wb + 0.06, y0, z0 + 0.12, -wb + 0.24, top - 0.06, z0 + 0.3, rgb(0x3a6a9a));
-      body.box(-wb + 0.05, y0, z1 - 0.12, wb - 0.05, top - 0.04, z1 - 0.05, rgb(0x1f1f24));
+      engineDetail(body, spec, { y0, top, zc, len, wb, z0, z1 });
     } else {
       // Mid-engine: a big multi-cylinder unit with turbos and pipes, all on show.
-      const big = has('engineCover');
+      const big = has('engineCover') || spec.tune?.engine === 'v8';
       const bankW = big ? 0.42 : 0.34;
       for (const sx of [1, -1]) {
         body.box(sx * 0.06, y0, zc - len / 2, sx * bankW, top - 0.14, zc + len / 2, METAL);
@@ -479,7 +563,7 @@ export function buildModel(spec: VehicleSpec): ModelGeo {
         }
       }
       body.box(-0.08, top - 0.2, zc - len / 2, 0.08, top - 0.02, zc + len / 2, big ? rgb(0x2f5fc8) : rgb(0x1f1f24));
-      const turbos = big ? 4 : 2;
+      const turbos = spec.tune?.engine === 'turbo' || big ? 4 : 2;
       for (let k = 0; k < turbos; k++) {
         const x = (k % 2 ? -1 : 1) * (wb - 0.2);
         const zz = zc + (k < 2 ? 0.2 : -0.25);
@@ -564,8 +648,12 @@ export function buildModel(spec: VehicleSpec): ModelGeo {
   if (has('spareWheel')) body.cyl('z', 0, rear.yBot + 0.45, zR - 0.12, spec.wheelR * 0.95, spec.wheelW, 16, RUBBER, true, rgb(0x55585e));
   if (has('mudflaps'))
     for (const a of spec.axles.slice(1)) for (const sx of [1, -1]) body.box(sx * (spec.track / 2 - 0.15), 0.12, a - spec.wheelR - 0.12, sx * (spec.track / 2 + 0.15), spec.wheelR * 1.1, a - spec.wheelR - 0.08, RUBBER);
-  if (has('dualExhaust') || has('quadExhaust'))
-    for (const sx of has('quadExhaust') ? [0.28, 0.4, -0.28, -0.4] : [0.5, -0.5]) body.cyl('z', sx, ry + 0.1, zR - 0.02, 0.055, 0.18, 8, CHROME, true, rgb(0x101014));
+  const exMod = spec.tune?.exhaust;
+  if (has('dualExhaust') || has('quadExhaust') || exMod)
+    for (const sx of has('quadExhaust') ? [0.28, 0.4, -0.28, -0.4] : [0.5, -0.5]) {
+      const rr = exMod === 'race' ? 0.075 : exMod === 'sport' ? 0.065 : 0.055;
+      body.cyl('z', sx, ry + 0.1, zR - 0.02, rr, exMod === 'race' ? 0.26 : 0.18, 10, exMod === 'race' ? rgb(0x8a8f96) : CHROME, true, rgb(0x101014));
+    }
   if (has('hoodOrnament')) body.box(-0.02, front.yTop + 0.02, zF - 0.2, 0.02, front.yTop + 0.14, zF - 0.14, CHROME);
   if (has('chromeTrim'))
     for (const sx of [1, -1])
@@ -862,7 +950,8 @@ const cache = new Map<string, ModelGeo>();
 
 /** Template geometry for a model, built once and cloned per vehicle. */
 export function modelGeo(spec: VehicleSpec): ModelGeo {
-  let m = cache.get(spec.id);
-  if (!m) cache.set(spec.id, (m = spec.cls === 'moto' ? buildMoto(spec) : buildModel(spec)));
+  const key = `${spec.id}|${tuneKey(spec.tune)}`;
+  let m = cache.get(key);
+  if (!m) cache.set(key, (m = spec.cls === 'moto' ? buildMoto(spec) : buildModel(spec)));
   return m;
 }

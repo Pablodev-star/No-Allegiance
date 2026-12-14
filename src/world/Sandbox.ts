@@ -35,6 +35,7 @@ import { clockText, type StockItem } from './interiors/shops';
 import { shopDialogue } from '@/data/dialogues';
 import { ShopScreen, type ShopEntry } from '@/ui/screens/ShopScreen';
 import { BusService } from './transit/BusService';
+import { Garage } from '@/world/garage/Garage';
 import { TaxiService } from './transit/TaxiService';
 import { TrunkScreen } from '@/ui/screens/TrunkScreen';
 import { BAG_SLOTS, canStore, confiscate, transfer, trunkSlots } from '@/data/trunk';
@@ -102,6 +103,7 @@ export class Sandbox {
   readonly drive: PlayerVehicle;
   readonly bus: BusService;
   readonly taxi: TaxiService;
+  readonly garage: Garage;
   readonly gps: Gps;
   private cueCool = 0;
   private shakeAmt = 0;
@@ -266,6 +268,7 @@ export class Sandbox {
     pop.onSound = (kind, _at, vol) => app.audio.play(kind, { volume: vol, pitch: kind === 'scream' ? 0.85 + Math.random() * 0.5 : 0.8 + Math.random() * 0.4 });
     this.bus = new BusService(app, session, app.world.transit, this.drive);
     this.taxi = new TaxiService(app, session, this.drive);
+    this.garage = new Garage(app, session, this.drive, { lock: (open) => (this.dialogueOpen = open) });
     this.lock = new LockMinigame(app.layers.hud, app.audio);
     this.wheel = new WeaponWheel(app.layers.hud);
     this.gps = new Gps(app.world.roads);
@@ -703,6 +706,7 @@ export class Sandbox {
     this.drive.update(dt);
     this.bus.update(dt, app.rig.target, s.data.clock % 1440);
     this.taxi.update(dt, app.rig.target);
+    this.garage.update(dt, app.rig.target);
     this.drive.footCollide(dt);
     this.combat.update(dt);
     this.destruction.update(dt);
@@ -1013,7 +1017,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1425,6 +1429,7 @@ export class Sandbox {
     pop.player = null;
     this.bus.dispose();
     this.taxi.dispose();
+    this.garage.dispose();
     this.drive.dispose();
     this.app.rig.shake.set(0, 0);
     this.prompt.destroy();

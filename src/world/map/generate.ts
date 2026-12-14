@@ -944,6 +944,12 @@ class Generator {
     }
   }
 
+  /** A repeatable dice roll that doesn't disturb the main random stream (so old layouts stay put). */
+  private hashChance(d: number, side: number, p: number): boolean {
+    const x = Math.sin(Math.floor(d) * 12.9898 + side * 78.233 + this.roads.length * 3.1) * 43758.5453;
+    return x - Math.floor(x) < p;
+  }
+
   planLot(
     district: DistrictId,
     r: RoadSeg,
@@ -957,6 +963,7 @@ class Generator {
         if (big && rng.chance(0.15)) return { w: rng.range(16, 22), D: 22, setback: 2, gap: 2, build: (f, w, D, t) => this.lotShop(f, w, D, t, rng.chance(0.5) ? FOOD : TOWN_SHOPS, 1) };
         return { w: rng.range(22, 28), D: rng.range(30, 36), setback: 1, gap: 0, build: (f, w, D, t) => this.lotHouse(f, w, D, t) };
       case 'oldtown': {
+        if (big && this.hashChance(d, side, 0.09)) return { w: 30, D: 28, setback: 2, gap: 4, build: (f, w, D) => this.lotGarage(f, w, D, true) };
         if (big || rng.chance(0.55)) {
           const pick = rng.next();
           const list = pick < 0.5 ? TOWN_SHOPS : pick < 0.8 ? FOOD : BARS;
@@ -994,6 +1001,7 @@ class Generator {
         if (rng.chance(0.45)) return { w: rng.range(30, 40), D: rng.range(30, 40), setback: 2, gap: 3, build: (f, w, D) => this.lotWarehouse(f, w, D) };
         return { w: rng.range(12, 18), D: 20, setback: 0, gap: 1, build: (f, w, D, t) => this.lotShop(f, w, D, t, rng.chance(0.3) ? BARS : HARBOR_SHOPS, rng.int(1, 2)) };
       case 'flats': {
+        if (this.hashChance(d, side, 0.07)) return { w: 30, D: 28, setback: 2, gap: 4, build: (f, w, D) => this.lotGarage(f, w, D, true) };
         const p = rng.next();
         if (p < 0.5) return { w: rng.range(14, 17), D: 28, setback: 1, gap: 0, build: (f, w, D) => this.lotTrailer(f, w, D) };
         if (p < 0.72) return { w: rng.range(18, 22), D: 26, setback: 1, gap: 0, build: (f, w, D, t) => this.lotHouse(f, w, D, t, true) };
@@ -1171,18 +1179,25 @@ class Generator {
     if (rng.chance(0.5)) this.fenceRect(f, 0, 0, w, D, 'chain', ['front']);
   }
 
-  lotGarage(f: Frame, w: number, D: number): void {
+  lotGarage(f: Frame, w: number, D: number, shop = false): void {
     const rng = this.rng;
     this.pad('concrete', f, 0, 0, w, D, 2);
-    const s = rng.pick([sc('AUTO REPAIR', 0x2f4a6b, 0xffd24a), sc('CAR WASH', 0x5ab8ff, 0xffffff), sc('BODY SHOP', 0xd94848, 0xffffff), sc('USED CARS', 0xffd24a, 0xd94848)]);
+    const s = shop ? rng.pick([sc('AUTO REPAIR', 0x2f4a6b, 0xffd24a), sc('GARAGE', 0x1f2a3a, 0xffd24a), sc('TUNE SHOP', 0xd94848, 0xffffff), sc('MOTOR WORKS', 0x2b2f36, 0xff9a3a)]) : rng.pick([sc('AUTO REPAIR', 0x2f4a6b, 0xffd24a), sc('CAR WASH', 0x5ab8ff, 0xffffff), sc('BODY SHOP', 0xd94848, 0xffffff), sc('USED CARS', 0xffd24a, 0xd94848)]);
     if (s.text === 'USED CARS') {
       this.S(f, -w / 2 + 6, -D / 2 + 5, { kind: 'shop', w: 9, d: 7, h: 3.4, wall: 0xf0ede4, roofColor: 0xa8a49c, accent: s.bg, sign: s });
       for (let u = -w / 2 + 4; u < w / 2 - 2; u += 3.2) for (const v of [2, 9]) this.car(f, u, v, Math.PI / 2, 'dealer', true, -1, false);
       for (let k = 0; k < 6; k++) this.P('flagpole', f, -w / 2 + k * (w / 5), D / 2 - 0.5, 0, 0.6);
-    } else {
-      this.S(f, 0, -D / 2 + 8, { kind: s.text === 'CAR WASH' ? 'carwash' : 'garage', w: w - 6, d: 14, h: 5, wall: rng.pick(SHOP_WALLS), roofColor: 0x8a8f96, accent: s.bg, sign: s, variant: 2 });
+    } else if (s.text === 'CAR WASH') {
+      this.S(f, 0, -D / 2 + 8, { kind: 'carwash', w: w - 6, d: 14, h: 5, wall: rng.pick(SHOP_WALLS), roofColor: 0x8a8f96, accent: s.bg, sign: s, variant: 2 });
       for (let k = 0; k < 3; k++) this.car(f, -w / 2 + 5 + k * 9, 6, Math.PI / 2, 'work', rng.chance(0.6));
       for (let k = 0; k < 4; k++) this.P('tire', f, w / 2 - 2, -2 + k * 1.2, 0, 1);
+    } else {
+      // A proper workshop: bays on the street side, office at one end, tyres out back.
+      this.S(f, 0, -D / 2 + 8, { kind: 'workshop', w: w - 4, d: 14, h: 5.6, wall: rng.pick([0xe8e4da, 0xc9ced4, 0xd8d2c4, 0x9aa6b2]), roofColor: 0x8a8f96, trim: 0x2a2d33, accent: s.bg, sign: s, variant: rng.int(0, 1), floors: 1 });
+      for (let k = 0; k < 2; k++) this.car(f, -w / 2 + 6 + k * 9, 6.5, Math.PI / 2, 'work', rng.chance(0.6));
+      for (let k = 0; k < 4; k++) this.P('tire', f, w / 2 - 2, -2 + k * 1.2, 0, 1);
+      this.P('barrel', f, w / 2 - 3.5, 0.5, 0, 1, 0x2f4a6b);
+      this.P('dumpster', f, -w / 2 + 1.8, -D / 2 + 2, 0, 1, 0x2f4a6b);
     }
   }
 

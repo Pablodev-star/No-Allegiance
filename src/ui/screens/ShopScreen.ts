@@ -42,6 +42,8 @@ export interface ShopOpts {
   /** Returns null when bought, or the reason it wasn't. */
   buy: (e: ShopEntry) => string | null;
   onClose?: (bought: number) => void;
+  /** The caller answers in its own words after a purchase. */
+  quiet?: boolean;
 }
 
 /**
@@ -249,7 +251,7 @@ export class ShopScreen extends Screen {
     this.wallet.append(fly);
     setTimeout(() => fly.remove(), 900);
     this.refreshAfford();
-    this.say(this.thanks());
+    if (!this.o.quiet) this.say(this.thanks());
   }
 
   /** Marks an entry as owned after buying it (one-of-a-kind items). */
@@ -263,6 +265,34 @@ export class ShopScreen extends Screen {
       this.dPrice.textContent = 'Owned';
       this.buyBtn.disabled = true;
     }
+  }
+
+  /** Changes what an entry says it costs, or why it can't be bought (workshop jobs repeat). */
+  setState(e: ShopEntry, blocked: string | undefined, price = e.price): void {
+    e.blocked = blocked;
+    e.price = price;
+    const el = this.items.get(e);
+    if (el) {
+      el.classList.toggle('is-blocked', !!blocked);
+      el.querySelector('.shop__iprice, .shop__owned')?.replaceWith(blocked ? h('span.shop__owned', { text: blocked }) : h('span.shop__iprice', { text: formatMoney(price) }));
+    }
+    if (this.sel === e) {
+      this.dPrice.textContent = blocked ?? formatMoney(price);
+      this.buyBtn.disabled = !!blocked || price > this.o.money();
+    }
+    this.refreshAfford();
+  }
+
+  /** The currently highlighted entry's 3D preview, rebuilt (after a swap). */
+  reselect(): void {
+    const e = this.sel;
+    this.sel = null;
+    if (e) this.select(e);
+  }
+
+  /** The clerk says something. */
+  talk(text: string): void {
+    this.say(text);
   }
 
   private thanks(): string {

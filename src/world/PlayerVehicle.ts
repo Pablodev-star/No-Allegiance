@@ -800,6 +800,7 @@ export class PlayerVehicle {
       v.health = sv.health;
       v.playerOwned = true;
       v.uid = sv.uid || newUid();
+      if (sv.tune) v.retune(sv.tune);
       v.trunk = this.app.arrestCarry?.trunks[v.uid] ?? sv.trunk ?? [];
       v.trunkRev++;
       if (sv.condition !== 'ok') v.setCondition(sv.condition);
@@ -834,6 +835,7 @@ export class PlayerVehicle {
         driving: v === this.car && this.phase === 'drive',
         uid: v.uid || (v.uid = newUid()),
         trunk: v.trunk.map((s) => ({ ...s })),
+        tune: { ...v.tune },
       }));
   }
 

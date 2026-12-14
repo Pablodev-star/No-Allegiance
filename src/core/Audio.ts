@@ -65,6 +65,7 @@ export type SfxName =
   | 'fail'
   | 'busted'
   | 'radio'
+  | 'pop'
   | 'buy';
 
 /** A running engine voice for one vehicle. */
@@ -437,6 +438,11 @@ export class AudioEngine {
         this.noise('sfx', t + 0.02, 0.22, 0.32 * v, 'bandpass', 3200, 2, 1200);
         this.tone('sfx', 'sine', 90 * p, t, 0.35, 0.5 * v, 40);
         for (let i = 0; i < 3; i++) this.tone('sfx', 'square', 1800 + Math.random() * 2400, t + 0.05 + Math.random() * 0.25, 0.05, 0.03 * v);
+        break;
+      case 'pop':
+        this.noise('sfx', t, 0.07, 0.34 * v, 'bandpass', 1500 * p, 1.2, 400);
+        this.noise('sfx', t, 0.05, 0.28 * v, 'lowpass', 600 * p, 1);
+        this.tone('sfx', 'square', 140 * p, t, 0.05, 0.1 * v, 70);
         break;
       case 'bump':
         this.noise('sfx', t, 0.14, 0.22 * v, 'lowpass', 900 * p, 0.8, 200);

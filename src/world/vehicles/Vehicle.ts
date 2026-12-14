@@ -3,6 +3,7 @@ import { makeBody, NO_CONTROLS, forwardSpeed, speedOf, type Body, type Controls,
 import { modelWheels } from './wheels';
 import type { VehicleView } from '@/render/vehicles/VehicleView';
 import type { ItemStack } from '@/data/items';
+import { applyTune, stockOf, type Tune } from '@/data/tuning';
 
 /** Lifecycle of a damaged vehicle. */
 export type Condition = 'ok' | 'wrecked' | 'burning' | 'exploded' | 'sunk';
@@ -54,6 +55,12 @@ export class Vehicle {
   trunk: ItemStack[] = [];
   /** Bumped whenever the trunk changes, so the view knows to redraw its load. */
   trunkRev = 0;
+  /** Workshop upgrades (the spec already includes their effect). */
+  tune: Tune = {};
+  /** Exhaust backfire bookkeeping: last throttle, pops still to come, time to the next. */
+  lastThrottle = 0;
+  popQ = 0;
+  popT = 0;
   /** Run by a transit service (bus, taxi): the traffic system leaves it alone. */
   service = false;
   /** Resident who owns the car, or −1. */
@@ -89,8 +96,8 @@ export class Vehicle {
   stuck = 0;
 
   constructor(
-    readonly spec: VehicleSpec,
-    readonly paint: { primary: number; secondary: number },
+    public spec: VehicleSpec,
+    public paint: { primary: number; secondary: number },
     x: number,
     z: number,
     yaw: number,
@@ -98,6 +105,14 @@ export class Vehicle {
   ) {
     this.body = makeBody(spec, x, z, yaw, modelWheels(spec));
     this.fuel = spec.fuel.cap * fuelFraction;
+  }
+
+  /** Fits a workshop tune: new numbers for the physics, a fresh look for the view. */
+  retune(tune: Tune): void {
+    this.tune = { ...tune };
+    this.spec = applyTune(stockOf(this.spec), this.tune);
+    this.body.mass = this.spec.perf.mass;
+    this.body.inertia = (this.body.mass * (this.spec.length ** 2 + this.spec.width ** 2)) / 14;
   }
 
   get speed(): number {
