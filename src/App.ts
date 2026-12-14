@@ -1,3 +1,4 @@
+import { TouchControls } from '@/ui/hud/TouchControls';
 import * as THREE from 'three';
 import { SettingsStore } from './core/Settings';
 import { Input, type InputPress } from './core/Input';
@@ -70,6 +71,7 @@ export class App {
   studio: StudioScene | null = null;
   session: GameSession | null = null;
   sandbox: Sandbox | null = null;
+  readonly touchControls: TouchControls;
   mode: AppMode = 'boot';
   view: 'world' | 'studio' = 'world';
   private last = performance.now();
@@ -106,6 +108,7 @@ export class App {
     bindComponents(this);
     this.screens = new ScreenManager(this.layers.screens, this);
     this.notify = new Notifications(this.layers.notify, this.audio);
+    this.touchControls = new TouchControls(this);
 
     this.input.events.on('press', (p) => this.onPress(p));
     this.input.events.on('device', () => refreshAllKeys());
@@ -340,7 +343,10 @@ export class App {
   applyUiScale(): void {
     const a = this.settings.accessibility;
     const base = Math.min(window.innerWidth / 400, window.innerHeight / 225);
-    const u = Math.max(1.5, Math.round(base * a.uiScale * 4) / 4);
+    // Phones and tablets: a bigger UI so text stays readable at arm's length.
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ? 1.3 : 1;
+    const floor = coarse > 1 ? 2.1 : 1.5;
+    const u = Math.max(floor, Math.round(base * a.uiScale * coarse * 4) / 4);
     document.documentElement.style.setProperty('--u', `${u}px`);
     document.documentElement.style.setProperty('--ts', String(TEXT_SCALE[a.textSize]));
   }

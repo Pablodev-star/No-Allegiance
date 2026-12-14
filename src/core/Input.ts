@@ -2,7 +2,7 @@ import { EventBus } from './EventBus';
 import { GAME_ACTIONS, type GameAction, type UIAction, type Binding } from './actions';
 
 export type AnyAction = GameAction | UIAction;
-export type InputDevice = 'keyboard' | 'gamepad';
+export type InputDevice = 'keyboard' | 'gamepad' | 'touch';
 
 /**
  * One physical press, already resolved into the UI action and the game actions
@@ -91,6 +91,7 @@ export class Input {
   private codeToActions = new Map<string, GameAction[]>();
   private capture: ((code: string | null) => void) | null = null;
   private padPrev: boolean[] = [];
+  private lastTouch = 0;
   private padRepeat = new Map<number, number>();
   private stickRepeat = { dir: '', t: 0 };
   device: InputDevice = 'keyboard';
@@ -98,6 +99,8 @@ export class Input {
   padAxes = { lx: 0, ly: 0, rx: 0, ry: 0 };
   /** Analogue triggers (left = brake, right = throttle), 0..1. */
   padTriggers = { l: 0, r: 0 };
+  /** On-screen controls: stick (−1..1, y down is positive like a pad) and pedals. */
+  touch = { lx: 0, ly: 0, l: 0, r: 0, active: false };
   enabled = true;
 
   constructor(target: HTMLElement | Window, bindings: Record<GameAction, Binding>) {
@@ -110,6 +113,16 @@ export class Input {
     window.addEventListener('mousemove', this.onMouseMove);
     target.addEventListener('wheel', this.onWheel as EventListener, { passive: false });
     target.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'touch') {
+          this.lastTouch = performance.now();
+          this.setDevice('touch');
+        }
+      },
+      { capture: true },
+    );
   }
 
   setBindings(bindings: Record<GameAction, Binding>): void {
@@ -182,11 +195,40 @@ export class Input {
     this.mouse.dy = 0;
   }
 
+  /** An on-screen button, using the same codes as a pad's buttons. */
+  virtualButton(index: number, down: boolean): void {
+    const code = `Pad${index}`;
+    if (down === this.down.has(code)) return;
+    this.setDevice('touch');
+    if (down) {
+      this.down.add(code);
+      this.pressedFrame.add(code);
+      this.fire(code, false, PAD_UI[index], PAD_GAME[index]);
+    } else {
+      this.down.delete(code);
+      this.releaseCode(code, PAD_UI[index], PAD_GAME[index]);
+    }
+  }
+
+  /** The on-screen controls were touched: switch the hints and aiming over. */
+  markTouch(): void {
+    this.setDevice('touch');
+  }
+
   /** Polls gamepads; called once per frame. */
   update(dt: number): void {
     const pads = navigator.getGamepads?.() ?? [];
     const pad = [...pads].find((p) => p && p.connected);
-    if (!pad) return;
+    if (!pad) {
+      if (this.touch.active || this.touch.lx || this.touch.ly || this.touch.l || this.touch.r) {
+        this.padAxes = { lx: this.touch.lx, ly: this.touch.ly, rx: 0, ry: 0 };
+        this.padTriggers = { l: this.touch.l, r: this.touch.r };
+      } else if (this.device === 'touch') {
+        this.padAxes = { lx: 0, ly: 0, rx: 0, ry: 0 };
+        this.padTriggers = { l: 0, r: 0 };
+      }
+      return;
+    }
     const dead = (v: number) => (Math.abs(v) < 0.15 ? 0 : v);
     this.padAxes = { lx: dead(pad.axes[0] ?? 0), ly: dead(pad.axes[1] ?? 0), rx: dead(pad.axes[2] ?? 0), ry: dead(pad.axes[3] ?? 0) };
     this.padTriggers = { l: pad.buttons[6]?.value ?? 0, r: pad.buttons[7]?.value ?? 0 };
@@ -288,7 +330,8 @@ export class Input {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
-    this.setDevice('keyboard');
+    // Touch screens also send a mouse event after a tap: keep the touch layout.
+    if (this.device !== 'touch' || performance.now() - this.lastTouch > 800) this.setDevice('keyboard');
     const code = `Mouse${e.button}`;
     this.mouse.buttons = e.buttons;
     if (this.capture) {

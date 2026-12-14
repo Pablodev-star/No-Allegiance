@@ -1,3 +1,4 @@
+import { pinchZoom } from '../core/pinch';
 import { h, fill } from '../core/dom';
 import { Screen } from '../core/Screen';
 import { focusable } from '../core/Focus';
@@ -218,11 +219,21 @@ export class HubScreen extends Screen {
         this.toggleWaypoint(wx, wz);
       }
     });
+    pinchZoom(canvas, (dir) => {
+      this.zoom(dir);
+      if (this.drag) this.drag.moved = true;
+    });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.zoom(e.deltaY < 0 ? 1 : -1);
     });
-    this.body.append(view, legend);
+    // Narrow screens: the side panel (search, GPS, bus lines) opens as a sheet over the map.
+    const find = h('button.map__find', { attrs: { type: 'button', 'aria-label': 'Find places, GPS and bus lines' }, text: 'Find' });
+    find.addEventListener('click', () => {
+      const on = legend.classList.toggle('is-open');
+      find.textContent = on ? 'Close' : 'Find';
+    });
+    this.body.append(view, legend, find);
     this.setHints([
       ['moveUp', 'Pan'],
       ['uiConfirm', 'Waypoint', () => this.toggleWaypoint(this.cx, this.cz)],

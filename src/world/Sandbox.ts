@@ -72,6 +72,7 @@ export class Sandbox {
   private heading = 0;
   private speed = 0;
   private yawTarget: number;
+  private camFlick = false;
   private zoomIndex = 0;
   private prompt: InteractionPrompt;
   private holdTime = 0;
@@ -654,6 +655,16 @@ export class Sandbox {
 
     // Movement (camera-relative, isometric).
     const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.downTimer > 0 || this.bustT > 0 || this.lock.active || this.wheel.open;
+    // Right stick: a flick turns the camera a quarter turn, like the bumpers.
+    const rx = app.input.padAxes.rx;
+    if (!blocked && !this.drive.driving && app.input.device === 'gamepad') {
+      if (Math.abs(rx) > 0.75 && !this.camFlick) {
+        this.camFlick = true;
+        this.yawTarget += rx < 0 ? Math.PI / 2 : -Math.PI / 2;
+        app.bus.emit('tut:camera', null);
+        app.audio.play('whoosh', { volume: 0.4 });
+      } else if (Math.abs(rx) < 0.3) this.camFlick = false;
+    }
     const mv = blocked ? { x: 0, y: 0 } : app.input.moveVector();
     const moving = Math.hypot(mv.x, mv.y) > 0.01;
     const c = app.settings.controls;

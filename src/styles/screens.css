@@ -1240,6 +1240,7 @@
   align-items: center;
 }
 .hub__body {
+  position: relative;
   min-height: 0;
   display: grid;
   gap: calc(var(--u) * 3);
@@ -2524,9 +2525,21 @@
   .hub__body[data-tab='2'] {
     grid-template-columns: 1fr;
   }
-  .map__legend,
   .inv__detail {
     display: none;
+  }
+  .map__legend:not(.is-open) {
+    display: none;
+  }
+  .map__legend.is-open {
+    position: absolute;
+    inset: calc(var(--u) * 12) calc(var(--u) * 3) calc(var(--u) * 3);
+    z-index: 6;
+    overflow-y: auto;
+    max-height: none;
+  }
+  .hub__body[data-tab='0'] .map__find {
+    display: block;
   }
   .saves__grid {
     grid-template-columns: repeat(2, 1fr);
@@ -3155,4 +3168,73 @@
 }
 .dest__price.is-short {
   color: var(--danger, #ff6a6a);
+}
+
+/* ------------------------------------------------- phones: short screens */
+@media (max-height: 520px) and (orientation: landscape) {
+  .shop {
+    max-height: 100vh;
+    overflow: hidden;
+    padding-top: calc(var(--u) * 3);
+  }
+  .shop__list {
+    max-height: none;
+  }
+  .shop__detail {
+    overflow-y: auto;
+    max-height: 100%;
+  }
+  .shop__stage {
+    height: min(calc(var(--u) * 48), 36vh);
+    flex: none;
+  }
+  .trunk {
+    max-height: 70vh;
+  }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .shop {
+    max-height: 100vh;
+    overflow: hidden;
+  }
+  .shop__body {
+    overflow-y: auto;
+  }
+  .shop__list {
+    max-height: calc(var(--u) * 70);
+    flex: none;
+  }
+  .trunk {
+    max-height: 70vh;
+  }
+  .trunk__body {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+}
+
+.map__find {
+  display: none;
+  position: absolute;
+  right: calc(var(--u) * 4);
+  top: calc(var(--u) * 12);
+  z-index: 7;
+  padding: calc(var(--u) * 1.5) calc(var(--u) * 4);
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--ink-50, #fff);
+  background: var(--accent, #ff3e6c);
+  border: calc(var(--u) * 0.7) solid var(--ink-950, #0b0a14);
+  cursor: pointer;
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .map__find {
+    top: calc(var(--u) * 10);
+  }
+}
+@media (max-width: 700px) {
+  .tabs__list {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
 }

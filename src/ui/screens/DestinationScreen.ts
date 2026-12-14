@@ -1,3 +1,4 @@
+import { pinchZoom } from '../core/pinch';
 import { h } from '../core/dom';
 import { Screen } from '../core/Screen';
 import { button, hintBar, setHints } from '../components';
@@ -76,6 +77,10 @@ export class DestinationScreen extends Screen {
         const [wx, wz] = MapRenderer.unproject((e.clientX - r.left) / this.px, (e.clientY - r.top) / this.px, c.width, c.height, this.cx, this.cz, this.scale);
         this.choose(wx, wz);
       }
+    });
+    pinchZoom(c, (dir) => {
+      this.zoom(dir);
+      if (this.drag) this.drag.moved = true;
     });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
