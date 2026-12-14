@@ -140,6 +140,21 @@ Buildings stay low (24 m at most) and keep their real size, so later phases can 
 
 `shops.ts` gives every shop, store, diner, restaurant and bar a profile: category, hours, open days and stock. `Population` hires a crew for each and sets their shifts from the profile, so whoever stands at the till is a resident on their real schedule. Near the player, `Interiors` swaps the building's solid box for walls with a door gap (the door closes with the shop), builds the furnished interior (`InteriorModel`), puts the clerk on shift at the counter and lets in the regulars whose routine has them there. When you step inside, `setRoomCut` makes the city materials drop the building's roof and walls above waist height; the interior's own walls rise on the far sides so you never see into the empty shell next door.
 
+### Homes, banks and heists
+
+- **`homes.ts`** is pure data: which structures are homes, where the front door is, the home's tier (kind plus district wealth), its lock (tier and passes) and the loot table, counts and values.
+- **`HomeModel`** builds a home's rooms and furniture from its seed with the shared `IKit` pieces, and places the loot meshes; **`HomeInteriors`** shows it near the player and opens the door. **`BankModel`** does the same for banks, and returns the guard posts, the vault spot and an `update` that sweeps the cameras.
+- **`Burglary`** runs a break-in: the lock minigame at the door, witnesses and residents at home (`Wanted.report`), the owner who may come back, grabbing loot, and the cash-out at the door. `App.canSave` is false while it runs.
+- **`Robbery`** runs an armed hold-up at a counter with the shared `HeistPanel`. `Interiors` raises the alarm, spawns bank guards (actors with a `ctl` that aims and shoots) and turns a gun-store clerk into a fighter. Crimes seen by a bank's cameras are certain.
+
+### Shop screen
+
+`ShopScreen` is an ordinary screen fed with `ShopEntry` items; `Sandbox.shop` builds them from the shop's stock or, at the car lot, from `dealerStock`. The numbers come from `shopStats.ts` (pure, so tests read the same values). `Preview3D` is a small separate WebGL renderer that spins a weapon mesh or a `VehicleView` on a stand.
+
+### Motorcycles
+
+Bikes are ordinary vehicles with `cls: 'moto'` and `track: 0`, so `wheels.ts` gives one centred wheel per axle and the suspension leans the body into the turn instead of rolling it out. `MotoModel` builds the geometry. `VehicleView.setRider` sits a `CharacterModel` in the `ride` pose for AI riders; for the player, `Sandbox.placeRider` blends the character from the kerb to the seat as `PlayerVehicle.mountK` goes from 0 to 1, and back when getting off.
+
 ### GPS
 
 `Gps.plan` routes to the waypoint by car or on foot and builds cues from the turns. `update` tracks progress along the route, recalculates after the player strays, and calls out turns at fixed distances. The HUD shows the next turn, distance, time, arrival time and lights left; the map shows both estimates.
@@ -200,6 +215,7 @@ export class MyScreen extends Screen {
 - vehicle catalogue rarity, driving physics, fuel, damage outcomes and repairs,
 - resident schedules, the GPS and the weather chain,
 - the lock minigame, wanted levels and escapes, vehicle value, weapons as items, shop hours, staff shifts and the counter dialogue,
+- home tiers, locks and loot, robbery payouts and goods, shop-screen stats and prices, the dealer's stock, and motorcycle wheels and rarity,
 - session logic and save sanitising (saved vehicles included),
 - persistence,
 - settings merging,
