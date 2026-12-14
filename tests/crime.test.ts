@@ -51,10 +51,24 @@ describe('wanted level', () => {
     for (let s = 0; s < 100; s += 0.5) expect(starsForScore(s + 0.5)).toBeGreaterThanOrEqual(starsForScore(s));
   });
 
-  it('carjacking is always reported', () => {
+  it('carjacking is always reported, after the 5–10 s it takes to call', () => {
     const w = new Wanted(crowd([]));
     w.report('carjack', 0, 0);
+    expect(w.stars).toBe(0);
+    expect(w.callIn).toBeGreaterThanOrEqual(5);
+    expect(w.callIn).toBeLessThanOrEqual(10);
+    w.update(4.9, 0, 0, false, true);
+    expect(w.stars).toBe(0);
+    w.update(5.2, 0, 0, false, true);
     expect(w.stars).toBe(CRIMES.carjack.stars);
+    expect(w.callIn).toBeNull();
+  });
+
+  it('a cop watching acts at once', () => {
+    const w = new Wanted(crowd([]));
+    w.copSees = () => true;
+    w.report('theft', 0, 0);
+    expect(w.stars).toBe(1);
   });
 
   it('nobody sees, nobody calls', () => {
@@ -68,18 +82,20 @@ describe('wanted level', () => {
     const w = new Wanted(crowd([{ x: 5, z: 0 }]));
     w.report('theft', 0, 0);
     expect(w.stars).toBe(0);
-    w.update(5, 0, 0, false, true);
+    w.update(4, 0, 0, false, true);
+    expect(w.stars).toBe(0);
+    w.update(6.1, 0, 0, false, true);
     expect(w.stars).toBe(1);
   });
 
   it('knocking down street furniture never goes past two stars', () => {
     const w = new Wanted(crowd([{ x: 5, z: 0 }]));
     w.report('vandal', 0, 0);
-    w.update(5, 0, 0, false, true);
+    w.update(10.1, 0, 0, false, true);
     expect(w.stars).toBe(1);
     for (let i = 0; i < 40; i++) {
       w.report('vandal', 0, 0);
-      w.update(5, 0, 0, false, true);
+      w.update(10.1, 0, 0, false, true);
     }
     expect(w.stars).toBe(2);
   });
@@ -87,12 +103,14 @@ describe('wanted level', () => {
   it('serious crimes escalate further', () => {
     const w = new Wanted(crowd([{ x: 5, z: 0 }]));
     for (let i = 0; i < 6; i++) w.report('killCop', 0, 0);
+    w.update(10.1, 0, 0, false, true);
     expect(w.stars).toBe(5);
   });
 
   it('the police give up once you are out of sight and far away', () => {
     const w = new Wanted(crowd([]));
     w.report('carjack', 0, 0);
+    w.update(10.1, 0, 0, false, true);
     expect(w.stars).toBe(1);
     // Close by, out of sight: not enough on its own.
     for (let t = 0; t < escapeTime(1) * 3; t += 0.5) w.update(0.5, 10, 0, false, true);
@@ -104,6 +122,7 @@ describe('wanted level', () => {
   it('being seen keeps them on you', () => {
     const w = new Wanted(crowd([]));
     w.report('carjack', 0, 0);
+    w.update(10.1, 0, 0, false, true);
     for (let t = 0; t < 120; t += 0.5) {
       w.spotted(500, 0, null);
       w.update(0.5, 500, 0, false, true);

@@ -12,6 +12,10 @@ import { DestinationScreen, type DestProbe } from '@/ui/screens/DestinationScree
 
 /** Rear door on the kerb side (right-hand traffic). */
 const DOOR = 3;
+/** Seconds a cab waits at the kerb before giving up on you. */
+export const TAXI_BOARD_LIMIT = 45;
+/** Seconds you get to choose a destination once inside. */
+export const TAXI_CHOOSE_LIMIT = 40;
 
 export type TaxiState = 'idle' | 'coming' | 'waiting' | 'choosing' | 'trip' | 'dropping' | 'leaving';
 
@@ -27,6 +31,7 @@ export class TaxiService {
   private fare = 0;
   private wait = 0;
   private timer = 0;
+  private hornT = 0;
   private enterIt: Interactable;
 
   constructor(
@@ -59,7 +64,10 @@ export class TaxiService {
   }
 
   interactables(): Interactable[] {
-    if (this.v && this.state === 'waiting') this.drive.doorSpot(this.v, DOOR, this.enterIt.position);
+    if (this.v && this.state === 'waiting') {
+      this.drive.doorSpot(this.v, DOOR, this.enterIt.position);
+      this.enterIt.label = `Your taxi · leaves in ${Math.max(0, Math.ceil(TAXI_BOARD_LIMIT - this.wait))} s`;
+    }
     return [this.enterIt];
   }
 
@@ -155,8 +163,12 @@ export class TaxiService {
         from: { x: v.body.x, z: v.body.z },
         probe: (x, z) => this.probe(x, z),
         money: () => this.session.data.money,
+        limit: TAXI_CHOOSE_LIMIT,
         onConfirm: (d) => this.go(d),
-        onCancel: () => this.dropOff(false),
+        onCancel: (timedOut) => {
+          if (timedOut) this.app.notify.toast({ kind: 'info', title: 'The driver lost patience', body: 'You took too long to choose. Out you get.', icon: 'car' });
+          this.dropOff(false);
+        },
       }),
       'zoom',
     );
@@ -222,6 +234,10 @@ export class TaxiService {
     // A stopped taxi always flashes its hazards.
     v.hazard = v.speed < 0.5 && this.state !== 'leaving' ? true : this.state === 'leaving' && v.speed < 0.5;
     const drv = this.drv!;
+    if (this.hornT > 0) {
+      this.hornT -= dt;
+      v.horn = this.hornT > 0;
+    }
     switch (this.state) {
       case 'coming':
         if (drv.state === 'arrived' && v.speed < 1) {
@@ -235,8 +251,12 @@ export class TaxiService {
         this.wait += dt;
         v.controls.brake = 1;
         v.controls.handbrake = true;
-        if (this.wait > 150) {
-          this.app.notify.toast({ kind: 'info', title: 'The taxi left', body: 'You took too long.', silent: true });
+        if (this.wait > TAXI_BOARD_LIMIT - 10 && this.wait - dt <= TAXI_BOARD_LIMIT - 10) {
+          this.hornT = 0.6;
+          this.app.notify.toast({ kind: 'warning', title: 'Your taxi is about to leave', body: '10 seconds to get in.', icon: 'car', duration: 3 });
+        }
+        if (this.wait > TAXI_BOARD_LIMIT) {
+          this.app.notify.toast({ kind: 'info', title: 'The taxi left', body: 'You took too long. Traffic was piling up behind it.', icon: 'car' });
           this.leave();
         }
         break;

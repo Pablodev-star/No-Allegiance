@@ -100,6 +100,23 @@ export class Burglary {
     });
   }
 
+  /** The shut front door of the home the player is in, for the police to force. */
+  shutDoor(): { x: number; z: number; breach(): void } | null {
+    const h = this.homes.current;
+    if (!h || this.homes.doorOpen(h)) return null;
+    return {
+      x: h.step.x,
+      z: h.step.z,
+      breach: () => {
+        if (this.homes.doorOpen(h)) return;
+        this.homes.setDoor(h, true);
+        this.app.audio.play('thud', { volume: 0.9 });
+        this.app.audio.play('doorOpen', { volume: 0.8, pitch: 0.8 });
+        this.app.notify.toast({ kind: 'warning', title: 'Police! Open up!', body: 'They kicked the door in.', icon: 'star', duration: 2.5 });
+      },
+    };
+  }
+
   occupied(h: Home): boolean {
     return this.residentsHome(h).length > 0;
   }

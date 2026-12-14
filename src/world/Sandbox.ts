@@ -37,6 +37,8 @@ import { ShopScreen, type ShopEntry } from '@/ui/screens/ShopScreen';
 import { BusService } from './transit/BusService';
 import { Garage } from '@/world/garage/Garage';
 import { TaxiService } from './transit/TaxiService';
+import { AirSystem } from './air/AirSystem';
+import { FlightHud } from '@/ui/hud/FlightHud';
 import { TrunkScreen } from '@/ui/screens/TrunkScreen';
 import { BAG_SLOTS, canStore, confiscate, transfer, trunkSlots } from '@/data/trunk';
 import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
@@ -104,6 +106,8 @@ export class Sandbox {
   readonly drive: PlayerVehicle;
   readonly bus: BusService;
   readonly taxi: TaxiService;
+  readonly air: AirSystem;
+  private flightHud: FlightHud;
   readonly garage: Garage;
   readonly gps: Gps;
   private cueCool = 0;
@@ -240,6 +244,8 @@ export class Sandbox {
       hidden: () => this.isHidden(),
       bust: () => this.busted(),
       fire: (from, yaw, w) => this.combat.npcFire(WEAPONS[w], from, yaw),
+      homeDoor: () => this.burglary.shutDoor(),
+      airborne: () => this.air?.airborne ?? false,
     });
     this.wanted.events = {
       changed: (n, prev) => {
@@ -270,6 +276,24 @@ export class Sandbox {
     this.bus = new BusService(app, session, app.world.transit, this.drive);
     this.taxi = new TaxiService(app, session, this.drive);
     this.garage = new Garage(app, session, this.drive, { lock: (open) => (this.dialogueOpen = open) });
+    this.air = new AirSystem(app, {
+      pos: this.pos,
+      get heading() {
+        return self.heading;
+      },
+      set heading(v: number) {
+        self.heading = v;
+      },
+      setVisible: (v) => (this.player.root.visible = v),
+      canBoard: () => this.canAct(),
+      crime: (kind, x, z, bonus) => this.crime(kind, x, z, undefined, bonus),
+      hurt: (n, cause) => this.hurt(n, cause),
+      explode: (x, y, z, dmg, r) => this.combat.explode(x, y, z, dmg, r, true),
+      shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k * app.settings.accessibility.screenShake)),
+      wanted: this.wanted,
+    });
+    this.air.hiddenFrom = () => this.isHidden();
+    this.flightHud = new FlightHud(app.layers.hud);
     this.lock = new LockMinigame(app.layers.hud, app.audio);
     this.wheel = new WeaponWheel(app.layers.hud);
     this.gps = new Gps(app.world.roads);
@@ -586,7 +610,7 @@ export class Sandbox {
    */
   onPress(game: string[]): void {
     const c = this.app.settings.controls;
-    const turnable = !this.drive.driving;
+    const turnable = !this.drive.driving && !this.air.flying;
     if (game.includes('cameraLeft') && turnable) {
       this.yawTarget += Math.PI / 2;
       this.app.bus.emit('tut:camera', null);
@@ -614,6 +638,7 @@ export class Sandbox {
       return;
     }
     if (game.includes('reload') && !this.drive.inVehicle) this.combat.reload();
+    if (this.air.onPress(game) || this.air.flying) return;
     if (this.bus.onPress(game) || this.taxi.onPress(game)) return;
     if (this.drive.onPress(game)) return;
     if (this.drive.inVehicle) return;
@@ -654,10 +679,10 @@ export class Sandbox {
     this.updateCrime(dt);
 
     // Movement (camera-relative, isometric).
-    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.downTimer > 0 || this.bustT > 0 || this.lock.active || this.wheel.open;
+    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.air.flying || this.downTimer > 0 || this.bustT > 0 || this.lock.active || this.wheel.open;
     // Right stick: a flick turns the camera a quarter turn, like the bumpers.
     const rx = app.input.padAxes.rx;
-    if (!blocked && !this.drive.driving && app.input.device === 'gamepad') {
+    if (!blocked && !this.drive.driving && !this.air.flying && app.input.device === 'gamepad') {
       if (Math.abs(rx) > 0.75 && !this.camFlick) {
         this.camFlick = true;
         this.yawTarget += rx < 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -715,10 +740,13 @@ export class Sandbox {
     }
     if (!moving && this.combat.aimYaw !== null) this.heading = angleLerp(this.heading, this.combat.aimYaw, damp(20, dt));
     this.drive.update(dt);
+    this.air.update(dt, app.rig.target, this.dialogueOpen || app.screens.top?.pausesGame === true || this.downTimer > 0 || this.bustT > 0);
+    this.flightHud.update(this.air.phase === 'flying' ? this.air.mine : null, this.air.altitude);
     this.bus.update(dt, app.rig.target, s.data.clock % 1440);
     this.taxi.update(dt, app.rig.target);
     this.garage.update(dt, app.rig.target);
     this.drive.footCollide(dt);
+    if (!this.air.flying && !this.drive.inVehicle) this.air.pushOut(this.pos);
     this.combat.update(dt);
     this.destruction.update(dt);
     this.interiors.update(dt, app.world.minutes);
@@ -726,7 +754,8 @@ export class Sandbox {
     this.robbery.update(dt);
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
-    const gy = car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
+    const plane = this.air.phase === 'flying' ? this.air.mine : null;
+    const gy = plane ? plane.st.y : car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
     this.groundY += (gy - this.groundY) * damp(12, dt);
     const bike = this.drive.bike;
     if (bike?.view && this.drive.mountK > 0) this.placeRider(bike, dt);
@@ -775,6 +804,17 @@ export class Sandbox {
       const ll = Math.hypot(this.camLead.x, this.camLead.y);
       if (ll > lim) this.camLead.multiplyScalar(lim / ll);
       zoom *= 1 + Math.min(0.55, sp / 55);
+    } else if (plane) {
+      // Flying: look well ahead and pull back with speed and height.
+      const st = plane.st;
+      const hs = st.speed * Math.cos(st.pitch);
+      const lead = plane.spec.vtol ? 0.8 : 1.1;
+      this.camLead.x += (Math.sin(st.yaw) * hs * lead - this.camLead.x) * damp(1.2, dt);
+      this.camLead.y += (Math.cos(st.yaw) * hs * lead - this.camLead.y) * damp(1.2, dt);
+      const lim = 10 + zoom * 0.45;
+      const ll = Math.hypot(this.camLead.x, this.camLead.y);
+      if (ll > lim) this.camLead.multiplyScalar(lim / ll);
+      zoom *= 1 + Math.min(0.55, st.speed / 100) + Math.min(0.5, this.air.altitude / 280) + Math.min(0.6, plane.spec.length / 45);
     } else this.camLead.multiplyScalar(1 - damp(3, dt));
     // A screen docked at the bottom (the trunk): nudge the view so the car stays in sight above it.
     this.lift += ((this.liftWant ? 1 : 0) - this.lift) * damp(5, dt);
@@ -782,15 +822,16 @@ export class Sandbox {
     const ld = rig.screenToWorldDir(0, -1);
     const fx = this.pos.x + this.camLead.x + ld.x * lf;
     const fz = this.pos.z + this.camLead.y + ld.y * lf;
-    const k = damp(this.drive.driving ? Math.max(smooth, 6) : smooth, dt);
+    const k = damp(this.drive.driving || plane ? Math.max(smooth, 6) : smooth, dt);
     rig.target.x += (fx - rig.target.x) * k;
     rig.target.z += (fz - rig.target.z) * k;
     rig.target.y = 1 + this.groundY;
-    if (car && this.drive.driving) {
+    if ((car && this.drive.driving) || plane) {
       // Behind the car: the view turns to face where the car is going, lagging
       // behind and rate-limited so fast spins and slides don't whip it round.
-      const b = car.body;
-      if (car.forward > 2.5) this.carYaw = angleLerp(this.carYaw, b.yaw + Math.PI, damp(1.4, dt));
+      if (plane) {
+        if (Math.abs(plane.st.speed) > 3) this.carYaw = angleLerp(this.carYaw, plane.st.yaw + Math.PI, damp(1.1, dt));
+      } else if (car && car.forward > 2.5) this.carYaw = angleLerp(this.carYaw, car.body.yaw + Math.PI, damp(1.4, dt));
       let d = this.carYaw - rig.yaw;
       while (d > Math.PI) d -= Math.PI * 2;
       while (d < -Math.PI) d += Math.PI * 2;
@@ -809,7 +850,7 @@ export class Sandbox {
       this.settle -= dt;
       rig.yaw = angleLerp(rig.yaw, this.yawTarget, damp(this.settle > 0 ? 3 : 10, dt));
     }
-    rig.viewHeight += (zoom - rig.viewHeight) * damp(this.drive.driving ? 2.5 : 8, dt);
+    rig.viewHeight += (zoom - rig.viewHeight) * damp(this.drive.driving || plane ? 2.5 : 8, dt);
     // Impact shake (integer pixels).
     if (this.shakeAmt > 0.01 && !app.reduceMotion) {
       const a = Math.round(this.shakeAmt * 4);
@@ -866,7 +907,7 @@ export class Sandbox {
 
   /** On foot, free to swing or shoot. */
   private canAct(): boolean {
-    return !this.drive.inVehicle && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.wheel.open && this.app.screens.top?.pausesGame !== true;
+    return !this.drive.inVehicle && !this.air?.flying && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.wheel.open && this.app.screens.top?.pausesGame !== true;
   }
 
   /** A crime by the player: witnesses may report it. */
@@ -917,7 +958,7 @@ export class Sandbox {
     const app = this.app;
     const car = this.drive.inVehicle ? this.drive.car : null;
     // People around react to the player.
-    app.world.population.player = { pos: this.pos, inCar: !!car, armed: this.combat.showingGun, out: this.downTimer > 0 || this.bustT > 0, car };
+    app.world.population.player = { pos: this.pos, inCar: !!car || this.air.flying, armed: this.combat.showingGun, out: this.downTimer > 0 || this.bustT > 0, car };
     // Picking a lock: anyone watching sees a car being broken into.
     if (this.lock.active) {
       this.lock.update(dt);
@@ -956,7 +997,7 @@ export class Sandbox {
     }
     // Police and the escape clock.
     this.police.update(dt);
-    const calm = !car || (car.speed < 15 && this.calmT > 2);
+    const calm = !this.air.airborne && (!car || (car.speed < 15 && this.calmT > 2));
     this.calmT = car && car.speed > 15 ? 0 : this.calmT + dt;
     this.wanted.update(dt, this.pos.x, this.pos.z, this.isHidden(), calm);
     // Busted: hands cuffed, then the last save is loaded.
@@ -967,7 +1008,7 @@ export class Sandbox {
   }
 
   private canActOrWheel(): boolean {
-    return !this.drive.inVehicle && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && this.app.screens.top?.pausesGame !== true;
+    return !this.drive.inVehicle && !this.air.flying && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && this.app.screens.top?.pausesGame !== true;
   }
 
   /** Caught by the police. */
@@ -976,6 +1017,7 @@ export class Sandbox {
     const app = this.app;
     this.bustT = 4;
     if (this.drive.inVehicle) this.drive.forceOut();
+    this.air.forceOut();
     this.player.root.visible = true;
     this.player.pose = 'cuffed';
     this.lock.cancel();
@@ -1027,8 +1069,8 @@ export class Sandbox {
     const app = this.app;
     let best: Interactable | null = null;
     let bestD = Infinity;
-    if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
+    if (!this.dialogueOpen && !this.drive.inVehicle && !this.air.flying && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1381,8 +1423,9 @@ export class Sandbox {
 
   private blackOut(cause: string): void {
     this.downTimer = 4.5;
-    this.player.root.visible = this.drive.phase === 'foot';
-    if (this.drive.phase === 'foot') this.player.pose = 'dead';
+    const onFoot = this.drive.phase === 'foot' && !this.air.flying;
+    this.player.root.visible = onFoot;
+    if (onFoot) this.player.pose = 'dead';
     this.lock.cancel();
     this.burglary.abort();
     this.robbery.abort();
@@ -1393,6 +1436,7 @@ export class Sandbox {
   private respawn(): void {
     const s = this.session;
     if (this.drive.inVehicle) this.drive.forceOut();
+    this.air.forceOut();
     // Nearest fire station (paramedics), or the starting point.
     let best = this.app.city.spawn;
     let bd = Infinity;
@@ -1440,6 +1484,8 @@ export class Sandbox {
     pop.player = null;
     this.bus.dispose();
     this.taxi.dispose();
+    this.air.dispose();
+    this.flightHud.destroy();
     this.garage.dispose();
     this.drive.dispose();
     this.app.rig.shake.set(0, 0);

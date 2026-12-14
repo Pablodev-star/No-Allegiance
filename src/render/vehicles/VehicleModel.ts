@@ -814,6 +814,25 @@ export function buildModel(spec: VehicleSpec): ModelGeo {
     const s = sectionAt(spec, d.z0 - 0.05);
     const pivot = { x: d.side * s.w, y: 0, z: d.z0 };
     const sh = sectionAt(spec, (d.z0 + d.z1) / 2);
+    if (has('busInterior') && d.kind === 'slide') {
+      // Glazed bus doors: light frames, a seam between the two leaves, a rail
+      // and a kick plate, so a closed door reads as a door and not as a hole.
+      const x0 = d.side * (sh.w + 0.004);
+      const x1 = d.side * (sh.w + 0.045);
+      const lo = Math.min(x0, x1);
+      const hi = Math.max(x0, x1);
+      const yb = spec.body.rideY + 0.02;
+      const yt = spec.body.roofY - 0.12;
+      const frame = rgb(0xd9dde2);
+      const zc = (d.z0 + d.z1) / 2;
+      for (const z of [d.z0 - 0.04, d.z1 + 0.04]) bd.box(lo, yb, z - 0.04, hi, yt, z + 0.04, frame);
+      bd.box(lo, yb, zc - 0.035, hi, yt, zc + 0.035, rgb(0x1b1c20));
+      for (const z of [zc - 0.06, zc + 0.06]) bd.box(lo, yb, z - 0.025, hi, yt, z + 0.025, frame);
+      bd.box(lo, yt - 0.06, d.z1 + 0.04, hi, yt, d.z0 - 0.04, frame);
+      bd.box(lo, yb, d.z1 + 0.04, hi, yb + 0.42, d.z0 - 0.04, ctx.second, 2);
+      bd.box(lo, yb + 1.05, d.z1 + 0.06, hi, yb + 1.1, d.z0 - 0.06, frame);
+      bd.box(lo - 0.01, yb + 0.9, zc - 0.32, hi + 0.01, yb + 0.96, zc + 0.32, rgb(0xffb21a));
+    }
     // Handle near the rear edge.
     bd.box(d.side * (sh.w + 0.005) - 0.015, sh.yBelt - 0.16, d.z1 + 0.12, d.side * (sh.w + 0.03) + 0.015, sh.yBelt - 0.12, d.z1 + 0.3, has('handlesChrome') ? CHROME : TRIM);
     // Mirrors ride on the front doors.

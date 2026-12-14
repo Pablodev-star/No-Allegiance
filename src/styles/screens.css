@@ -1272,6 +1272,8 @@
 .map__canvas {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   image-rendering: pixelated;
   cursor: crosshair;
   touch-action: none;
@@ -3160,6 +3162,26 @@
 }
 .dest__view {
   min-height: 0;
+}
+.dest__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 3);
+}
+.dest__head .panel__title {
+  flex: 1;
+}
+.dest__clock {
+  font-family: var(--font-display, inherit);
+  color: var(--accent, #ffd24a);
+  font-size: calc(var(--u) * 5);
+  min-width: calc(var(--u) * 14);
+  text-align: right;
+}
+.dest__clock.is-low {
+  color: var(--danger, #ff6a6a);
+  animation: blink 0.5s steps(2) infinite;
 }
 .dest__actions {
   display: flex;

@@ -26,8 +26,11 @@ export interface DestOpts {
   /** Returns null when the car cannot stop there. */
   probe(x: number, z: number): DestProbe | null;
   money(): number;
+  /** Seconds to choose before the screen closes on its own. */
+  limit?: number;
   onConfirm(d: DestProbe): void;
-  onCancel(): void;
+  /** `timedOut`: the time limit ran out. */
+  onCancel(timedOut?: boolean): void;
 }
 
 /** Full-screen map for choosing where a taxi should take you. */
@@ -37,13 +40,15 @@ export class DestinationScreen extends Screen {
   private goBtn!: HTMLButtonElement;
   private cx = 0;
   private cz = 0;
-  private scale = 0.9;
+  private scale = 0.45;
   private target: DestProbe | null = null;
   private msg = 'Tap the map on a road to choose where to go.';
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private px = 2;
   private time = 0;
   private hints!: HTMLElement;
+  private clock = h('div.dest__clock');
+  private left = Infinity;
 
   constructor(private o: DestOpts) {
     super('screen--dest');
@@ -101,13 +106,15 @@ export class DestinationScreen extends Screen {
       h(
         'div.dest.panel',
         null,
-        h('div.panel__title', { text: this.o.title }),
+        h('div.dest__head', null, h('div.panel__title', { text: this.o.title }), this.clock),
         h('div.map__view.dest__view', null, c, h('div.map__crosshair')),
         this.info,
         h('div.dest__actions', null, cancel, this.goBtn),
         h('footer.hub__footer', null, this.hints),
       ),
     );
+    this.left = this.o.limit ?? Infinity;
+    this.clock.hidden = !Number.isFinite(this.left);
     this.refresh();
     requestAnimationFrame(() => this.resize());
   }
@@ -219,6 +226,22 @@ export class DestinationScreen extends Screen {
 
   override update(dt: number): void {
     this.time += dt;
+    if (Number.isFinite(this.left) && this.manager.top === this) {
+      const before = Math.ceil(this.left);
+      this.left -= dt;
+      const now = Math.max(0, Math.ceil(this.left));
+      if (now !== before) {
+        this.clock.textContent = `${now} s`;
+        this.clock.classList.toggle('is-low', now <= 10);
+        if (now <= 5 && now > 0) this.app.audio.play('tick', { volume: 0.6 });
+      }
+      if (this.left <= 0) {
+        this.left = Infinity;
+        this.manager.pop();
+        this.o.onCancel(true);
+        return;
+      }
+    }
     const c = this.canvas;
     if (!c || this.manager.top !== this) return;
     this.resize();

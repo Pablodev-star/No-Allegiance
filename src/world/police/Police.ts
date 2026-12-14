@@ -10,12 +10,16 @@ import { WEAPONS } from '@/data/weapons';
 import { weaponMesh } from '@/render/WeaponModels';
 import { randomAppearance, type Appearance } from '@/data/appearance';
 import { angleLerp, clamp } from '@/core/math';
+import { Pursuer } from '@/world/nav';
 
 /** Owner id for police cars (keeps the traffic system from tidying them away). */
 export const POLICE_OWNER = 1_000_000_000;
 
 /** Units on the road for each star level. */
-export const UNITS = [0, 1, 2, 4, 6, 9];
+export const UNITS = [0, 2, 3, 5, 7, 10];
+
+/** Units come on from this far away (out of sight): it takes them a while, but they keep coming. */
+export const SPAWN_RANGE = [170, 260] as const;
 
 /** How each wanted level drives. */
 export const TACTICS = [
@@ -39,6 +43,8 @@ interface Unit {
   reverse: number;
   /** Roadblock lifetime. */
   life: number;
+  /** Where this unit is searching once the trail goes cold. */
+  search: { x: number; z: number } | null;
 }
 
 export interface PoliceHost {
@@ -51,6 +57,10 @@ export interface PoliceHost {
   bust(): void;
   /** NPC gunfire at the player. */
   fire(from: THREE.Vector3, yaw: number, weapon: string): void;
+  /** The shut front door of the home the player is hiding in, if any: officers force it. */
+  homeDoor?(): { x: number; z: number; breach(): void } | null;
+  /** Flying: nobody can grab you, but everyone can see you. */
+  airborne?(): boolean;
 }
 
 const COP_LOOK = (rand: () => number): Appearance => ({
@@ -82,6 +92,8 @@ export class Police {
   private rand = Math.random;
   private stoppedT = 0;
   private busted = false;
+  /** Officers on foot find their way round walls and in through doors. */
+  private nav = new WeakMap<Actor, Pursuer>();
 
   constructor(
     private app: App,
@@ -151,7 +163,7 @@ export class Police {
     for (let k = 0; k < 10; k++) {
       // At five stars they also come from ahead.
       const a = this.rand() * Math.PI * 2;
-      const d = 95 + this.rand() * 70;
+      const d = SPAWN_RANGE[0] + this.rand() * (SPAWN_RANGE[1] - SPAWN_RANGE[0]);
       const x = p.x + Math.cos(a) * d;
       const z = p.z + Math.sin(a) * d;
       const near = net.nearestLane(x, z, 30);
@@ -167,7 +179,7 @@ export class Police {
       this.equipCar(v);
       const drv = new Driver(net, this.rand);
       sys.drivers.set(v, drv);
-      const u: Unit = { car: v, driver: drv, officers: [], mode: 'route', repath: 0, flank: (this.units.length % 3) - 1, stuck: 0, reverse: 0, life: 0 };
+      const u: Unit = { car: v, driver: drv, officers: [], mode: 'route', repath: 0, flank: (this.units.length % 3) - 1, stuck: 0, reverse: 0, life: 0, search: null };
       this.units.push(u);
       this.route(u, pc);
       return;
@@ -204,7 +216,7 @@ export class Police {
       sys.add(v);
       this.equipCar(v);
       v.siren = 1;
-      const u: Unit = { car: v, driver: new Driver(net, this.rand), officers: [], mode: 'block', repath: 0, flank: side, stuck: 0, reverse: 0, life: 45 };
+      const u: Unit = { car: v, driver: new Driver(net, this.rand), officers: [], mode: 'block', repath: 0, flank: side, stuck: 0, reverse: 0, life: 45, search: null };
       // An officer behind each car, gun drawn.
       const ox = cx - q.tx * 3.5;
       const oz = cz - q.tz * 3.5;
@@ -274,16 +286,18 @@ export class Police {
 
   // ------------------------------------------------------------------ sight
 
-  private anyCopSees(x: number, z: number, r: number): boolean {
+  private anyCopSees(x: number, z: number, r: number, sky = false): boolean {
     const pop = this.app.world.population;
+    // Something in the sky isn't hidden by the buildings in between.
+    const see = sky ? () => true : (ax: number, az: number, bx: number, bz: number) => pop.canSee(ax, az, bx, bz);
     for (const u of this.units) {
       if (u.mode === 'leave') continue;
       const b = u.car.body;
-      if (u.car.occupant === 'ai' && Math.hypot(b.x - x, b.z - z) < r && pop.canSee(b.x, b.z, x, z)) return true;
-      for (const o of u.officers) if (o.mood !== 'dead' && Math.hypot(o.pos.x - x, o.pos.z - z) < r && pop.canSee(o.pos.x, o.pos.z, x, z)) return true;
+      if (u.car.occupant === 'ai' && Math.hypot(b.x - x, b.z - z) < r && see(b.x, b.z, x, z)) return true;
+      for (const o of u.officers) if (o.mood !== 'dead' && Math.hypot(o.pos.x - x, o.pos.z - z) < r && see(o.pos.x, o.pos.z, x, z)) return true;
     }
     // Officers on foot anywhere (beat cops).
-    for (const a of pop.people()) if (a.role === 'cop' && Math.hypot(a.pos.x - x, a.pos.z - z) < r && pop.canSee(a.pos.x, a.pos.z, x, z)) return true;
+    for (const a of pop.people()) if (a.role === 'cop' && Math.hypot(a.pos.x - x, a.pos.z - z) < r && see(a.pos.x, a.pos.z, x, z)) return true;
     return false;
   }
 
@@ -298,8 +312,10 @@ export class Police {
     const t = TACTICS[this.wanted.stars];
     let range = t.sight;
     const known = pc ? this.wanted.knownCar === pc : this.wanted.knownCar === null;
-    if (!known) range = pc && pc.speed > 16 ? 30 : 16;
+    if (!known) range = pc && pc.speed > 16 ? 40 : 24;
     if (this.host.hidden()) range = 5;
+    // An aircraft overhead is hard to miss.
+    if (this.host.airborne?.()) return this.anyCopSees(p.x, p.z, Math.max(range, 150), true);
     return this.anyCopSees(p.x, p.z, range);
   }
 
@@ -308,7 +324,9 @@ export class Police {
   /** Long range: follow the roads to the player (or where they were last seen). */
   private route(u: Unit, pc: Vehicle | null): void {
     const t = TACTICS[this.wanted.stars];
-    const tgt = this.wanted.seen || this.wanted.unseen < 3 ? this.host.pos : this.wanted.lkp;
+    const fresh = this.wanted.seen || this.wanted.unseen < 3;
+    if (fresh) u.search = null;
+    const tgt = fresh ? this.host.pos : (u.search ?? this.wanted.lkp);
     const lead = pc && t.lead ? t.lead * 2 : 0;
     const tx = tgt.x + (pc ? pc.body.vx * lead : 0);
     const tz = tgt.z + (pc ? pc.body.vz * lead : 0);
@@ -370,6 +388,20 @@ export class Police {
       return;
     }
     if (u.mode === 'pursue' || u.mode === 'stop') this.route(u, pc);
+    // Trail gone cold: comb the streets around where they last saw you, wider as time goes on.
+    if (!this.wanted.recentlySeen && this.wanted.unseen > 3) {
+      const at = u.search ?? this.wanted.lkp;
+      if (u.driver.state === 'arrived' || u.driver.state === 'lost' || Math.hypot(at.x - b.x, at.z - b.z) < 18) {
+        const r = 25 + Math.min(140, this.wanted.unseen * 3);
+        const a = this.rand() * Math.PI * 2;
+        const near = this.app.world.roads.nearestLane(this.wanted.lkp.x + Math.cos(a) * r, this.wanted.lkp.z + Math.sin(a) * r, 40);
+        if (near) {
+          const q = pointAt(near.lane, clamp(near.s, 2, near.lane.len - 2));
+          u.search = { x: q.x, z: q.z };
+          u.repath = 0;
+        }
+      }
+    }
     u.repath -= dt;
     if (u.repath <= 0) this.route(u, pc);
     // At one star, close by: just tail them at a distance.
@@ -542,7 +574,21 @@ export class Police {
     } else a.model.pose = 'none';
     if (d > 0.9) {
       a.speed = Math.min(drivingOff ? 4.5 : 6.3, a.speed + dt * 7);
-      pop.move(a, dx / d, dz / d, Math.min(d - 0.5, a.speed * dt));
+      // Round walls and in through doorways, not into them.
+      let goal = { x: tx, z: tz };
+      const door = !drivingOff ? this.host.homeDoor?.() : null;
+      if (door) {
+        const dd = Math.hypot(door.x - a.pos.x, door.z - a.pos.z);
+        if (dd < 1.3) door.breach();
+        else goal = door;
+      }
+      let pur = this.nav.get(a);
+      if (!pur) this.nav.set(a, (pur = new Pursuer()));
+      const way = pur.steer(this.app.cityQuery, a.pos, goal, dt);
+      const wx = way.x - a.pos.x;
+      const wz = way.z - a.pos.z;
+      const wd = Math.hypot(wx, wz) || 1;
+      pop.move(a, wx / wd, wz / wd, Math.min(Math.max(0, d - 0.5), wd, a.speed * dt));
     } else {
       a.speed = Math.max(0, a.speed - dt * 8);
       if (drivingOff && u.mode !== 'block') {
@@ -552,7 +598,7 @@ export class Police {
     }
     // Arrest: a hand on the player (or on a stopped car's door).
     const reach = pc ? 1.2 : 1.05;
-    if (!this.busted && d < reach && (!pc || pc.speed < 2)) {
+    if (!this.busted && d < reach && (!pc || pc.speed < 2) && !this.host.airborne?.()) {
       this.busted = true;
       a.model.play('grab');
       this.host.bust();

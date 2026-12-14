@@ -92,6 +92,26 @@
   gap: calc(var(--u) * 0.5);
   opacity: 0.45;
 }
+.hud-calling {
+  display: none;
+  align-items: center;
+  gap: var(--u);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 2);
+  font-size: calc(var(--u) * 3.2);
+  color: var(--paper);
+  background: rgba(200, 30, 60, 0.75);
+  box-shadow: 0 var(--u) 0 var(--ink-950);
+}
+.hud-calling.is-on {
+  display: flex;
+}
+.hud-calling.is-flash {
+  background: rgba(40, 80, 200, 0.8);
+}
+.hud-calling .picon {
+  width: calc(var(--u) * 3.5);
+  height: calc(var(--u) * 3.5);
+}
 .hud-wanted__star {
   width: calc(var(--u) * 5) !important;
   height: calc(var(--u) * 5) !important;
@@ -1278,4 +1298,88 @@ body.is-touch .hints {
 }
 .touch[data-mode='menu'] > :not(.touch__menu) {
   display: none !important;
+}
+
+/* Flight instruments */
+.flight {
+  position: absolute;
+  right: calc(var(--u) * 4);
+  bottom: calc(var(--u) * 26);
+  display: grid;
+  gap: calc(var(--u) * 1.2);
+  min-width: calc(var(--u) * 64);
+  padding: calc(var(--u) * 2) calc(var(--u) * 3);
+  background: rgba(7, 6, 13, 0.78);
+  clip-path: var(--corners-s);
+  color: var(--paper);
+  font-size: calc(var(--u) * 3);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(calc(var(--u) * 3));
+  transition: opacity 0.2s steps(3), transform 0.2s steps(3), visibility 0.2s;
+}
+.flight.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+.flight__name {
+  color: #5ab8ff;
+  letter-spacing: 0.06em;
+}
+.flight__row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 2);
+}
+.flight__cell {
+  display: grid;
+  flex: 1;
+  text-align: center;
+}
+.flight__cell span,
+.flight__cell small,
+.flight__lbl {
+  opacity: 0.6;
+  font-size: calc(var(--u) * 2.4);
+}
+.flight__cell b {
+  font-size: calc(var(--u) * 5);
+  font-weight: normal;
+  line-height: 1;
+}
+.flight__bar {
+  position: relative;
+  flex: 1;
+  height: calc(var(--u) * 2);
+  background: rgba(255, 255, 255, 0.12);
+}
+.flight__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #f2c14a;
+}
+.flight__fill.is-hp {
+  background: #3fcf8e;
+}
+.flight__fill.is-hp.is-low {
+  background: #e8475f;
+}
+.flight__gear {
+  font-size: calc(var(--u) * 2.4);
+  color: #3fcf8e;
+}
+.flight__gear.is-up {
+  color: #f2c14a;
+}
+.flight__warn {
+  display: none;
+  text-align: center;
+  color: #fff;
+  background: #c81e3c;
+  padding: calc(var(--u) * 0.6);
+  animation: blink 0.5s steps(2) infinite;
+}
+.flight__warn.is-on {
+  display: block;
 }

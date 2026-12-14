@@ -276,14 +276,14 @@ export class App {
 
   /** Saving is locked while the police are after the player. */
   get canSave(): boolean {
-    return !this.sandbox?.wanted.active && !this.sandbox?.burglary.active;
+    return !this.sandbox?.wanted.active && !this.sandbox?.burglary.active && !this.sandbox?.air.flying;
   }
 
   saveGame(slot: SlotId, notify = true): SaveMeta | null {
     const s = this.session;
     if (!s || !this.sandbox) return null;
     if (!this.canSave) {
-      if (notify) this.notify.toast({ kind: 'warning', title: 'Can\'t save now', body: this.sandbox.burglary.active ? 'Finish the job first.' : 'Lose the police first.', icon: 'star' });
+      if (notify) this.notify.toast({ kind: 'warning', title: 'Can\'t save now', body: this.sandbox.burglary.active ? 'Finish the job first.' : this.sandbox.air.flying ? 'Land and get out first.' : 'Lose the police first.', icon: 'star' });
       return null;
     }
     this.sandbox.writeToSession();
