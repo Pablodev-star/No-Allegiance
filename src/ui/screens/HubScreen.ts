@@ -1,3 +1,4 @@
+import { pinchZoom } from '../core/pinch';
 import { h, fill } from '../core/dom';
 import { Screen } from '../core/Screen';
 import { focusable } from '../core/Focus';
@@ -12,6 +13,9 @@ import { TUTORIALS } from '@/data/tutorials';
 import { formatMoney, formatTime, clamp } from '@/core/math';
 import type { InputPress } from '@/core/Input';
 import { estimate } from '@/world/Gps';
+import { activeWindow, clockLabel, planBus, type TripLeg } from '@/data/transit';
+import type { BusStop } from '@/world/transit/TransitNet';
+import { PLACE_CATS, PLACE_CAT, buildPlaces, buildingLabel, findPlaces, type Place, type PlaceCat } from '@/data/places';
 
 const TABS = [
   { label: 'Map', icon: 'map' },
@@ -28,6 +32,14 @@ const CATS: { id: ItemCategory | 'all'; label: string }[] = [
 ];
 
 const INV_SLOTS = 20;
+
+interface BusPlan {
+  legs: TripLeg[];
+  a: BusStop;
+  b: BusStop;
+  walkA: number;
+  walkB: number;
+}
 
 /**
  * The in-game hub: full city map with waypoints, inventory grid with item
@@ -53,6 +65,18 @@ export class HubScreen extends Screen {
   private drag: { x: number; y: number; moved: boolean } | null = null;
   private mapPointer: { x: number; y: number } | null = null;
   private time = 0;
+  // place search
+  private places: Place[] = [];
+  private placeCat: PlaceCat | null = null;
+  private placeText = '';
+  private picked: Place | null = null;
+  private results = h('div.map__results');
+  private search = h('input.map__search', { attrs: { type: 'search', placeholder: 'Search the map…', 'aria-label': 'Search the map', maxlength: 24 } }) as HTMLInputElement;
+  private chips: HTMLButtonElement[] = [];
+  private lastResultKey = '';
+  private showBus = false;
+  private busPanel = h('div.map__bus');
+  private plan: BusPlan | null = null;
   // inventory state
   private cat: ItemCategory | 'all' = 'all';
 
@@ -111,10 +135,43 @@ export class HubScreen extends Screen {
     const canvas = h('canvas.map__canvas') as HTMLCanvasElement;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.places = buildPlaces(this.app.city, this.app.world.extraPlaces?.() ?? []);
+    this.search.addEventListener('input', () => {
+      this.placeText = this.search.value;
+      this.lastResultKey = '';
+    });
+    this.search.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const first = this.findResults()[0];
+        if (first) this.pick(first);
+        this.search.blur();
+      }
+    });
+    this.chips = PLACE_CATS.map((c) => {
+      const b = h('button.map__chip', { attrs: { type: 'button' }, style: { '--c': c.color } as Record<string, string> }, h('i'), h('span', { text: c.label })) as HTMLButtonElement;
+      focusable(b);
+      b.addEventListener('click', () => {
+        this.app.audio.play('select');
+        this.placeCat = this.placeCat === c.id ? null : c.id;
+        this.lastResultKey = '';
+        this.chips.forEach((o, i) => o.classList.toggle('is-on', PLACE_CATS[i].id === this.placeCat));
+        if (this.placeCat) {
+          const first = this.findResults()[0];
+          if (first) this.pick(first, false);
+        } else this.picked = null;
+      });
+      return b;
+    });
     const legend = h(
       'div.map__legend.panel',
       null,
-      h('div.panel__title', { text: 'GPS' }),
+      h('div.panel__title', { text: 'Find a place' }),
+      this.search,
+      h('div.map__chips', null, ...this.chips),
+      this.makeBusToggle(),
+      this.busPanel,
+      this.results,
+      h('div.panel__title.map__legend-title', { text: 'GPS' }),
       this.routeInfo,
       h('div.panel__title.map__legend-title', { text: 'Districts' }),
       ...(Object.keys(DISTRICTS) as DistrictId[]).map((id) => {
@@ -162,11 +219,21 @@ export class HubScreen extends Screen {
         this.toggleWaypoint(wx, wz);
       }
     });
+    pinchZoom(canvas, (dir) => {
+      this.zoom(dir);
+      if (this.drag) this.drag.moved = true;
+    });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       this.zoom(e.deltaY < 0 ? 1 : -1);
     });
-    this.body.append(view, legend);
+    // Narrow screens: the side panel (search, GPS, bus lines) opens as a sheet over the map.
+    const find = h('button.map__find', { attrs: { type: 'button', 'aria-label': 'Find places, GPS and bus lines' }, text: 'Find' });
+    find.addEventListener('click', () => {
+      const on = legend.classList.toggle('is-open');
+      find.textContent = on ? 'Close' : 'Find';
+    });
+    this.body.append(view, legend, find);
     this.setHints([
       ['moveUp', 'Pan'],
       ['uiConfirm', 'Waypoint', () => this.toggleWaypoint(this.cx, this.cz)],
@@ -182,8 +249,111 @@ export class HubScreen extends Screen {
     return c;
   }
 
+  private findResults(): ReturnType<typeof findPlaces> {
+    const sb = this.app.sandbox;
+    return findPlaces(this.places, { cat: this.placeCat, text: this.placeText }, sb?.position.x ?? this.cx, sb?.position.z ?? this.cz);
+  }
+
+  /** Centre the map on a place and mark it. */
+  private pick(p: Place, sound = true): void {
+    this.picked = p;
+    this.cx = p.x;
+    this.cz = p.z;
+    this.targetScale = Math.max(this.targetScale, 2.2);
+    if (sound) this.app.audio.play('select');
+  }
+
+  private refreshResults(): void {
+    const list = this.findResults();
+    const dist = (m: number) => (this.app.settings.gameplay.units === 'imperial' ? `${(m / 1609).toFixed(1)} mi` : m > 950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+    const shown = list.slice(0, this.placeCat || this.placeText ? 7 : 0);
+    const key = `${this.placeCat}|${this.placeText}|${shown.map((r) => r.id + Math.round(r.dist / 20)).join()}|${this.picked?.id}`;
+    if (key === this.lastResultKey) return;
+    this.lastResultKey = key;
+    if (!this.placeCat && !this.placeText) {
+      this.results.replaceChildren(h('div.map__route-row', { text: 'Pick a type of place, or type a name.' }));
+      return;
+    }
+    if (!shown.length) {
+      this.results.replaceChildren(h('div.map__route-row', { text: 'Nothing found.' }));
+      return;
+    }
+    this.results.replaceChildren(
+      ...shown.map((r) => {
+        const b = h(
+          'button.map__place',
+          { attrs: { type: 'button' }, class: { 'is-on': this.picked?.id === r.id }, style: { '--c': PLACE_CAT[r.cat].color } as Record<string, string> },
+          h('i'),
+          h('span.map__place-name', { text: r.name }),
+          h('span.map__place-dist', { text: dist(r.dist) }),
+        );
+        focusable(b);
+        b.addEventListener('click', () => this.pick(r));
+        b.addEventListener('dblclick', () => this.toggleWaypoint(r.x, r.z));
+        return b;
+      }),
+      h('div.map__route-row.map__tip', { text: 'Double-click or press Confirm on the pin to set a waypoint.' }),
+    );
+  }
+
+  private makeBusToggle(): HTMLElement {
+    const b = h('button.map__chip.map__chip--bus', { attrs: { type: 'button' }, style: { '--c': '#4fc3ff' } as Record<string, string> }, h('i'), h('span', { text: 'Bus lines' })) as HTMLButtonElement;
+    focusable(b);
+    b.addEventListener('click', () => {
+      this.app.audio.play('select');
+      this.showBus = !this.showBus;
+      b.classList.toggle('is-on', this.showBus);
+      this.fillBusPanel();
+    });
+    return b;
+  }
+
+  private fillBusPanel(): void {
+    if (!this.showBus) {
+      this.busPanel.replaceChildren();
+      return;
+    }
+    const tn = this.app.world.transit;
+    const mod = this.app.session ? this.app.session.data.clock % 1440 : 0;
+    this.busPanel.replaceChildren(
+      ...tn.lines.map((l) => {
+        const w = activeWindow(l, mod);
+        const hrs = l.service.map((x) => `${clockLabel(x.from)}–${clockLabel(x.to)}`).join(', ');
+        return h(
+          'div.map__route-row.map__leg',
+          null,
+          h('span.map__linechip', { text: l.code, style: { background: `#${l.color.toString(16).padStart(6, '0')}` } }),
+          h('span', { text: `${l.name} · ${w ? `every ${w.headway} min` : 'not running'} · ${hrs}` }),
+        );
+      }),
+    );
+  }
+
+  /** The bus journey between where the player stands and where they are going. */
+  private planBus(from: { x: number; z: number }, to: { x: number; z: number }): BusPlan | null {
+    const tn = this.app.world.transit;
+    const near = (p: { x: number; z: number }) => {
+      let best: BusStop | null = null;
+      let bd = Infinity;
+      for (const st of tn.stops) {
+        const d = Math.hypot(st.x - p.x, st.z - p.z);
+        if (d < bd) {
+          bd = d;
+          best = st;
+        }
+      }
+      return best ? { st: best, d: bd * 1.2 } : null;
+    };
+    const a = near(from);
+    const b = near(to);
+    if (!a || !b) return null;
+    const legs = planBus(tn.lines, a.st.id, b.st.id);
+    if (!legs || !legs.length) return null;
+    return { legs, a: a.st, b: b.st, walkA: a.d, walkB: b.d };
+  }
+
   private zoom(d: number): void {
-    this.targetScale = clamp(this.targetScale * (d > 0 ? 1.35 : 1 / 1.35), 0.45, 4);
+    this.targetScale = clamp(this.targetScale * (d > 0 ? 1.35 : 1 / 1.35), 0.14, 4.5);
     HubScreen.lastScale = this.targetScale;
     this.app.audio.play('slider');
   }
@@ -229,7 +399,18 @@ export class HubScreen extends Screen {
     const dur = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${Math.round(min % 60)} min` : `${Math.max(1, Math.round(min))} min`);
     const row = (label: string, r: { m: number; min: number; lights: number } | null) =>
       h('div.map__route-row', null, h('span.map__route-mode', { text: label }), r ? `${dist(r.m)} · ${dur(r.min)}${r.lights ? ` · ${r.lights} lights` : ''}` : 'No route');
-    this.routeInfo.replaceChildren(row('On foot', e.walk), row('By car', e.drive));
+    this.plan = this.planBus(sb.position, wp);
+    const bus = this.plan;
+    const rows = [row('On foot', e.walk), row('By car', e.drive)];
+    if (bus) {
+      rows.push(h('div.map__route-row', null, h('span.map__route-mode', { text: 'By bus' }), `${dist(bus.walkA + bus.walkB)} walking`));
+      for (const l of bus.legs) {
+        const line = this.app.world.transit.line(l.line);
+        const chip = h('span.map__linechip', { text: line.code, style: { background: `#${line.color.toString(16).padStart(6, '0')}` } });
+        rows.push(h('div.map__route-row.map__leg', null, chip, `${this.app.world.transit.stop(l.from).name} → ${this.app.world.transit.stop(l.to).name} (${l.stops} stops)`));
+      }
+    } else rows.push(h('div.map__route-row', null, h('span.map__route-mode', { text: 'By bus' }), 'No line goes there'));
+    this.routeInfo.replaceChildren(...rows);
   }
 
   private resizeCanvas(): void {
@@ -283,6 +464,7 @@ export class HubScreen extends Screen {
       ctx.fillText(d.name.toUpperCase(), Math.round(x), Math.round(y));
     }
     ctx.restore();
+    this.drawPlaces(ctx, w, hh, P);
     // Blips.
     const o = s.objective;
     const pulse = Math.floor(this.time * 3) % 2 === 0;
@@ -332,6 +514,146 @@ export class HubScreen extends Screen {
     const text = land ? `${dist.name} · ${Math.round(from)} m` : `Solmera Bay (water) · ${Math.round(from)} m`;
     if (this.hover.textContent !== text) this.hover.textContent = text;
     this.hover.style.color = land ? dist.color : 'var(--info)';
+  }
+
+  private drawBus(ctx: CanvasRenderingContext2D, w: number, hh: number, P: (x: number, z: number) => [number, number], label: (t: string, x: number, y: number, c: string) => void): void {
+    const tn = this.app.world.transit;
+    const sb = this.app.sandbox;
+    const show = this.showBus || this.placeCat === 'busStop';
+    const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+    if (show) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = this.scale > 1.2 ? 4 : 3;
+      ctx.globalAlpha = 0.85;
+      for (const l of tn.lines) {
+        ctx.strokeStyle = hex(l.color);
+        ctx.beginPath();
+        l.path.forEach(([x, z], i) => {
+          const [px, py] = P(x, z);
+          if (i) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+        });
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      for (const st of tn.stops) {
+        const [x, y] = P(st.x, st.z);
+        if (x < -10 || y < -10 || x > w + 10 || y > hh + 10) continue;
+        ctx.fillStyle = '#07060d';
+        ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 7, 7);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 5);
+        if (this.scale > 1.8) label(`${st.lines.map((i) => tn.line(i).code).join(' ')} ${st.name.split(' · ')[0]}`.toUpperCase(), x, y - 9, '#bfe9ff');
+      }
+      for (const b of sb?.bus.positions() ?? []) {
+        const [x, y] = P(b.x, b.z);
+        ctx.fillStyle = '#07060d';
+        ctx.fillRect(Math.round(x) - 4, Math.round(y) - 4, 9, 9);
+        ctx.fillStyle = hex(b.line.color);
+        ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 7, 7);
+      }
+      ctx.restore();
+    }
+    // The GPS bus route: thick coloured legs and dashed walks.
+    const plan = this.plan;
+    if (plan && this.app.session?.data.waypoint && sb) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      for (const leg of plan.legs) {
+        const l = tn.line(leg.line);
+        const i0 = l.stops.indexOf(leg.from);
+        const i1 = l.stops.indexOf(leg.to);
+        const a = l.stopIdx[i0];
+        let b = l.stopIdx[i1];
+        if (b <= a) b += l.path.length;
+        ctx.strokeStyle = hex(l.color);
+        ctx.beginPath();
+        for (let k = a; k <= b; k++) {
+          const [x, z] = l.path[k % l.path.length];
+          const [px, py] = P(x, z);
+          if (k === a) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      const wp = this.app.session.data.waypoint!;
+      const walk = (x0: number, z0: number, x1: number, z1: number) => {
+        const [ax, ay] = P(x0, z0);
+        const [bx, by] = P(x1, z1);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      };
+      walk(sb.position.x, sb.position.z, plan.a.x, plan.a.z);
+      walk(plan.b.x, plan.b.z, wp.x, wp.z);
+      ctx.restore();
+    }
+  }
+
+  /** Pins for the chosen category, and building names when you are zoomed right in. */
+  private drawPlaces(ctx: CanvasRenderingContext2D, w: number, hh: number, P: (x: number, z: number) => [number, number]): void {
+    this.refreshResults();
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '8px Silkscreen, monospace';
+    const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const label = (text: string, x: number, y: number, color: string, bg = 'rgba(7,6,13,0.8)'): void => {
+      const tw = ctx.measureText(text).width;
+      const r = { x0: x - tw / 2 - 3, y0: y - 6, x1: x + tw / 2 + 3, y1: y + 6 };
+      if (taken.some((t) => r.x0 < t.x1 && r.x1 > t.x0 && r.y0 < t.y1 && r.y1 > t.y0)) return;
+      taken.push(r);
+      ctx.fillStyle = bg;
+      ctx.fillRect(Math.round(r.x0), Math.round(r.y0), Math.round(tw + 6), 11);
+      ctx.fillStyle = color;
+      ctx.fillText(text, Math.round(x), Math.round(y));
+    };
+    this.drawBus(ctx, w, hh, P, label);
+    // The picked place first so its name always wins.
+    const pick = this.picked;
+    if (pick) {
+      const [x, y] = P(pick.x, pick.z);
+      const t = (this.time * 2) % 1;
+      ctx.strokeStyle = PLACE_CAT[pick.cat].color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(Math.round(x - 6 - t * 8) + 0.5, Math.round(y - 6 - t * 8) + 0.5, 12 + t * 16, 12 + t * 16);
+      label(pick.name.toUpperCase(), x, y - 14, '#ffffff', 'rgba(7,6,13,0.92)');
+    }
+    // Pins for the whole category.
+    if (this.placeCat) {
+      const col = PLACE_CAT[this.placeCat].color;
+      for (const p of this.places) {
+        if (p.cat !== this.placeCat) continue;
+        const [x, y] = P(p.x, p.z);
+        if (x < -10 || y < -10 || x > w + 10 || y > hh + 10) continue;
+        ctx.fillStyle = '#07060d';
+        ctx.fillRect(Math.round(x) - 4, Math.round(y) - 4, 9, 9);
+        ctx.fillStyle = col;
+        ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 7, 7);
+        if (this.scale > 1.3 && p !== pick) label(p.name.toUpperCase(), x, y - 10, col);
+      }
+    }
+    // Names on the buildings themselves.
+    if (this.scale >= 2.1) {
+      const r = (Math.max(w, hh) / 2 / this.scale) * 1.15;
+      let n = 0;
+      for (const st of this.app.city.structures) {
+        if (Math.abs(st.x - this.cx) > r || Math.abs(st.z - this.cz) > r) continue;
+        if (pick && Math.hypot(st.x - pick.x, st.z - pick.z) < 3) continue;
+        const l = buildingLabel(st);
+        if (!l || (l.minor && this.scale < 3.4)) continue;
+        const [x, y] = P(st.x, st.z);
+        label(l.text.toUpperCase(), x, y, l.minor ? '#b8b4c8' : '#ffe6a8');
+        if (++n > 140) break;
+      }
+    }
+    ctx.restore();
   }
 
   // ------------------------------------------------------------ inventory

@@ -12,7 +12,7 @@ import { formatMoney, formatTime } from '@/core/math';
 import { Storage } from '@/core/Storage';
 import type { InputPress } from '@/core/Input';
 
-type AppId = 'home' | 'messages' | 'contacts' | 'camera' | 'photos' | 'bank' | 'weather' | 'jobs' | 'settings';
+type AppId = 'home' | 'messages' | 'contacts' | 'camera' | 'photos' | 'bank' | 'weather' | 'jobs' | 'taxi' | 'settings';
 
 const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] = [
   { id: 'messages', label: 'Messages', icon: 'message', color: '#2ee6c9' },
@@ -22,6 +22,7 @@ const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] 
   { id: 'photos', label: 'Photos', icon: 'photo', color: '#ffb347' },
   { id: 'bank', label: 'Bank', icon: 'bank', color: '#8ff07a' },
   { id: 'weather', label: 'Weather', icon: 'sun', color: '#ffd24a' },
+  { id: 'taxi', label: 'Taxi', icon: 'car', color: '#ffd24a' },
   { id: 'jobs', label: 'Jobs', icon: 'target', color: '#b18cff' },
   { id: 'settings', label: 'Settings', icon: 'gear', color: '#a79fc4' },
 ];
@@ -47,6 +48,8 @@ export class PhoneScreen extends Screen {
   private clockEl = h('span.phone__time');
   private device!: HTMLElement;
   private closing = false;
+  private taxiBox = h('div.phone__taxi');
+  private taxiKey = '';
 
   constructor() {
     super('screen--phone');
@@ -180,6 +183,12 @@ export class PhoneScreen extends Screen {
         );
         break;
       }
+      case 'taxi': {
+        this.taxiKey = '';
+        content = this.taxiBox;
+        this.refreshTaxi();
+        break;
+      }
       case 'jobs':
         content = h('div.phone__locked.phone__locked--big', null, icon('lock'), h('div', { text: 'No jobs available yet.' }), h('small', { text: 'Contracts, side hustles and crew requests arrive in Phase 5.' }));
         break;
@@ -255,9 +264,46 @@ export class PhoneScreen extends Screen {
     setTimeout(() => this.manager.remove(this), this.app.reduceMotion ? 0 : 220);
   }
 
+  /** Bay Cabs: call a taxi to the nearest road, watch it arrive, or send it away. */
+  private refreshTaxi(): void {
+    const t = this.app.sandbox?.taxi;
+    if (!t) return;
+    const key = `${t.state}|${t.eta ?? ''}`;
+    if (key === this.taxiKey) return;
+    this.taxiKey = key;
+    const note = (text: string) => h('div.phone__note', { text });
+    const act = (label: string, fn: () => void) => {
+      const b = h('button.phone__setting', { attrs: { type: 'button' } }, h('span', { text: label }));
+      focusable(b);
+      b.addEventListener('click', () => {
+        fn();
+        this.taxiKey = '';
+        this.refreshTaxi();
+      });
+      return b;
+    };
+    const rows: HTMLElement[] = [h('div.eyebrow', { text: 'Bay Cabs · 24/7' })];
+    if (t.state === 'idle') {
+      rows.push(
+        note('Call a cab to the closest road. When it arrives, get in, pick a spot on the map, and pay the fare shown before you go.'),
+        act('Call a taxi here', () => {
+          const err = t.call();
+          if (err) this.app.notify.toast({ kind: 'warning', title: 'Bay Cabs', body: err, icon: 'car' });
+          else this.app.audio.play('select');
+        }),
+      );
+    } else if (t.state === 'coming') {
+      rows.push(note(`Your cab is on its way. About ${t.eta ?? '…'} s. Wait by the road.`), act('Cancel', () => t.cancel()));
+    } else if (t.state === 'waiting') rows.push(note('Your taxi is here. Walk up to the rear door and get in.'), act('Cancel', () => t.cancel()));
+    else rows.push(note('Taxi in service.'));
+    this.taxiBox.replaceChildren(...rows);
+    this.focus.focusFirst();
+  }
+
   override update(): void {
     const s = this.app.session;
     if (s) this.clockEl.textContent = formatTime(s.data.clock, !this.app.settings.gameplay.clock24h);
+    if (this.view === 'taxi') this.refreshTaxi();
   }
 
   override handle(p: InputPress): boolean {

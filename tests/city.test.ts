@@ -69,6 +69,35 @@ describe('map generation', () => {
     expect(overlaps).toBe(0);
   });
 
+  it('keeps every building off the roads and junctions', () => {
+    const bad: string[] = [];
+    for (const s of city.structures) {
+      if (!s.solid || ['sign', 'billboard', 'lifeguard', 'kiosk'].includes(s.kind)) continue;
+      const c = Math.cos(s.rot);
+      const sn = Math.sin(s.rot);
+      const pts: [number, number][] = [];
+      for (const u of [-1, -0.5, 0, 0.5, 1])
+        for (const v of [-1, -0.5, 0, 0.5, 1]) pts.push([s.x + (u * s.w) / 2 * c + (v * s.d) / 2 * sn, s.z - (u * s.w) / 2 * sn + (v * s.d) / 2 * c]);
+      const reach = Math.hypot(s.w, s.d) / 2;
+      for (const r of city.roads) {
+        for (let i = 0; i < r.pts.length - 1; i++) {
+          const a = r.pts[i];
+          const b = r.pts[i + 1];
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const len2 = dx * dx + dz * dz || 1;
+          if (Math.hypot((a.x + b.x) / 2 - s.x, (a.z + b.z) / 2 - s.z) > reach + Math.sqrt(len2) / 2 + r.half + 4) continue;
+          for (const [px, pz] of pts) {
+            const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (pz - a.z) * dz) / len2));
+            if (Math.hypot(px - (a.x + dx * t), pz - (a.z + dz * t)) < r.half - 0.3) bad.push(`${s.kind} at ${s.x.toFixed(0)},${s.z.toFixed(0)} on ${r.name}`);
+          }
+        }
+      }
+      for (const j of city.junctions) if (Math.hypot(j.x - s.x, j.z - s.z) < reach + j.r && pts.some(([px, pz]) => Math.hypot(px - j.x, pz - j.z) < j.r - 0.3)) bad.push(`${s.kind} at ${s.x.toFixed(0)},${s.z.toFixed(0)} on a junction`);
+    }
+    expect([...new Set(bad)]).toEqual([]);
+  });
+
   it('places every district label inside its own district on land', () => {
     for (const d of Object.values(DISTRICTS)) {
       expect(q.isLand(d.label.x, d.label.z), d.id).toBe(true);

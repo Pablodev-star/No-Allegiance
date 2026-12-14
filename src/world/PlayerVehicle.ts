@@ -8,6 +8,9 @@ import type { CrimeKind } from './crime/Wanted';
 import type { VehicleSystem } from './vehicles/VehicleSystem';
 import type { HitResult } from './vehicles/Vehicle';
 import { clamp } from '@/core/math';
+import { trunkSlots } from '@/data/trunk';
+
+const newUid = (): string => Math.random().toString(36).slice(2, 10);
 
 /** What the driving controller needs from the on-foot player. */
 export interface DriverHost {
@@ -25,12 +28,14 @@ export interface DriverHost {
   crime(kind: CrimeKind, x: number, z: number, bonus?: number): void;
   /** Plays a one-shot move on the player's character. */
   act(kind: 'grab'): void;
+  /** Opens the trunk screen for this car; `done` when it closes. */
+  openTrunk(v: Vehicle, done: () => void): void;
 }
 
 /** Most a car can be moving and still be carjacked (m/s). */
 export const JACK_SPEED = 2.2;
 
-type Phase = 'foot' | 'enter' | 'drive' | 'exit';
+type Phase = 'foot' | 'enter' | 'drive' | 'exit' | 'walk' | 'ride';
 
 /** Owned vehicles kept in the world at once. */
 const MAX_OWNED = 3;
@@ -69,6 +74,12 @@ export class PlayerVehicle {
   private unlocked = new WeakSet<Vehicle>();
   /** The current entry is a carjacking. */
   private jacking = false;
+  /** A scripted walk to or from a door (boarding and leaving a bus or taxi). */
+  private walkT = 0;
+  private walkDur = 1;
+  private walkFrom = new THREE.Vector3();
+  private walkTo = new THREE.Vector3();
+  private walkDone: (() => void) | null = null;
 
   constructor(
     private app: App,
@@ -111,7 +122,7 @@ export class PlayerVehicle {
       verb: 'Open',
       label: 'Trunk',
       enabled: () => this.phase === 'foot' && !!this.near?.view?.hasTrunk,
-      onInteract: () => this.toggleLid('trunk'),
+      onInteract: () => this.useTrunk(),
     };
     this.pumps = app.city.parking.filter((p) => p.kind === 'fuel').map((p) => ({ x: p.x, z: p.z }));
     this.pumpIt = {
@@ -158,6 +169,79 @@ export class PlayerVehicle {
   get inVehicle(): boolean {
     return this.phase !== 'foot';
   }
+  /** Sitting in a bus or taxi someone else drives. */
+  get riding(): boolean {
+    return this.phase === 'ride' && !!this.car;
+  }
+  /** Walking to or from a door under script. */
+  get walking(): boolean {
+    return this.phase === 'walk';
+  }
+
+  /** Door point of a vehicle (where a person stands to use it). */
+  doorSpot(v: Vehicle, i: number, out = new THREE.Vector3()): THREE.Vector3 {
+    return this.doorPoint(v, i, out);
+  }
+
+  /** Walks from where the player stands to a door, then sits inside as a passenger. */
+  board(v: Vehicle, door: number, done?: () => void): void {
+    if (this.phase !== 'foot') return;
+    this.car = v;
+    this.phase = 'walk';
+    this.walkFrom.copy(this.host.pos);
+    this.doorPoint(v, door, this.walkTo);
+    this.walkDur = Math.max(0.5, Math.min(1.6, this.walkFrom.distanceTo(this.walkTo) / 3.2));
+    this.walkT = 0;
+    this.walkDone = () => {
+      this.host.setVisible(false);
+      this.phase = 'ride';
+      done?.();
+    };
+  }
+
+  /** Steps out of a passenger seat through a door and walks to `to`. */
+  alight(v: Vehicle, door: number, to: THREE.Vector3, done?: () => void): void {
+    if (!this.car) this.car = v;
+    this.phase = 'walk';
+    this.doorPoint(v, door, this.walkFrom);
+    this.host.pos.copy(this.walkFrom);
+    this.host.setVisible(true);
+    this.walkTo.copy(to);
+    this.walkDur = Math.max(0.6, Math.min(1.8, this.walkFrom.distanceTo(this.walkTo) / 3));
+    this.walkT = 0;
+    this.walkDone = () => {
+      this.phase = 'foot';
+      this.car = null;
+      done?.();
+    };
+  }
+
+  private updateWalk(dt: number): void {
+    this.walkT += dt;
+    const k = clamp(this.walkT / this.walkDur, 0, 1);
+    this.host.pos.lerpVectors(this.walkFrom, this.walkTo, k);
+    const dx = this.walkTo.x - this.walkFrom.x;
+    const dz = this.walkTo.z - this.walkFrom.z;
+    if (Math.hypot(dx, dz) > 0.01) this.host.heading = Math.atan2(dx, dz);
+    if (k >= 1) {
+      const f = this.walkDone;
+      this.walkDone = null;
+      f?.();
+    }
+  }
+
+  /** Thrown out of a bus or taxi (it blew up, sank, or the player was arrested). */
+  private ejectRide(): void {
+    const v = this.car;
+    this.walkDone = null;
+    if (v) {
+      const out = this.exitSpot(v);
+      this.host.pos.set(out.x, 0, out.z);
+    }
+    this.host.setVisible(true);
+    this.phase = 'foot';
+    this.car = null;
+  }
 
   /** The player's car, if it is parked at the pump the player stands by. */
   private pumpCar(): Vehicle | null {
@@ -181,7 +265,7 @@ export class PlayerVehicle {
       }
     }
     if (bp < 3.2 && this.pumpCar()) out.push(this.pumpIt);
-    const jackable = (o: Vehicle) => o.occupant === 'ai' && o.speed < JACK_SPEED && o.condition === 'ok' && !o.tractor && !o.isTrailer && o.spec.cls !== 'semi';
+    const jackable = (o: Vehicle) => o.occupant === 'ai' && !o.service && o.speed < JACK_SPEED && o.condition === 'ok' && !o.tractor && !o.isTrailer && o.spec.cls !== 'semi';
     const v = this.sys.closest(p.x, p.z, 7, (o) => !o.isTrailer && (o.occupant === null || jackable(o)) && o.view !== null && o.condition !== 'exploded' && o.condition !== 'sunk');
     this.near = v;
     if (!v) return out;
@@ -205,11 +289,24 @@ export class PlayerVehicle {
     if (v.view?.hasTrunk) {
       const z = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? v.body.hd + 0.6 : -v.body.hd - 0.6;
       local(v, 0, z, this.trunkIt.position);
-      this.trunkIt.verb = v.view.lidOpen('trunk') ? 'Close' : 'Open';
+      this.trunkIt.verb = v.playerOwned && trunkSlots(v.spec) > 0 ? 'Store' : v.view.lidOpen('trunk') ? 'Close' : 'Open';
       this.trunkIt.label = v.spec.engine === 'rear' || v.spec.engine === 'mid' ? 'Front Trunk' : 'Trunk';
       out.push(this.trunkIt);
     }
     return out;
+  }
+
+  /** Your own car's trunk opens a storage screen; anyone else's just pops the lid. */
+  private useTrunk(): void {
+    const v = this.near;
+    if (!v?.view) return;
+    if (!v.playerOwned || trunkSlots(v.spec) <= 0) return this.toggleLid('trunk');
+    v.view.openLid('trunk', true);
+    this.app.audio.play('hatch');
+    this.host.openTrunk(v, () => {
+      v.view?.openLid('trunk', false);
+      this.app.audio.play('hatch', { pitch: 0.85 });
+    });
   }
 
   private toggleLid(kind: 'hood' | 'trunk'): void {
@@ -314,6 +411,10 @@ export class PlayerVehicle {
 
   /** Out of the car at once (blacked out). */
   forceOut(): void {
+    if (this.phase === 'ride' || this.phase === 'walk') {
+      this.ejectRide();
+      return;
+    }
     if (this.car && this.phase !== 'foot') {
       this.car.view?.openDoor(this.door, false);
       this.bail(false);
@@ -380,6 +481,15 @@ export class PlayerVehicle {
     this.hintTimer -= dt;
     const v = this.car;
     if (!v) return;
+    if (this.phase === 'walk') {
+      this.updateWalk(dt);
+      return;
+    }
+    if (this.phase === 'ride') {
+      if (!v.view || v.condition !== 'ok' || !this.sys.vehicles.includes(v)) this.ejectRide();
+      else this.host.pos.set(v.body.x, 0, v.body.z);
+      return;
+    }
     if (!v.view && this.phase !== 'drive') {
       this.phase = 'foot';
       this.car = null;
@@ -569,9 +679,9 @@ export class PlayerVehicle {
     const v = new Vehicle(spec, paint, x, z, yaw, 1);
     v.body.y = this.app.cityQuery.groundY(x, z);
     this.sys.add(v);
-    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== v);
-    while (owned.length >= MAX_OWNED) owned.shift()!.playerOwned = false;
+    this.makeRoom(v);
     v.playerOwned = true;
+    v.uid ||= newUid();
     return v;
   }
 
@@ -582,13 +692,23 @@ export class PlayerVehicle {
     this.healthWarned = v.health < LOW_HEALTH;
     if (v.playerOwned) return;
     v.playerOwned = true;
+    v.uid ||= newUid();
     this.app.world.population.carTaken(v);
     v.owner = -1;
     this.sys.drivers.delete(v);
-    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== v);
+    this.makeRoom(v);
+  }
+
+  /** Keeps only the newest few cars; the one dropped is the oldest with the emptiest trunk. */
+  private makeRoom(keep: Vehicle): void {
+    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== keep);
     while (owned.length >= MAX_OWNED) {
+      owned.sort((a, b) => a.trunk.length - b.trunk.length);
       const old = owned.shift()!;
+      if (old.trunk.length) this.app.notify.toast({ kind: 'warning', title: 'You lost a car', body: 'Whatever was in its trunk went with it.', icon: 'car' });
       old.playerOwned = false;
+      old.trunk = [];
+      old.trunkRev++;
     }
   }
 
@@ -610,6 +730,11 @@ export class PlayerVehicle {
   }
 
   private onExplosion(v: Vehicle, x: number, z: number): void {
+    if (v.playerOwned && v.trunk.length) {
+      v.trunk = [];
+      v.trunkRev++;
+      this.app.notify.toast({ kind: 'error', title: 'Your car blew up', body: 'Everything in the trunk is gone.', icon: 'car' });
+    }
     const inside = v === this.car && this.phase !== 'foot';
     if (inside) {
       this.host.hurt(999, 'explosion');
@@ -674,6 +799,11 @@ export class PlayerVehicle {
       v.fuel = sv.fuel * spec.fuel.cap;
       v.health = sv.health;
       v.playerOwned = true;
+      v.uid = sv.uid || newUid();
+      if (sv.tune) v.retune(sv.tune);
+      // After an arrest the snapshot is authoritative: a car missing from it has an empty trunk.
+      v.trunk = this.app.arrestCarry ? (this.app.arrestCarry.trunks[v.uid] ?? []) : (sv.trunk ?? []);
+      v.trunkRev++;
       if (sv.condition !== 'ok') v.setCondition(sv.condition);
       v.body.y = this.app.cityQuery.groundY(sv.x, sv.z);
       this.sys.add(v);
@@ -704,7 +834,17 @@ export class PlayerVehicle {
         health: v.health,
         condition: v.condition,
         driving: v === this.car && this.phase === 'drive',
+        uid: v.uid || (v.uid = newUid()),
+        trunk: v.trunk.map((s) => ({ ...s })),
+        tune: { ...v.tune },
       }));
+  }
+
+  /** What every car of yours is carrying, by id (kept through an arrest). */
+  trunkSnapshot(): Record<string, { id: string; qty: number }[]> {
+    const out: Record<string, { id: string; qty: number }[]> = {};
+    for (const v of this.sys.vehicles) if (v.playerOwned && v.uid && v.trunk.length && v.condition !== 'exploded' && v.condition !== 'sunk') out[v.uid] = v.trunk.map((s) => ({ ...s }));
+    return out;
   }
 
   dispose(): void {

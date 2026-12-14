@@ -170,7 +170,7 @@ export class Combat {
       this.lastMouse.y = m.y;
       this.lastMouse.t = performance.now();
     }
-    const pad = app.input.device === 'gamepad';
+    const pad = app.input.device !== 'keyboard';
     if (!pad) app.rig.screenToGround(m.x, m.y, app.renderer.cssWidth, app.renderer.cssHeight, pos.y + 1, this.aimPoint);
     if (pad || Math.hypot(this.aimPoint.x - pos.x, this.aimPoint.z - pos.z) < 0.4) {
       this.aimPoint.set(pos.x + Math.sin(this.host.heading) * 12, pos.y + 1, pos.z + Math.cos(this.host.heading) * 12);

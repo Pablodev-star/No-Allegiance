@@ -8,6 +8,8 @@ import type { VehicleSpec } from '@/world/vehicles/catalog';
 import { CharacterModel } from '../CharacterModel';
 import type { Appearance } from '@/data/appearance';
 import { riderSeat } from './MotoModel';
+import { buildCargo } from './Cargo';
+import type { ItemStack } from '@/data/items';
 
 export type LightName = keyof typeof LK;
 
@@ -105,6 +107,9 @@ export class VehicleView {
   readonly bike: boolean;
   /** The person on a bike ridden by traffic. */
   rider: CharacterModel | null = null;
+  /** What is in the trunk, laid out inside it (shown while the lid is up). */
+  private cargo: { group: THREE.Group; open: boolean } | null = null;
+  cargoRev = -1;
 
   constructor(
     readonly spec: VehicleSpec,
@@ -206,6 +211,23 @@ export class VehicleView {
     if (d) d.target = open ? 1 : 0;
   }
 
+  /** Lays out the stacks inside the boot or bed; `rev` tells the view which version it shows. */
+  setCargo(stacks: ItemStack[], rev: number): void {
+    this.cargoRev = rev;
+    if (this.cargo) {
+      this.cargo.group.removeFromParent();
+      this.cargo.group.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+      });
+      this.cargo = null;
+    }
+    this.cargo = buildCargo(this.spec, stacks);
+    if (this.cargo) {
+      this.chassis.add(this.cargo.group);
+      this.cargo.group.visible = this.cargo.open;
+    }
+  }
+
   openLid(kind: 'hood' | 'trunk', open: boolean): void {
     const l = this.lids.find((x) => x.kind === kind);
     if (l) l.target = open ? 1 : 0;
@@ -247,6 +269,10 @@ export class VehicleView {
         d.mesh.position.set(d.side * Math.min(t * 3, 1) * 0.14, 0, -t * d.span * 0.95);
       } else if (d.kind === 'hood') d.obj.rotation.x = -t * (d.side > 0 ? 1.05 : -1.05);
       else d.obj.rotation.x = t * (d.side > 0 ? -1.15 : 1.15);
+    }
+    if (this.cargo && !this.cargo.open) {
+      const lid = this.lids.find((x) => x.kind === 'trunk');
+      this.cargo.group.visible = !!lid && lid.open > 0.35;
     }
     if (typeof spin === 'number') this.updateWheels(spin * dt);
     else {
@@ -315,6 +341,7 @@ export class VehicleView {
 
   dispose(): void {
     this.setRider(null);
+    this.setCargo([], -1);
     this.body.geometry.dispose();
     for (const d of [...this.doors, ...this.lids]) d.mesh.geometry.dispose();
     this.mat.dispose();

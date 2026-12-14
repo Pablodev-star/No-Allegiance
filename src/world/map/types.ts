@@ -86,6 +86,7 @@ export type StructureKind =
   | 'canopy'
   | 'carwash'
   | 'garage'
+  | 'workshop'
   | 'billboard'
   | 'windmill'
   | 'watertower'

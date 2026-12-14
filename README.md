@@ -30,7 +30,14 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 - **Crime with consequences:** fights, guns and explosives, wanted stars that need a witness, police that escalate from a patrol car to a five-star manhunt, and walk-in shops with no loading screens.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 4.5, heists and motorcycles, is the current one.**
+The project is built in six phases. **Phase 4.6, getting around, workshops and phones, is the current one.**
+
+## Phase 4.6 highlights
+
+- **Touch and phones:** on-screen stick, buttons and pedals, and responsive menus in landscape and portrait.
+- **Getting around:** bus lines with stops, timetables and two new bus models; a taxi you call from the phone and ride to any spot on the map; a map you can search and zoom out far.
+- **Trunks:** store items in your car, loaded visibly in the boot.
+- **Workshops:** repair, respray and tune your car or bike; swap the engine, exhaust, wheels and brakes; hear pops and see flames.
 
 ## Phase 4.5 highlights
 

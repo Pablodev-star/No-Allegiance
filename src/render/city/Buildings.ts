@@ -158,6 +158,52 @@ export function buildStructure(s: Structure, kit: Kit, atlas: SignAtlas): void {
       }
       break;
     }
+    // ---------------------------------------------------------- workshop
+    case 'workshop': {
+      plinth(b, CONCRETE);
+      walls(b, 0.32, s.h);
+      const bayW = 4.4;
+      const pitch = 5.6;
+      const bays = Math.max(2, Math.min(3, Math.floor((s.w - 8) / pitch)));
+      const x0 = -b.hw + 1.6 + bayW / 2;
+      const dark = hex(0x14151a);
+      const steelC = hex(0xb8bec6);
+      // Fascia band carrying the sign, and a stripe in the shop colour.
+      kit.panel('plain', 'front', b, 0, s.h - 1.55, s.w, 1.55, accent, 0.05);
+      kit.panel('plain', 'front', b, 0, s.h - 1.7, s.w, 0.16, darken(accent, 0.6), 0.07);
+      kit.panel('plain', 'front', b, 0, 0.32, s.w, 0.45, darken(wall, 0.7), 0.05);
+      for (let i = 0; i < bays; i++) {
+        const u = x0 + i * pitch;
+        // Frame, the dark bay, a lit strip, a roller shutter rolled up at the top, and a car lift.
+        kit.panel('plain', 'front', b, u, 0, bayW + 0.6, 4.1, darken(wall, 0.55), 0.04);
+        kit.panel('plain', 'front', b, u, 0.05, bayW, 3.7, dark, 0.06);
+        kit.panel('lit', 'front', b, u, 3.3, bayW - 0.6, 0.12, hex(0xfff3d0), 0.08);
+        kit.faceBox('metal', 'front', b, u, 3.0, bayW, 0.7, 0.35, steelC, 0.1);
+        for (let k = 0; k < 4; k++) kit.panel('plain', 'front', b, u, 3.05 + k * 0.16, bayW - 0.1, 0.05, darken(steelC, 0.7), 0.46);
+        for (const sx of [-1, 1]) kit.faceBox('plain', 'front', b, u + sx * 1.5, 0.05, 0.32, 2.3, 0.4, hex(0xf2c14a), 0.05);
+        kit.faceBox('plain', 'front', b, u, 1.5, 3.0, 0.14, 0.36, hex(0xf2c14a), 0.05);
+        kit.faceBox('plain', 'front', b, u, 0.05, bayW - 1.6, 0.18, 0.38, hex(0x4a4d55), 0.04);
+        kit.faceBox('plain', 'front', b, u - bayW / 2 - 0.55, 0.05, 0.14, 4.1, 0.14, hex(0xf2c14a), 0.0);
+      }
+      // Office at the end: big glass and a door.
+      const ou = x0 + (bays - 1) * pitch + pitch / 2 + 2.2;
+      if (ou + 1.9 < b.hw) {
+        kit.window('front', b, ou - 1.1, 0.9, 2.4, 1.9, hex(0x2a2d33), true);
+        kit.door('front', b, ou + 1.45, 1.1, 2.1, accent, hex(0x2a2d33), true);
+        kit.awning('front', b, ou + 0.2, 4.6, 2.8, 1.3, darken(accent, 0.8), s.variant ? hex(0xf6f2ea) : null);
+      }
+      kit.windowRows('left', b, 1, 0, { w: 1.6, h: 0.8, spacing: 4.5, margin: 2, trim, litChance: 0.3, rand: lit, sill: s.h - 2.4 });
+      kit.windowRows('right', b, 1, 0, { w: 1.6, h: 0.8, spacing: 4.5, margin: 2, trim, litChance: 0.3, rand: lit, sill: s.h - 2.4 });
+      kit.flat(b, s.h, lighten(roof, 0.3), darken(wall, 0.8), 0.5);
+      clutter(b, s.h);
+      // A rooftop tyre sign and a wrench pole by the front corner.
+      kit.cbox('plain', b.hw - 1.5, b.hd - 1.2, 0.12, 0.12, s.h, s.h + 2.8, hex(0x4a4d55));
+      kit.g('plain').prism(b.hw - 1.5, b.hd - 1.2, s.h + 2.8, s.h + 3.0, 0.9, 0.9, 12, accent);
+      kit.g('lit').prism(b.hw - 1.5, b.hd - 1.2, s.h + 3.0, s.h + 3.1, 0.7, 0.7, 12, hex(0xfff3d0));
+      if (sign) signOn('front', b, 0, s.h - 1.5, 1.2, s.w * 0.6, 0.14);
+      break;
+    }
+
     case 'garage': {
       plinth(b);
       walls(b, 0.32, s.h);

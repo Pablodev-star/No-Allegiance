@@ -34,6 +34,11 @@ import { Interiors, type Shop } from './interiors/Interiors';
 import { clockText, type StockItem } from './interiors/shops';
 import { shopDialogue } from '@/data/dialogues';
 import { ShopScreen, type ShopEntry } from '@/ui/screens/ShopScreen';
+import { BusService } from './transit/BusService';
+import { Garage } from '@/world/garage/Garage';
+import { TaxiService } from './transit/TaxiService';
+import { TrunkScreen } from '@/ui/screens/TrunkScreen';
+import { BAG_SLOTS, canStore, confiscate, transfer, trunkSlots } from '@/data/trunk';
 import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
 import { weaponMesh } from '@/render/WeaponModels';
 import { VehicleView } from '@/render/vehicles/VehicleView';
@@ -67,6 +72,7 @@ export class Sandbox {
   private heading = 0;
   private speed = 0;
   private yawTarget: number;
+  private camFlick = false;
   private zoomIndex = 0;
   private prompt: InteractionPrompt;
   private holdTime = 0;
@@ -84,6 +90,9 @@ export class Sandbox {
   private regenTimer = 0;
   private offs: (() => void)[] = [];
   dialogueOpen = false;
+  /** A docked screen is up: the camera lifts the scene above it. */
+  private liftWant = false;
+  private lift = 0;
   private cutPoint = new THREE.Vector3();
   private cutAmount = 0;
   private occluded = false;
@@ -93,6 +102,9 @@ export class Sandbox {
   /** Soft light that follows the player so narrow, shadowed streets stay readable. */
   private fill = new THREE.PointLight(0xffe2c4, 0, 16, 1.4);
   readonly drive: PlayerVehicle;
+  readonly bus: BusService;
+  readonly taxi: TaxiService;
+  readonly garage: Garage;
   readonly gps: Gps;
   private cueCool = 0;
   private shakeAmt = 0;
@@ -161,6 +173,7 @@ export class Sandbox {
       shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k)),
       refuel: (car) => this.refuel(car),
       lockpick: (v, done) => this.startLock(v, done),
+      openTrunk: (v, done) => this.openTrunk(v, done),
       crime: (kind, x, z, bonus) => this.crime(kind, x, z, undefined, bonus),
       act: (k) => this.player.play(k),
     });
@@ -254,6 +267,9 @@ export class Sandbox {
       },
     };
     pop.onSound = (kind, _at, vol) => app.audio.play(kind, { volume: vol, pitch: kind === 'scream' ? 0.85 + Math.random() * 0.5 : 0.8 + Math.random() * 0.4 });
+    this.bus = new BusService(app, session, app.world.transit, this.drive);
+    this.taxi = new TaxiService(app, session, this.drive);
+    this.garage = new Garage(app, session, this.drive, { lock: (open) => (this.dialogueOpen = open) });
     this.lock = new LockMinigame(app.layers.hud, app.audio);
     this.wheel = new WeaponWheel(app.layers.hud);
     this.gps = new Gps(app.world.roads);
@@ -309,7 +325,7 @@ export class Sandbox {
   }
 
   /** Nudges a point out of buildings/water so NPCs and props are reachable. */
-  private freeSpot(x: number, z: number): THREE.Vector3 {
+  freeSpot(x: number, z: number): THREE.Vector3 {
     const q = this.app.cityQuery;
     for (let r = 0; r < 30; r += 1.5)
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
@@ -519,6 +535,47 @@ export class Sandbox {
       this.app.notify.toast({ kind: 'info', title: 'Welcome back', body: s.missionTitle, icon: 'home' });
     }
     this.district = '';
+    // Back from a night in the cells: the bag is gone, the trunks are not.
+    const carry = this.app.arrestCarry;
+    if (carry) {
+      this.app.arrestCarry = null;
+      s.data.inventory = confiscate(s.data.inventory);
+      s.data.equipped = 'fists';
+      this.combat.equip('fists', true);
+      s.events.emit('inventory', { stacks: s.data.inventory });
+      const kept = Object.keys(carry.trunks).length > 0;
+      setTimeout(() => this.app.notify.toast({ kind: 'warning', title: 'Belongings confiscated', body: kept ? 'The police kept your bag. What was in your cars\' trunks is safe.' : 'The police kept everything you were carrying.', icon: 'lock' }), 1200);
+    }
+  }
+
+  /** The trunk screen for one of your cars. */
+  private openTrunk(v: Vehicle, done: () => void): void {
+    const s = this.session;
+    const slots = trunkSlots(v.spec);
+    this.dialogueOpen = true;
+    this.liftWant = true;
+    this.app.screens.push(
+      new TrunkScreen({
+        car: vehicleName(v.spec),
+        slots,
+        bagSlots: BAG_SLOTS,
+        bag: () => s.data.inventory,
+        trunk: () => v.trunk,
+        move: (dir, id, qty) => {
+          const n = dir === 'in' ? (canStore(id) ? transfer(s.data.inventory, v.trunk, id, qty, slots) : 0) : transfer(v.trunk, s.data.inventory, id, qty, BAG_SLOTS);
+          if (!n) return 0;
+          v.trunkRev++;
+          if (!s.data.inventory.some((x) => x.id === s.data.equipped)) this.combat.equip('fists', true);
+          s.events.emit('inventory', { stacks: s.data.inventory });
+          return n;
+        },
+        onClose: () => {
+          this.dialogueOpen = false;
+          this.liftWant = false;
+          done();
+        },
+      }),
+    );
   }
 
   // ----------------------------------------------------------------- input
@@ -557,6 +614,7 @@ export class Sandbox {
       return;
     }
     if (game.includes('reload') && !this.drive.inVehicle) this.combat.reload();
+    if (this.bus.onPress(game) || this.taxi.onPress(game)) return;
     if (this.drive.onPress(game)) return;
     if (this.drive.inVehicle) return;
     if (game.includes('sprint') && c.toggleSprint) this.sprintToggle = !this.sprintToggle;
@@ -597,6 +655,16 @@ export class Sandbox {
 
     // Movement (camera-relative, isometric).
     const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.downTimer > 0 || this.bustT > 0 || this.lock.active || this.wheel.open;
+    // Right stick: a flick turns the camera a quarter turn, like the bumpers.
+    const rx = app.input.padAxes.rx;
+    if (!blocked && !this.drive.driving && app.input.device === 'gamepad') {
+      if (Math.abs(rx) > 0.75 && !this.camFlick) {
+        this.camFlick = true;
+        this.yawTarget += rx < 0 ? Math.PI / 2 : -Math.PI / 2;
+        app.bus.emit('tut:camera', null);
+        app.audio.play('whoosh', { volume: 0.4 });
+      } else if (Math.abs(rx) < 0.3) this.camFlick = false;
+    }
     const mv = blocked ? { x: 0, y: 0 } : app.input.moveVector();
     const moving = Math.hypot(mv.x, mv.y) > 0.01;
     const c = app.settings.controls;
@@ -647,6 +715,9 @@ export class Sandbox {
     }
     if (!moving && this.combat.aimYaw !== null) this.heading = angleLerp(this.heading, this.combat.aimYaw, damp(20, dt));
     this.drive.update(dt);
+    this.bus.update(dt, app.rig.target, s.data.clock % 1440);
+    this.taxi.update(dt, app.rig.target);
+    this.garage.update(dt, app.rig.target);
     this.drive.footCollide(dt);
     this.combat.update(dt);
     this.destruction.update(dt);
@@ -663,7 +734,7 @@ export class Sandbox {
       this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
       this.player.root.rotation.set(0, this.heading, 0);
       if (this.player.pose === 'ride') this.player.pose = 'none';
-      this.player.update(dt, this.drive.phase === 'enter' ? 1 : this.speed / 4.6);
+      this.player.update(dt, this.drive.phase === 'enter' || this.drive.walking ? 1 : this.speed / 4.6);
     }
 
     // NPCs idle and turn towards the player when close.
@@ -705,8 +776,12 @@ export class Sandbox {
       if (ll > lim) this.camLead.multiplyScalar(lim / ll);
       zoom *= 1 + Math.min(0.55, sp / 55);
     } else this.camLead.multiplyScalar(1 - damp(3, dt));
-    const fx = this.pos.x + this.camLead.x;
-    const fz = this.pos.z + this.camLead.y;
+    // A screen docked at the bottom (the trunk): nudge the view so the car stays in sight above it.
+    this.lift += ((this.liftWant ? 1 : 0) - this.lift) * damp(5, dt);
+    const lf = this.lift * rig.viewHeight * 0.27;
+    const ld = rig.screenToWorldDir(0, -1);
+    const fx = this.pos.x + this.camLead.x + ld.x * lf;
+    const fz = this.pos.z + this.camLead.y + ld.y * lf;
     const k = damp(this.drive.driving ? Math.max(smooth, 6) : smooth, dt);
     rig.target.x += (fx - rig.target.x) * k;
     rig.target.z += (fz - rig.target.z) * k;
@@ -921,7 +996,9 @@ export class Sandbox {
     this.robbery.abort();
     const latest = app.saves.latest();
     if (latest) {
-      // Everything since the last save is lost (stolen cars and cash included).
+      // Everything since the last save is lost (stolen cars and cash included),
+      // and the bag is emptied, but what sits in your cars' trunks stays there.
+      app.arrestCarry = { trunks: this.drive.trunkSnapshot() };
       this.bustT = 0.01;
       setTimeout(() => app.loadGame(latest.slot), 0);
       return;
@@ -951,7 +1028,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1361,6 +1438,9 @@ export class Sandbox {
     pop.hooks = {};
     pop.onSound = null;
     pop.player = null;
+    this.bus.dispose();
+    this.taxi.dispose();
+    this.garage.dispose();
     this.drive.dispose();
     this.app.rig.shake.set(0, 0);
     this.prompt.destroy();

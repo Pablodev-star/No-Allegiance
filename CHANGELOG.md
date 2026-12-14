@@ -2,6 +2,24 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.6] — Phase 4.6: Getting around, workshops and phones
+
+### Added
+- Mobile and touch: a floating stick, action buttons, gas and brake pedals, handbrake, horn, lights and engine buttons, camera rotation and Map / Bag / Phone / Pause shortcuts appear as soon as the screen is touched. Menus get a Back button, and dialogue an OK button. Pinch to zoom the map. Menus, the shop, trunk, workshop and map were made responsive for phones in landscape and portrait; on narrow screens a Find button opens the map's search, GPS and bus lines as a sheet.
+- Gamepad: a flick of the right stick turns the camera a quarter turn; aiming and hints follow the last device used.
+- Car trunk: store and take items out of a vehicle's trunk, with each model having its own capacity. Items show up inside the open boot (or on a pickup's bed). A destroyed car takes its trunk with it; getting arrested costs you your bag but not the trunk.
+- Buses: two new models (a single-section city bus and a two-section articulated bus joined by a bellows), six lines with timetables (including a night line), bus stops with shelters and waiting people, and bots boarding and alighting. Press the prompt at a stop, pay the fare and ride along; get off at the next stops through the rear doors. The map draws the lines, stops and live buses, and the GPS plans a trip by bus, with a change if needed.
+- Taxi: call one from the phone. It drives to you with its hazards on while stopped, lets you in, and lets you pick a destination on the map with the price shown. Pay, and it drives itself following the rules of the road, then stops at the destination and lets you out.
+- Map: search for a kind of place (food, shops, car dealers, workshops, banks, airport, bus stops and more) or by name, zoom out much further, and building names appear on the map when you zoom in.
+- Workshops: a new high-quality workshop building in the oldtown, flats and Route 9, with a mechanic outside. Bring your car or bike close and talk to them: repair it (priced by its damage), respray it in its colours, or fit an engine, exhaust, wheels and brakes. Parts change weight, power, top speed, braking, grip and sound, show on the model and are saved with the car.
+- Much more detailed engine bays that vary by car and by engine, visible under the hood.
+- Exhaust pops and flames: sporty cars pop when you lift off the throttle; the sport exhaust adds pops to any car and the race headers spit flames.
+- Bots honk when someone cuts in front of them and they have to brake hard.
+
+### Fixed
+- Buildings and houses that sat in the middle of a road were moved off it.
+- Loading a save (for example after being arrested) now clears everything you changed in the world: stolen cars, wrecks and police cars no longer carry over.
+
 ## [0.4.5] — Phase 4.5: Heists and two wheels
 
 ### Added

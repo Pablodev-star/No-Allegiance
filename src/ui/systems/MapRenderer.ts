@@ -250,12 +250,14 @@ export class MapRenderer {
    */
   drawView(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cz: number, scale: number, rotation = 0): void {
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    const k = scale / MAP_PX;
+    // Zoomed far out the base is shrunk a lot: smooth it so roads don't flicker.
+    ctx.imageSmoothingEnabled = k < 0.5;
+    ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = C.deep;
     ctx.fillRect(0, 0, w, h);
     ctx.translate(Math.round(w / 2), Math.round(h / 2));
     ctx.rotate(rotation);
-    const k = scale / MAP_PX;
     ctx.scale(k, k);
     const [mx, my] = MapRenderer.toMap(cx, cz);
     ctx.drawImage(this.base, -mx, -my);

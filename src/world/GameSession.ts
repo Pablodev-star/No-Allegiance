@@ -1,8 +1,11 @@
+import { cleanTune, type Tune } from '@/data/tuning';
 import { EventBus } from '@/core/EventBus';
 import { sanitizeAppearance, type Appearance } from '@/data/appearance';
 import { STARTING_INVENTORY, ITEMS, type ItemStack } from '@/data/items';
 import { MISSIONS, missionById } from '@/data/missions';
 import type { WeatherType } from '@/render/Environment';
+import { cleanTrunk, trunkSlots } from '@/data/trunk';
+import { VEHICLE_BY_ID } from './vehicles/catalog';
 
 export interface MissionProgress {
   active: string | null;
@@ -30,6 +33,11 @@ export interface SavedVehicle {
   condition: 'ok' | 'wrecked' | 'burning' | 'exploded' | 'sunk';
   /** The player was sitting in it. */
   driving: boolean;
+  uid?: string;
+  /** Items left in the trunk. */
+  trunk?: ItemStack[];
+  /** Workshop upgrades. */
+  tune?: Tune;
 }
 
 export interface SessionData {
@@ -168,6 +176,9 @@ export class GameSession {
               health: Math.min(100, Math.max(0, num(v.health, 100))),
               condition: (['ok', 'wrecked', 'burning', 'exploded', 'sunk'] as const).includes(v.condition) ? (v.condition === 'burning' ? 'wrecked' : v.condition) : 'ok',
               driving: v.driving === true,
+              uid: typeof v.uid === 'string' ? v.uid.slice(0, 24) : undefined,
+              tune: cleanTune(v.tune),
+              trunk: VEHICLE_BY_ID[v.spec] ? cleanTrunk(v.trunk, trunkSlots(VEHICLE_BY_ID[v.spec])) : [],
             }))
         : [],
       equipped: typeof r.equipped === 'string' ? r.equipped : 'fists',

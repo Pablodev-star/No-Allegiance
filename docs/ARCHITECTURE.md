@@ -155,6 +155,15 @@ Buildings stay low (24 m at most) and keep their real size, so later phases can 
 
 Bikes are ordinary vehicles with `cls: 'moto'` and `track: 0`, so `wheels.ts` gives one centred wheel per axle and the suspension leans the body into the turn instead of rolling it out. `MotoModel` builds the geometry. `VehicleView.setRider` sits a `CharacterModel` in the `ride` pose for AI riders; for the player, `Sandbox.placeRider` blends the character from the kerb to the seat as `PlayerVehicle.mountK` goes from 0 to 1, and back when getting off.
 
+### Transit
+`src/world/transit/` holds the bus network (`TransitNet`: lines, stops, routes joined with `routeDrive`), `BusService` (timetable, spawning, dwell, boarding, riding) and `TaxiService` (call, pick up, destination, trip, drop-off). The pure parts (fares, timetable windows, trip planning) live in `src/data/transit.ts`. Vehicles run by a service are flagged `service` so the traffic system does not cull them.
+
+### Trunks and workshops
+`src/data/trunk.ts` holds the trunk rules (slots per model, transfers, what is lost on arrest). `src/data/tuning.ts` is the single source for workshop parts: `applyTune` turns a stock spec and a `Tune` into the spec a car drives and renders with (power, top speed, braking, grip, mass, rims), so physics, model cache key, sound and pops all read it. `src/world/garage/Garage.ts` places the mechanics and opens the garage, which reuses `ShopScreen`. Tunes are saved per vehicle in `SavedVehicle.tune` and sanitised on load.
+
+### Touch
+`src/ui/hud/TouchControls.ts` overlays a stick, buttons and pedals. It feeds `Input` as gamepad buttons (`virtualButton`) and axes (`input.touch`), so every system treats it as a pad; the `touch` device switches hints and aiming.
+
 ### GPS
 
 `Gps.plan` routes to the waypoint by car or on foot and builds cues from the turns. `update` tracks progress along the route, recalculates after the player strays, and calls out turns at fixed distances. The HUD shows the next turn, distance, time, arrival time and lights left; the map shows both estimates.

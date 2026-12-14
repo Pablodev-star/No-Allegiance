@@ -536,13 +536,13 @@ export class RoadNet {
   // ---------------------------------------------------------------- routing
 
   /** Fastest drive from (x0,z0) to (x1,z1), respecting lane directions. */
-  routeDrive(x0: number, z0: number, x1: number, z1: number, hx = 0, hz = 0): Route | null {
+  routeDrive(x0: number, z0: number, x1: number, z1: number, hx = 0, hz = 0, goalLane = -1): Route | null {
     const start = this.nearestLane(x0, z0, 40, hx, hz);
-    const goal = this.nearestLane(x1, z1, 120);
+    const goal = goalLane >= 0 ? { lane: this.lanes[goalLane], s: 0, d: 0 } : this.nearestLane(x1, z1, 120);
     if (!start || !goal) return null;
     const goalLanes = new Map<number, number>();
     // Either direction of the goal road works.
-    for (const l of this.lanesOf(goal.lane.seg)) {
+    for (const l of goalLane >= 0 ? [goal.lane] : this.lanesOf(goal.lane.seg)) {
       const p = project(l, x1, z1);
       goalLanes.set(l.id, p.s);
     }

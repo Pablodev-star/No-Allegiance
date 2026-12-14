@@ -19,6 +19,8 @@ export interface Destination {
   z: number;
   /** Final parking pose, if the trip ends in a space. */
   park?: { x: number; z: number; yaw: number };
+  /** Finish in this exact lane (so a stop is on the kerb side). */
+  lane?: number;
 }
 
 const isLane = (p: Lane | Connector): p is Lane => (p as Lane).seg !== undefined;
@@ -37,6 +39,9 @@ export class Driver {
   private stopWait = 0;
   private stopped = false;
   private hornCool = 0;
+  /** Honk queued after a cut-off: [delay, length] in seconds. */
+  private hornT: [number, number] | null = null;
+  private prevGap = Infinity;
   /** Gentle or keen: scales cruising speed and gaps. */
   readonly temper: number;
   dest: Destination | null = null;
@@ -74,7 +79,7 @@ export class Driver {
   /** Plans a trip; falls back to cruising if there is no route. */
   goTo(v: Vehicle, d: Destination): boolean {
     const b = v.body;
-    const r = this.net.routeDrive(b.x, b.z, d.x, d.z, Math.sin(b.yaw), Math.cos(b.yaw));
+    const r = this.net.routeDrive(b.x, b.z, d.x, d.z, Math.sin(b.yaw), Math.cos(b.yaw), d.lane ?? -1);
     this.dest = d;
     if (!r || !r.steps.length) {
       this.state = 'lost';
@@ -149,6 +154,15 @@ export class Driver {
     const c: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
     this.hornCool = Math.max(0, this.hornCool - dt);
     v.horn = false;
+    if (this.hornT) {
+      this.hornT[0] -= dt;
+      if (this.hornT[0] <= 0) {
+        v.horn = v.condition === 'ok';
+        this.hornT[1] += this.hornT[0];
+        this.hornT[0] = 0;
+        if (this.hornT[1] <= 0) this.hornT = null;
+      }
+    }
     if (this.state === 'arrived') {
       c.brake = 1;
       c.handbrake = true;
@@ -187,7 +201,7 @@ export class Driver {
       if (!pc) return c;
     }
     // End of the trip.
-    if (this.pieces.length === 1 && this.dest && this.state === 'drive' && this.s >= pc.s1 - 1.5) {
+    if (this.pieces.length === 1 && this.dest && this.state === 'drive' && (this.s >= pc.s1 - 1.5 || (speed < 0.4 && this.s >= pc.s1 - 4))) {
       if (this.dest.park) {
         this.state = 'park';
         this.parkT = 0;
@@ -245,7 +259,8 @@ export class Driver {
     for (let i = 0; i < (this.reckless ? 0 : Math.min(3, this.pieces.length)); i++) {
       const p = this.pieces[i].path;
       if (i > 0) dLeft += this.pieces[i].s1;
-      if (!isLane(p) || p.to < 0) continue;
+      // A trip that ends part-way along a lane never reaches that lane's junction.
+      if (!isLane(p) || p.to < 0 || this.pieces[i].s1 < p.len - 1) continue;
       const next = this.pieces[i + 1]?.path as Connector | undefined;
       const dist = i === 0 ? pc.s1 - this.s : dLeft;
       if (dist > 60) break;
@@ -275,6 +290,8 @@ export class Driver {
       if (i === 0 && ctl.control !== 'stop') this.stopped = false;
       break;
     }
+    // The end of the trip is a wall to ease up to, so the car settles rather than brakes late.
+    if (this.dest && this.state === 'drive' && this.pieces.length === 1 && !this.dest.park) stopAt = Math.min(stopAt, Math.max(0.01, pc.s1 - this.s + 0.9));
     if (lane === null) {
       this.stopped = false;
       this.stopWait = 0;
@@ -349,6 +366,13 @@ export class Driver {
     if (gap < 0.8 && speed < 1) acc = -9;
     if (acc > 0.05) c.throttle = clamp(0.2 + acc / aMax, 0, 1);
     else if (acc < -0.25) c.brake = clamp(-acc / 7, 0.1, 1);
+    // Someone pulled out right in front and we had to stand on the brakes (a
+    // lead car that was always there, a light or a queue doesn't count): honk.
+    if (!this.hornT && this.hornCool <= 0 && !this.reckless && speed > 6 && acc < -5 && stopAt > gap && gap < 24 && this.prevGap > gap + 8 && speed - leadV > 5) {
+      this.hornT = [0.2 + Math.random() * 0.35, 0.45 + Math.random() * 0.5];
+      this.hornCool = 7;
+    }
+    this.prevGap = gap;
     if (speed < 0.3 && acc <= 0.05) c.brake = 1;
     // Turn signals for the next junction turn.
     v.indicator = 0;

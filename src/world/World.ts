@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Place } from '@/data/places';
 import type { CityData, CityQuery } from './CityData';
 import type { AudioEngine } from '@/core/Audio';
 import type { EnvState } from '@/render/CityScene';
@@ -6,6 +7,7 @@ import { RoadNet } from './roads/RoadNet';
 import { VehicleSystem } from './vehicles/VehicleSystem';
 import { TrafficSignals } from '@/render/TrafficSignals';
 import { Population } from './people/Population';
+import { TransitNet } from './transit/TransitNet';
 
 /**
  * The living part of the city: road network, vehicles (parked, AI traffic,
@@ -18,8 +20,12 @@ export class World {
   readonly vehicles: VehicleSystem;
   readonly signals: TrafficSignals;
   readonly population: Population;
+  /** Bus stops and lines. */
+  readonly transit: TransitNet;
   /** The player's position while on foot (null when driving or in menus). */
   playerOnFoot: () => THREE.Vector3 | null = () => null;
+  /** Extra places for the map search (bus stops and the like), added by whoever owns them. */
+  extraPlaces: () => Place[] = () => [];
   /** World clock in minutes since day 0 (never wraps). */
   minutes = 0;
 
@@ -32,6 +38,8 @@ export class World {
     this.vehicles = new VehicleSystem(city, query, this.roads, audio);
     this.signals = new TrafficSignals(this.roads);
     this.population = new Population(city, query, this.roads, this.vehicles);
+    this.transit = new TransitNet(city, this.roads, (x, z) => query.district(x, z).name);
+    this.extraPlaces = () => this.transit.stops.map((s) => ({ id: `bus${s.id}`, name: `Bus stop · ${s.name}`, cat: 'busStop' as const, x: s.x, z: s.z }));
     this.group.add(this.vehicles.group, this.signals.group, this.population.group);
     this.vehicles.walkers = (x, z, r) => {
       const out = this.population.walkers(x, z, r);
