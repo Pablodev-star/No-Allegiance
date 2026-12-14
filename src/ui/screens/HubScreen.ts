@@ -8,7 +8,10 @@ import { renderTutorialText } from '../systems/Tutorial';
 import { MapRenderer, drawBlip } from '../systems/MapRenderer';
 import { DISTRICTS, WORLD_SIZE, type DistrictId } from '@/world/CityData';
 import { ITEMS, type ItemCategory } from '@/data/items';
-import { MISSIONS } from '@/data/missions';
+import { CHAPTERS, MISSIONS, chapterName, type MissionDef } from '@/data/missions';
+import { SPEAKERS } from '@/data/dialogues';
+
+const speakerName = (id: string): string => SPEAKERS[id]?.name ?? id;
 import { TUTORIALS } from '@/data/tutorials';
 import { formatMoney, formatTime, clamp } from '@/core/math';
 import type { InputPress } from '@/core/Input';
@@ -764,34 +767,44 @@ export class HubScreen extends Screen {
     const done = s.data.missions.completed;
     const active = s.data.missions.active;
 
+    const steps = (m: MissionDef) => m.steps.map((st, i) => ({ i, text: st.text })).filter((x): x is { i: number; text: string } => !!x.text);
+    const unlocked = (m: MissionDef) => (m.after ?? []).every((x) => done.includes(x));
     const showMission = (id: string) => {
       const m = MISSIONS.find((x) => x.id === id)!;
       const isDone = done.includes(id);
       const isActive = active === id;
+      const open = unlocked(m);
+      const at = s.data.missions.objective;
+      const o = isActive ? s.objective : null;
+      const need = (m.after ?? []).filter((x) => !done.includes(x)).map((x) => MISSIONS.find((y) => y.id === x)?.title ?? x);
+      const when = m.hours ? ` Only between ${String(m.hours[0]).padStart(2, '0')}:00 and ${String(m.hours[1]).padStart(2, '0')}:00.` : '';
       fill(
         detail,
-        h('div.eyebrow', { text: `${m.chapter} · ${m.type === 'main' ? 'Story' : 'Side job'}` }),
-        h('h3.journal__title', { text: m.title }),
-        h('div.journal__giver', null, icon('person'), `Contact: ${m.giver}`),
-        h('p.journal__desc', { text: m.description }),
-        m.locked
-          ? h('div.journal__locked', null, icon('lock'), m.locked)
+        h('div.eyebrow', { text: `${m.type === 'main' ? chapterName(m.chapter) : 'Side job'} · ${m.type === 'main' ? 'Story' : speakerName(m.giver)}` }),
+        h('h3.journal__title', { text: open || isDone ? m.title : '???' }),
+        h('div.journal__giver', null, icon('person'), `Contact: ${open || isDone ? speakerName(m.giver) : 'Unknown'}`),
+        h('p.journal__desc', { text: open || isDone ? m.description : 'Keep playing the story to find out.' }),
+        !open && !isDone
+          ? h('div.journal__locked', null, icon('lock'), `Unlocks after: ${need.join(', ')}`)
           : h(
               'ol.journal__objectives',
               null,
-              ...m.objectives.map((o, i) => {
-                const st = isDone || (isActive && i < s.data.missions.objective) ? 'done' : isActive && i === s.data.missions.objective ? 'current' : 'todo';
-                return h('li', { data: { state: st } }, icon(st === 'done' ? 'check' : st === 'current' ? 'target' : 'pin'), h('span', { text: o.text }));
-              }),
+              ...steps(m)
+                .filter((x) => isDone || (isActive && x.i <= at))
+                .map((x) => {
+                  const st = isDone || (isActive && x.i < at) ? 'done' : 'current';
+                  return h('li', { data: { state: st } }, icon(st === 'done' ? 'check' : 'target'), h('span', { text: st === 'current' && o ? o.text : x.text }));
+                }),
+              !isDone && !isActive ? h('li', { data: { state: 'todo' } }, icon('pin'), h('span', { text: (m.start === 'phone' ? 'Wait for a call.' : `Go to the yellow marker to start.`) + when })) : null,
             ),
-        m.reward ? h('div.journal__reward', null, h('span.eyebrow', { text: 'Reward' }), h('span.money', { text: formatMoney(m.reward) })) : null,
-        isActive && m.objectives[s.data.missions.objective]?.target
+        m.reward ? h('div.journal__reward', null, h('span.eyebrow', { text: 'Reward' }), h('span.money', { text: `${formatMoney(m.reward)} · ${m.respect} respect` })) : null,
+        o?.target
           ? button({
               label: 'Track on map',
               icon: 'map',
               variant: 'small',
               onClick: () => {
-                const t = m.objectives[s.data.missions.objective].target!;
+                const t = o.target!;
                 this.cx = t.x;
                 this.cz = t.z;
                 this.tabs.select(0);
@@ -801,10 +814,22 @@ export class HubScreen extends Screen {
       );
     };
 
-    list.append(section('Story'));
-    for (const m of MISSIONS.filter((x) => x.type === 'main')) list.append(entry(m.title, m.chapter, m.locked ? 'locked' : done.includes(m.id) ? 'done' : active === m.id ? 'active' : 'todo', () => showMission(m.id), m.locked ? 'lock' : done.includes(m.id) ? 'check' : 'mission'));
+    const state = (m: MissionDef) => (done.includes(m.id) ? 'done' : active === m.id ? 'active' : unlocked(m) ? 'todo' : 'locked');
+    const ico = (m: MissionDef) => ({ done: 'check', active: 'mission', todo: m.type === 'main' ? 'mission' : 'target', locked: 'lock' })[state(m)];
+    for (const ch of CHAPTERS) {
+      const ms = MISSIONS.filter((x) => x.type === 'main' && x.chapter === ch.n);
+      if (!ms.some((m) => state(m) !== 'locked') && ch.n > 0) {
+        list.append(section(`${chapterName(ch.n)}`));
+        list.append(h('div.journal__none', { text: 'Locked' }));
+        continue;
+      }
+      list.append(section(`${chapterName(ch.n)}: ${ch.title}`));
+      for (const m of ms) list.append(entry(state(m) === 'locked' ? '???' : m.title, state(m) === 'done' ? 'Done' : state(m) === 'active' ? 'In progress' : state(m) === 'locked' ? 'Locked' : 'Available', state(m), () => showMission(m.id), ico(m)));
+    }
     list.append(section('Side Jobs'));
-    for (const m of MISSIONS.filter((x) => x.type === 'side')) list.append(entry(m.title, m.giver, m.locked ? 'locked' : 'todo', () => showMission(m.id), m.locked ? 'lock' : 'target'));
+    const sides = MISSIONS.filter((x) => x.type === 'side' && (unlocked(x) || done.includes(x.id)));
+    if (!sides.length) list.append(h('div.journal__none', { text: 'People will offer you work as the story goes on.' }));
+    for (const m of sides) list.append(entry(m.title, `${speakerName(m.giver)}${done.includes(m.id) ? ' · done' : ''}`, state(m), () => showMission(m.id), ico(m)));
 
     list.append(section('Help'));
     const learned = TUTORIALS.filter((t) => s.data.tutorialsDone.includes(t.id));

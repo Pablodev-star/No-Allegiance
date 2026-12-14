@@ -1,3 +1,6 @@
+import { chapterName } from '@/data/missions';
+import { dailyIncome } from '@/data/businesses';
+import { rankOf } from '@/world/missions/MissionRunner';
 import { h } from '../core/dom';
 import { Screen } from '../core/Screen';
 import { button, hintBar, meter } from '../components';
@@ -71,6 +74,8 @@ export class PauseScreen extends Screen {
         'div.status__grid',
         null,
         h('div.stat', null, h('span.stat__k', { text: 'Cash' }), h('span.stat__v.money', { text: formatMoney(d.money) })),
+        h('div.stat', null, h('span.stat__k', { text: 'Rank' }), h('span.stat__v', { text: `${rankOf(d.respect ?? 0).name} · ${d.respect ?? 0}` })),
+        h('div.stat', null, h('span.stat__k', { text: 'Income' }), h('span.stat__v.money', { text: `${formatMoney(dailyIncome(d.businesses))}/day` })),
         h('div.stat', null, h('span.stat__k', { text: 'Played' }), h('span.stat__v', { text: formatDuration(d.playTime) })),
         h('div.stat', null, h('span.stat__k', { text: 'Location' }), h('span.stat__v', { style: { color: district.color }, text: district.name })),
         h('div.stat', null, h('span.stat__k', { text: 'Time' }), h('span.stat__v', { text: `${formatTime(d.clock, !app.settings.gameplay.clock24h)} · ${WEATHER_LABELS[app.env.weather]}` })),
@@ -80,8 +85,8 @@ export class PauseScreen extends Screen {
       h(
         'div.status__mission',
         null,
-        h('div.eyebrow', { text: m ? `${m.chapter} · Current mission` : 'Free roam' }),
-        h('div.status__mission-title', { text: m ? m.title : 'Explore Solmera Bay' }),
+        h('div.eyebrow', { text: m ? `${m.type === 'main' ? chapterName(m.chapter) : 'Side job'} · Current mission` : 'Free roam' }),
+        h('div.status__mission-title', { text: m ? m.title : s.missionTitle }),
         o ? h('div.status__objective', null, icon('target'), h('span', { text: o.text })) : null,
       ),
     );

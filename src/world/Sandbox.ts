@@ -2,14 +2,13 @@ import * as THREE from 'three';
 import type { App } from '@/App';
 import type { GameSession } from './GameSession';
 import { CharacterModel } from '@/render/CharacterModel';
-import { toon } from '@/render/Materials';
-import { MeshBuilder, hex } from '@/render/MeshBuilder';
 import { FX_LAYER } from '@/render/PixelRenderer';
 import { disableCutaway, setCutaway } from '@/render/Cutaway';
 import { defaultAppearance, type Appearance } from '@/data/appearance';
 import { DIALOGUES, SPEAKERS, FUEL_PRICE, refuelDialogue, type DialogueDef } from '@/data/dialogues';
+import { MissionRunner } from './missions/MissionRunner';
+import type { PocketLevel } from './missions/levels';
 import { ITEMS } from '@/data/items';
-import { MISSIONS } from '@/data/missions';
 import { angleLerp, clamp, damp, formatMoney, Rng } from '@/core/math';
 import type { InteractionPrompt } from '@/ui/systems/InteractionPrompt';
 import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
@@ -69,7 +68,6 @@ export class Sandbox {
   readonly group = new THREE.Group();
   readonly interactables: Interactable[] = [];
   private npcs: { model: CharacterModel; home: THREE.Vector3; face: number }[] = [];
-  private pickups: { mesh: THREE.Object3D; base: number; id: string }[] = [];
   private pos = new THREE.Vector3();
   private heading = 0;
   private speed = 0;
@@ -133,6 +131,13 @@ export class Sandbox {
   private carYaw = 0;
   private following = false;
   private settle = 0;
+  readonly missions: MissionRunner;
+  /** A mission's stealth level the player is in (prison, bank back rooms). */
+  level: PocketLevel | null = null;
+  /** Hiding in a locker inside a stealth level. */
+  stealthHidden = false;
+  /** A story beat holds the player still. */
+  freeze = false;
 
   constructor(
     private app: App,
@@ -161,7 +166,6 @@ export class Sandbox {
     this.objectiveMarker = this.makeBeacon(0xffd24a);
     this.waypointMarker = this.makeBeacon(0xff3e6c);
     this.group.add(this.objectiveMarker, this.waypointMarker);
-    this.buildPrologue();
     const self = this;
     this.drive = new PlayerVehicle(app, session, {
       pos: this.pos,
@@ -305,6 +309,7 @@ export class Sandbox {
     };
     if (this.drive.car) app.rig.target.set(this.drive.car.body.x, 1, this.drive.car.body.z);
     this.offs.push(app.input.events.on('release', (p) => p.game.includes('interact') && (this.holdTime = 0)));
+    this.missions = new MissionRunner(app, session, this, (c) => this.makeBeacon(c));
   }
 
   // ----------------------------------------------------------------- props
@@ -370,146 +375,77 @@ export class Sandbox {
     return m;
   }
 
-  private buildPrologue(): void {
-    const s = this.session;
-    const prologue = MISSIONS.find((m) => m.id === 'prologue')!;
-    const [talk, bag, motel] = prologue.objectives.map((o) => this.freeSpot(o.target!.x, o.target!.z));
-    // Keep mission data aligned with the reachable positions.
-    prologue.objectives[0].target = { x: talk.x, z: talk.z };
-    prologue.objectives[1].target = { x: bag.x, z: bag.z };
-    prologue.objectives[2].target = { x: motel.x, z: motel.z };
+  // ----------------------------------------------------------------- story cast
 
-    // Taco truck next to Marisol.
-    const truck = new MeshBuilder();
-    truck.box(-3, 0.5, -1.3, 3, 3.2, 1.3, { color: hex(0xf4f1ea) });
-    truck.box(-3.02, 1.2, -1.32, 3.02, 1.6, 1.32, { color: hex(0xff3e6c), top: false });
-    truck.box(1.4, 1.7, 1.28, 2.8, 2.8, 1.32, { color: hex(0x1f2a3a), top: false });
-    truck.box(-2.4, 1.7, 1.28, 0.8, 2.8, 1.32, { color: hex(0x2a2236), top: false });
-    truck.box(-2.6, 2.9, 1.3, 1.0, 3.0, 2.4, { color: hex(0xffb347) });
-    for (const x of [-2, 2]) for (const z of [-1.35, 1.35]) truck.box(x - 0.45, 0, z - 0.15, x + 0.45, 0.9, z + 0.15, { color: hex(0x15151a) });
-    truck.box(-3.2, 3.2, -0.5, -1.6, 4.2, 0.5, { color: hex(0xffd24a) });
-    const truckMesh = new THREE.Mesh(truck.build(), toon({ vertexColors: true }));
-    truckMesh.castShadow = truckMesh.receiveShadow = true;
-    truckMesh.position.set(talk.x + 1, 0, talk.z - 4);
-    this.group.add(truckMesh);
-    const marisol = this.npc('marisol', talk, Math.PI * 0.85);
-
-    // Bench + duffel bag.
-    const bench = new MeshBuilder();
-    bench.box(-1.6, 0.45, -0.4, 1.6, 0.6, 0.4, { color: hex(0x9b7653) });
-    bench.box(-1.6, 0.6, -0.45, 1.6, 1.2, -0.3, { color: hex(0x9b7653) });
-    for (const x of [-1.4, 1.4]) bench.box(x - 0.1, 0, -0.35, x + 0.1, 0.45, 0.35, { color: hex(0x3a3f4a) });
-    const benchMesh = new THREE.Mesh(bench.build(), toon({ vertexColors: true }));
-    benchMesh.castShadow = true;
-    benchMesh.position.set(bag.x - 1.8, 0, bag.z);
-    this.group.add(benchMesh);
-    const duffel = new MeshBuilder();
-    duffel.box(-0.55, 0, -0.3, 0.55, 0.55, 0.3, { color: hex(0x3f6b4a) });
-    duffel.box(-0.2, 0.55, -0.05, 0.2, 0.75, 0.05, { color: hex(0x222222) });
-    duffel.box(-0.56, 0.2, -0.31, 0.56, 0.28, 0.31, { color: hex(0xd8c8a8), top: false });
-    const bagMesh = new THREE.Mesh(duffel.build(), toon({ vertexColors: true }));
-    bagMesh.castShadow = true;
-    bagMesh.position.copy(bag);
-    bagMesh.visible = !s.data.flags.bagTaken;
-    this.group.add(bagMesh);
-
-    // Newspaper stand + vendor near the spawn.
-    const newsAt = this.freeSpot(s.data.position.x + 6, s.data.position.z - 18);
-    const stand = new MeshBuilder();
-    stand.box(-1, 0, -0.6, 1, 1.4, 0.6, { color: hex(0x2f6fb5) });
-    stand.box(-1.1, 1.4, -0.7, 1.1, 1.55, 0.7, { color: hex(0xf4f1ea) });
-    stand.box(-0.8, 0.9, 0.61, 0.8, 1.3, 0.63, { color: hex(0xf6ead7), top: false });
-    const standMesh = new THREE.Mesh(stand.build(), toon({ vertexColors: true }));
-    standMesh.castShadow = true;
-    standMesh.position.set(newsAt.x + 1.6, 0, newsAt.z);
-    this.group.add(standMesh);
-    this.npc('vendor', newsAt, 0.4);
-
-    // Cash pickups scattered around the start.
-    const cashSpots = [
-      [s.data.position.x - 4, s.data.position.z + 12],
-      [talk.x - 10, talk.z + 6],
-      [motel.x + 8, motel.z + 6],
-    ];
-    cashSpots.forEach(([x, z], i) => {
-      const id = `cash${i}`;
-      if (s.data.flags[id]) return;
-      const at = this.freeSpot(x, z);
-      const g = new THREE.Group();
-      const note = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.4), toon({ color: 0x6cc76a }));
-      const band = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.42), toon({ color: 0xf2e6c2 }));
-      g.add(note, band);
-      g.position.set(at.x, 0.6, at.z);
-      g.castShadow = true;
-      this.group.add(g);
-      this.pickups.push({ mesh: g, base: 0.6, id });
-      this.interactables.push({
-        id,
-        position: at,
-        radius: 1.8,
-        verb: 'Pick up',
-        label: 'Cash',
-        enabled: () => !s.data.flags[id],
-        onInteract: () => {
-          s.data.flags[id] = true;
-          g.visible = false;
-          const amount = [40, 25, 60][i];
-          s.addMoney(amount);
-          this.app.notify.toast({ kind: 'money', title: `+${formatMoney(amount)}`, body: 'Found some cash', silent: true });
-          this.app.audio.play('money');
-        },
-      });
-    });
-
-    // Interactions.
-    this.interactables.push({
-      id: 'marisol',
-      position: talk,
-      radius: 2.6,
-      verb: 'Talk',
-      label: 'Marisol',
-      enabled: () => true,
-      onInteract: () => {
-        const first = s.objective?.id === 'talk';
-        this.faceTowards(marisol, this.pos);
-        this.openDialogue(first ? 'marisol' : 'marisolAfter', () => {
-          if (s.completeObjective('talk')) this.onObjectiveAdvanced();
-        });
-      },
-    });
-    this.interactables.push({
-      id: 'newsie',
-      position: newsAt,
-      radius: 2.4,
-      verb: 'Talk',
-      label: 'Newspaper Vendor',
-      enabled: () => true,
-      onInteract: () => this.openDialogue('newsie'),
-    });
-    this.interactables.push({
-      id: 'bag',
-      position: bag,
-      radius: 2,
-      verb: 'Pick up',
-      label: 'Duffel Bag',
-      hold: 0.8,
-      enabled: () => !s.data.flags.bagTaken && s.objective?.id === 'bag',
-      onInteract: () => {
-        s.data.flags.bagTaken = true;
-        bagMesh.visible = false;
-        s.addItem('duffel');
-        s.addItem('photo');
-        this.app.notify.toast({ kind: 'item', title: ITEMS.duffel.name, body: 'Added to inventory' });
-        this.app.bus.emit('item:pickup', 'duffel');
-        if (s.completeObjective('bag')) this.onObjectiveAdvanced();
-      },
-    });
+  /** A story character standing in the world (idles and turns to face the player). */
+  addCastNpc(id: string, at: THREE.Vector3, face: number): THREE.Object3D {
+    return this.npc(id, at, face).root;
   }
 
-  private faceTowards(m: CharacterModel, p: THREE.Vector3): void {
-    const n = this.npcs.find((x) => x.model === m);
-    if (!n) return;
-    n.face = Math.atan2(p.x - n.home.x, p.z - n.home.z);
+  removeCastNpc(root: THREE.Object3D): void {
+    const i = this.npcs.findIndex((n) => n.model.root === root);
+    if (i < 0) return;
+    const n = this.npcs[i];
+    this.npcs.splice(i, 1);
+    n.model.root.removeFromParent();
+    n.model.dispose();
+  }
+
+  /** A loose model of a story character (for levels that place it themselves). */
+  makeCastModel(id: string): THREE.Object3D | null {
+    const sp = SPEAKERS[id];
+    if (!sp) return null;
+    const m = new CharacterModel({ ...defaultAppearance(), ...(sp.appearance ?? {}) } as Appearance);
+    m.update(0, 0);
+    return m.root;
+  }
+
+  /** Moves the player (out of any vehicle) and the camera with them. */
+  teleport(x: number, z: number, heading?: number, keepCar = false): void {
+    if (!keepCar) {
+      if (this.drive.inVehicle) this.drive.forceOut();
+      this.air.forceOut();
+    }
+    this.pos.set(x, 0, z);
+    if (heading !== undefined) this.heading = heading;
+    this.app.rig.target.set(x, 1 + this.groundY, z);
+    this.speed = 0;
+  }
+
+  /** Booked into a cell: what you carried goes into a property bag. */
+  stashBelongings(): void {
+    const s = this.session;
+    if (s.data.stash) return;
+    s.data.stash = s.data.inventory.map((x) => ({ ...x }));
+    s.data.inventory = s.data.inventory.filter((x) => x.id === 'fists');
+    s.data.equipped = 'fists';
+    this.combat.equip('fists', true);
+    s.events.emit('inventory', { stacks: s.data.inventory });
+  }
+
+  /** The property bag comes back. */
+  returnStash(): void {
+    const s = this.session;
+    const st = s.data.stash;
+    if (!st) return;
+    s.data.stash = undefined;
+    for (const it of st) if (it.id !== 'fists') s.addItem(it.id, it.qty);
+    this.app.notify.toast({ kind: 'item', title: 'Belongings recovered', body: 'Your property bag, untouched.', icon: 'bag' });
+  }
+
+  /** Back on your feet for a retry. */
+  restoreHealth(): void {
+    const s = this.session;
+    if (s.data.health < 60) s.setHealth(60);
+  }
+
+  /** Knocked out or being arrested. */
+  get isDown(): boolean {
+    return this.downTimer > 0 || this.bustT > 0;
+  }
+
+  get speedNow(): number {
+    return this.speed;
   }
 
   openDialogue(id: string | DialogueDef, done?: (emits: string[]) => void): void {
@@ -527,36 +463,12 @@ export class Sandbox {
     );
   }
 
-  private onObjectiveAdvanced(): void {
-    const s = this.session;
-    const obj = s.objective;
-    if (obj) {
-      this.app.notify.toast({ kind: 'mission', title: 'New objective', body: obj.text });
-    }
-  }
-
-  private completeMission(): void {
-    const s = this.session;
-    const m = MISSIONS.find((x) => x.id === 'prologue')!;
-    s.addMoney(m.reward);
-    s.addItem('motelKey');
-    this.app.notify.banner('mission-passed', m.title, '', `+${formatMoney(m.reward)}`);
-    setTimeout(() => {
-      s.pushMessage('Unknown', `Glad you made it, ${s.data.appearance.firstName}. Room 12 is yours. Get some sleep. We start tomorrow.`);
-      this.app.notify.toast({ kind: 'message', title: 'New message', body: 'Unknown: "Glad you made it…"' });
-    }, 5200);
-    setTimeout(() => this.app.notify.toast({ kind: 'info', title: 'End of the Phase 1 prologue', body: 'Free roam unlocked. More story arrives in Phase 5.', duration: 7 }), 9000);
-    this.app.saveGame('auto', false);
-  }
-
   /** Called when gameplay first becomes visible. */
   onEnterPlay(fresh: boolean): void {
     const s = this.session;
-    const m = s.mission;
-    if (fresh && m) {
-      setTimeout(() => this.app.notify.banner('mission-start', m.title, m.chapter), 600);
-    } else {
-      this.app.notify.toast({ kind: 'info', title: 'Welcome back', body: s.missionTitle, icon: 'home' });
+    if (!fresh) {
+      const r = s.data.missions.completed.length;
+      this.app.notify.toast({ kind: 'info', title: 'Welcome back', body: r ? s.missionTitle : 'Solmera Bay', icon: 'home' });
     }
     this.district = '';
     // Back from a night in the cells: the bag is gone, the trunks are not.
@@ -677,9 +589,10 @@ export class Sandbox {
     }
 
     this.updateCrime(dt);
+    this.missions.update(dt);
 
     // Movement (camera-relative, isometric).
-    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.air.flying || this.downTimer > 0 || this.bustT > 0 || this.lock.active || this.wheel.open;
+    const blocked = this.dialogueOpen || app.screens.top?.pausesGame === true || this.drive.inVehicle || this.air.flying || this.downTimer > 0 || this.bustT > 0 || this.lock.active || this.wheel.open || this.freeze || this.stealthHidden;
     // Right stick: a flick turns the camera a quarter turn, like the bumpers.
     const rx = app.input.padAxes.rx;
     if (!blocked && !this.drive.driving && !this.air.flying && app.input.device === 'gamepad') {
@@ -725,7 +638,7 @@ export class Sandbox {
       const mag = Math.min(1, Math.hypot(mv.x, mv.y));
       const nx = this.pos.x + dir.x * this.speed * mag * dt;
       const nz = this.pos.z + dir.y * this.speed * mag * dt;
-      const r = app.cityQuery.resolve(nx, nz, 0.45, prevX, prevZ);
+      const r = this.level ? this.level.resolve(nx, nz, 0.4) : app.cityQuery.resolve(nx, nz, 0.45, prevX, prevZ);
       this.pos.x = r.x;
       this.pos.z = r.z;
       const d = Math.hypot(this.pos.x - prevX, this.pos.z - prevZ);
@@ -745,7 +658,8 @@ export class Sandbox {
     this.bus.update(dt, app.rig.target, s.data.clock % 1440);
     this.taxi.update(dt, app.rig.target);
     this.garage.update(dt, app.rig.target);
-    this.drive.footCollide(dt);
+    // In an aircraft the player is not a pedestrian: traffic below must not shove them.
+    if (!this.air.flying) this.drive.footCollide(dt);
     if (!this.air.flying && !this.drive.inVehicle) this.air.pushOut(this.pos);
     this.combat.update(dt);
     this.destruction.update(dt);
@@ -755,7 +669,7 @@ export class Sandbox {
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
     const plane = this.air.phase === 'flying' ? this.air.mine : null;
-    const gy = plane ? plane.st.y : car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
+    const gy = this.level ? 0 : plane ? plane.st.y : car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
     this.groundY += (gy - this.groundY) * damp(12, dt);
     const bike = this.drive.bike;
     if (bike?.view && this.drive.mountK > 0) this.placeRider(bike, dt);
@@ -772,10 +686,6 @@ export class Sandbox {
       const want = near ? Math.atan2(this.pos.x - n.home.x, this.pos.z - n.home.z) : n.face;
       n.model.root.rotation.y = angleLerp(n.model.root.rotation.y, want, damp(4, dt));
       n.model.update(dt, 0);
-    }
-    for (const p of this.pickups) {
-      p.mesh.rotation.y += dt * 2;
-      p.mesh.position.y = p.base + Math.sin(performance.now() / 300) * 0.15;
     }
 
     // Keep the player visible: dithered see-through circle in front of them.
@@ -895,11 +805,6 @@ export class Sandbox {
       }
     }
 
-    // Reaching the motel completes the prologue.
-    if (obj?.id === 'motel' && obj.target && Math.hypot(obj.target.x - this.pos.x, obj.target.z - this.pos.z) < 3.2) {
-      if (s.completeObjective('motel') === 'completed') this.completeMission();
-    }
-
     this.updateInteraction(dt);
   }
 
@@ -907,7 +812,7 @@ export class Sandbox {
 
   /** On foot, free to swing or shoot. */
   private canAct(): boolean {
-    return !this.drive.inVehicle && !this.air?.flying && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.wheel.open && this.app.screens.top?.pausesGame !== true;
+    return !this.drive.inVehicle && !this.air?.flying && !this.level && !this.freeze && !this.dialogueOpen && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.wheel.open && this.app.screens.top?.pausesGame !== true;
   }
 
   /** A crime by the player: witnesses may report it. */
@@ -1026,6 +931,7 @@ export class Sandbox {
     app.audio.play('cuffs');
     setTimeout(() => app.audio.play('busted'), 300);
     app.notify.banner('down', 'Busted', 'Arrested');
+    this.missions.onDown('busted');
   }
 
   private afterBust(): void {
@@ -1036,7 +942,7 @@ export class Sandbox {
     this.interiors.reset();
     this.burglary.abort();
     this.robbery.abort();
-    const latest = app.saves.latest();
+    const latest = this.missions.handlesBust ? null : app.saves.latest();
     if (latest) {
       // Everything since the last save is lost (stolen cars and cash included),
       // and the bag is emptied, but what sits in your cars' trunks stays there.
@@ -1069,8 +975,8 @@ export class Sandbox {
     const app = this.app;
     let best: Interactable | null = null;
     let bestD = Infinity;
-    if (!this.dialogueOpen && !this.drive.inVehicle && !this.air.flying && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
+    if (!this.dialogueOpen && !this.drive.inVehicle && !this.air.flying && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.freeze) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables(), ...this.missions.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1431,6 +1337,7 @@ export class Sandbox {
     this.robbery.abort();
     const why = cause === 'shot' ? 'Shot down' : cause === 'fight' ? 'Beaten up' : cause === 'explosion' ? 'Caught in the blast' : cause === 'crash' ? 'Wrapped around the wreck' : cause === 'vehicle' ? 'Hit by a car' : 'Hurt too badly';
     this.app.notify.banner('down', 'Blacked Out', why);
+    this.missions.onDown('dead');
   }
 
   private respawn(): void {
@@ -1470,6 +1377,7 @@ export class Sandbox {
   dispose(): void {
     this.writeToSession();
     this.offs.forEach((f) => f());
+    this.missions.dispose();
     this.app.timeScale = 1;
     this.combat.dispose();
     this.police.dispose();

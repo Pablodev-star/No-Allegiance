@@ -86,8 +86,8 @@ interface Pending {
   bonus: number;
   /** The victim calls it in: no witnesses needed. */
   sure: boolean;
-  /** Offences folded into this call (each one adds heat). */
-  n: number;
+  /** Every offence folded into this call, each scored on its own. */
+  kinds: CrimeKind[];
 }
 
 export interface WantedEvents {
@@ -160,10 +160,10 @@ export class Wanted {
       same.sure ||= sure;
       for (const w of witnesses) if (!same.witnesses.includes(w)) same.witnesses.push(w);
       same.drivers = Math.max(same.drivers, drivers);
-      same.n++;
+      same.kinds.push(kind);
       return;
     }
-    this.pending.push({ kind, x, z, t: reportDelay(), witnesses, drivers: Math.max(0, drivers), bonus, sure, n: 1 });
+    this.pending.push({ kind, x, z, t: reportDelay(), witnesses, drivers: Math.max(0, drivers), bonus, sure, kinds: [kind] });
     this.events.calling?.(kind);
   }
 
@@ -191,6 +191,19 @@ export class Wanted {
     if (this.stars !== prev) this.events.changed?.(this.stars, prev);
   }
 
+  /** A story beat sets the stars directly (the police already know where you are). */
+  force(n: number, x: number, z: number): void {
+    const prev = this.stars;
+    this.cap = Math.max(this.cap, Math.min(5, n));
+    this.stars = Math.max(this.stars, Math.min(5, n));
+    this.score = Math.max(this.score, n * 2.5);
+    this.lkp.x = x;
+    this.lkp.z = z;
+    this.unseen = 0;
+    this.seen = true;
+    if (this.stars !== prev) this.events.changed?.(this.stars, prev);
+  }
+
   /** The police can see the player at (x, z) in `car` (or on foot). */
   spotted(x: number, z: number, car: unknown): void {
     this.seen = true;
@@ -212,7 +225,7 @@ export class Wanted {
       if (p.t > 0) continue;
       this.pending.splice(i, 1);
       const alive = p.witnesses.filter((a) => a.mood !== 'dead').length + p.drivers;
-      if (alive > 0 || p.sure) for (let k = 0; k < Math.min(p.n, 8); k++) this.apply(p.kind, p.x, p.z, p.bonus, false);
+      if (alive > 0 || p.sure) p.kinds.slice(0, 8).forEach((k, i) => this.apply(k, p.x, p.z, i === 0 ? p.bonus : 0, false));
     }
     this.score = Math.max(0, this.score - dt * (this.stars ? 0.006 : 0.03));
     if (!this.stars) {
