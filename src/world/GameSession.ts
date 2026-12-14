@@ -217,6 +217,11 @@ export class GameSession {
     return true;
   }
 
+  /** How many of an item are carried. */
+  count(id: string): number {
+    return this.data.inventory.find((s) => s.id === id)?.qty ?? 0;
+  }
+
   hasItem(id: string): boolean {
     return this.data.inventory.some((s) => s.id === id && s.qty > 0);
   }

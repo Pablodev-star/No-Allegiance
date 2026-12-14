@@ -3,7 +3,7 @@ import type { App } from '@/App';
 import type { GameSession, SavedVehicle } from './GameSession';
 import type { Interactable } from './Sandbox';
 import { Vehicle, LOW_FUEL, LOW_HEALTH } from './vehicles/Vehicle';
-import { VEHICLE_BY_ID, vehicleName, vehicleTier } from './vehicles/catalog';
+import { VEHICLE_BY_ID, vehicleName, vehicleTier, type VehicleSpec } from './vehicles/catalog';
 import type { CrimeKind } from './crime/Wanted';
 import type { VehicleSystem } from './vehicles/VehicleSystem';
 import type { HitResult } from './vehicles/Vehicle';
@@ -513,6 +513,17 @@ export class PlayerVehicle {
     this.host.pos.set(v.body.x, 0, v.body.z);
     this.host.heading = v.body.yaw;
     this.session.data.stats.driven += v.speed * dt;
+  }
+
+  /** A vehicle bought at the lot: parked where it's handed over, full tank, yours. */
+  deliver(spec: VehicleSpec, paint: { primary: number; secondary: number }, x: number, z: number, yaw: number): Vehicle {
+    const v = new Vehicle(spec, paint, x, z, yaw, 1);
+    v.body.y = this.app.cityQuery.groundY(x, z);
+    this.sys.add(v);
+    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== v);
+    while (owned.length >= MAX_OWNED) owned.shift()!.playerOwned = false;
+    v.playerOwned = true;
+    return v;
   }
 
   /** Marks a car as the player's, keeping only the most recent few. */

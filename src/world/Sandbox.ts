@@ -10,14 +10,14 @@ import { defaultAppearance, type Appearance } from '@/data/appearance';
 import { DIALOGUES, SPEAKERS, FUEL_PRICE, refuelDialogue, type DialogueDef } from '@/data/dialogues';
 import { ITEMS } from '@/data/items';
 import { MISSIONS } from '@/data/missions';
-import { angleLerp, clamp, damp, formatMoney } from '@/core/math';
+import { angleLerp, clamp, damp, formatMoney, Rng } from '@/core/math';
 import type { InteractionPrompt } from '@/ui/systems/InteractionPrompt';
 import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
 import { DialogueScreen } from '@/ui/screens/DialogueScreen';
 import { nextWeather } from './weather';
 import { PlayerVehicle } from './PlayerVehicle';
 import { Gps } from './Gps';
-import { vehicleName, vehicleTier } from './vehicles/catalog';
+import { VEHICLE_BY_ID, pickPaint, vehicleName, vehicleTier } from './vehicles/catalog';
 import type { Vehicle } from './vehicles/Vehicle';
 import { Combat } from './combat/Combat';
 import { Wanted, type CrimeKind } from './crime/Wanted';
@@ -25,11 +25,15 @@ import { Police } from './police/Police';
 import { Destruction } from './Destruction';
 import { LockMinigame } from '@/ui/hud/LockMinigame';
 import { WeaponWheel } from '@/ui/hud/WeaponWheel';
-import { WEAPONS } from '@/data/weapons';
+import { AMMO, WEAPONS } from '@/data/weapons';
 import type { Actor } from './people/Population';
 import { Interiors, type Shop } from './interiors/Interiors';
 import { clockText, type StockItem } from './interiors/shops';
-import { shopDialogue, type ShopOffer } from '@/data/dialogues';
+import { shopDialogue } from '@/data/dialogues';
+import { ShopScreen, type ShopEntry } from '@/ui/screens/ShopScreen';
+import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
+import { weaponMesh } from '@/render/WeaponModels';
+import { VehicleView } from '@/render/vehicles/VehicleView';
 import { Burglary, type LockRequest } from './crime/Burglary';
 import { Robbery } from './crime/Robbery';
 
@@ -1040,7 +1044,7 @@ export class Sandbox {
       it.radius = cat === 'bank' ? 4.2 : 3.2;
       it.onInteract = () => this.robbery.start(shop, clerk);
     } else {
-      it.verb = shop.prof.stock.length ? 'Buy' : 'Talk';
+      it.verb = shop.prof.stock.length ? 'Buy' : cat === 'cars' ? 'Browse' : 'Talk';
       it.hold = undefined;
       it.radius = 2.6;
       it.onInteract = () => this.shop(shop, clerk);
@@ -1048,40 +1052,185 @@ export class Sandbox {
     return [it];
   }
 
-  /** Buying at the counter, through the clerk. */
+  /** Buying at the counter: the clerk says hello, then the shop screen. */
   private shop(shop: Shop, clerk: Actor): void {
     const s = this.session;
     const prof = shop.prof;
-    const offers: ShopOffer[] = prof.stock.map((st: StockItem) => {
-      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
-      const single = w && (w.kind === 'melee' || w.kind === 'gun');
-      return {
-        label: st.label,
-        price: st.price,
-        blocked: single && s.hasItem(st.item) ? 'owned' : undefined,
-        group: single ? 'arms' : st.item.startsWith('ammo') ? 'ammo' : 'goods',
-      };
-    });
-    SPEAKERS.clerk.name = clerk.model.appearance ? `${prof.name.charAt(0)}${prof.name.slice(1).toLowerCase()} clerk` : 'Clerk';
-    SPEAKERS.clerk.appearance = { ...clerk.model.appearance };
     const hour = (this.app.world.minutes % 1440) / 60;
     const hello = hour < 12 ? 'Morning!' : hour < 18 ? 'Afternoon.' : 'Evening.';
-    const greeting = prof.category === 'guns' ? `${hello} Everything on the wall is legal, the paperwork is quick.` : prof.category === 'bar' ? `${hello} What are we drinking?` : prof.category === 'food' || prof.category === 'cafe' ? `${hello} For here or to go?` : `${hello} What can I get you?`;
-    this.openDialogue(shopDialogue(prof.name, offers, s.data.money, greeting), (emits) => {
-      const e = emits.find((x) => x.startsWith('buy:'));
-      if (!e) return;
-      const st = prof.stock[Number(e.slice(4))];
-      if (!st || s.data.money < st.price) return;
-      if (!s.addItem(st.item, st.qty)) {
-        this.app.notify.toast({ kind: 'warning', title: 'No room', body: 'Your pockets are full.', icon: 'bag' });
-        return;
-      }
-      s.addMoney(-st.price);
-      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
-      if (w?.clip && !(w.id in s.data.clips)) s.data.clips[w.id] = 0;
-      this.app.audio.play('buy');
-      this.app.notify.toast({ kind: 'money', title: `-${formatMoney(st.price)}`, body: st.label, icon: ITEMS[st.item]?.icon ?? 'bag', silent: true });
+    const cat = prof.category;
+    const greeting =
+      cat === 'guns'
+        ? `${hello} Everything on the wall is legal, the paperwork is quick.`
+        : cat === 'cars'
+          ? `${hello} Every one of these runs. Mostly. Have a look around.`
+          : cat === 'bar'
+            ? `${hello} What are we drinking?`
+            : cat === 'food' || cat === 'cafe'
+              ? `${hello} For here or to go?`
+              : `${hello} What can I get you?`;
+    const entries: ShopEntry[] = cat === 'cars' ? this.carEntries() : prof.stock.map((st, i) => this.stockEntry(st, i));
+    if (!entries.length) {
+      this.openDialogue(shopDialogue(prof.name, [], s.data.money, greeting));
+      return;
+    }
+    const name = `${prof.name.charAt(0)}${prof.name.slice(1).toLowerCase()}`;
+    const kind: Record<string, string> = { guns: 'Gun store', pawn: 'Pawn shop', fireworks: 'Fireworks', mart: 'Convenience store', pharmacy: 'Pharmacy', hardware: 'Hardware', food: 'Restaurant', cafe: 'Café', bar: 'Bar', cars: 'Used car lot' };
+    const screen: ShopScreen = new ShopScreen({
+      title: prof.name,
+      kind: kind[cat] ?? 'Shop',
+      icon: cat === 'guns' ? 'gun' : cat === 'cars' ? 'car' : cat === 'fireworks' ? 'bomb' : cat === 'pharmacy' ? 'bandage' : 'bag',
+      speaker: clerk.model.appearance ? `${name} ${cat === 'cars' ? 'dealer' : 'clerk'}` : 'Clerk',
+      greeting,
+      entries,
+      money: () => s.data.money,
+      buy: (e) => {
+        const err = cat === 'cars' ? this.buyCar(shop, e) : this.buyStock(prof.stock[Number(e.key)]);
+        if (!err && cat !== 'cars') {
+          const st = prof.stock[Number(e.key)];
+          const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+          if (w && (w.kind === 'melee' || w.kind === 'gun')) screen.markOwned(e);
+        }
+        return err;
+      },
+      onClose: () => {
+        this.dialogueOpen = false;
+      },
     });
+    this.dialogueOpen = true;
+    s.data.stats.conversations++;
+    this.app.screens.push(screen);
+  }
+
+  /** One shelf item as a shop entry. */
+  private stockEntry(st: StockItem, i: number): ShopEntry {
+    const s = this.session;
+    const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+    const it = ITEMS[st.item];
+    if (w) {
+      const single = w.kind === 'melee' || w.kind === 'gun';
+      const ammo = w.ammo && w.kind === 'gun' ? ITEMS[w.ammo]?.name : null;
+      const what = w.kind === 'melee' ? 'Melee' : w.kind === 'gun' ? (w.pellets ? 'Shotgun' : w.auto && !w.twoHanded ? 'Submachine gun' : w.twoHanded ? 'Rifle' : 'Handgun') : w.kind === 'thrown' ? 'Thrown' : 'Placed charge';
+      return {
+        key: String(i),
+        name: st.label,
+        sub: ammo ? `${what} · ${ammo}` : what,
+        group: w.kind === 'gun' || w.kind === 'melee' ? 'Weapons' : 'Explosives',
+        price: st.price,
+        icon: it?.icon ?? 'gun',
+        blurb: it?.description ?? '',
+        stats: weaponStats(w),
+        tag: st.qty > 1 ? `×${st.qty}` : w.auto ? 'Auto' : undefined,
+        blocked: single && s.hasItem(st.item) ? 'Owned' : undefined,
+        preview: () => {
+          const m = weaponMesh(w.id);
+          return m ? { obj: m } : null;
+        },
+      };
+    }
+    const ammo = AMMO[st.item];
+    if (ammo) {
+      const users = Object.values(WEAPONS).filter((x) => x.ammo === st.item).map((x) => x.name);
+      return {
+        key: String(i),
+        name: ammo.name,
+        sub: `Box of ${ammo.box}`,
+        group: 'Ammo',
+        price: st.price,
+        icon: 'ammo',
+        blurb: `${it?.description ?? ''} Fits: ${users.join(', ')}.`,
+        stats: [
+          { label: 'Rounds', value: Math.min(1, ammo.box / 60), text: String(ammo.box) },
+          { label: 'Per round', value: Math.min(1, st.price / ammo.box / 10), text: formatMoney(Math.round((st.price / ammo.box) * 10) / 10) },
+          { label: 'Carried', value: Math.min(1, s.count(st.item) / (it?.stack ?? 1)), text: `${s.count(st.item)} / ${it?.stack ?? 0}` },
+        ],
+        tag: `×${ammo.box}`,
+      };
+    }
+    const fx = it?.stat ?? '';
+    return {
+      key: String(i),
+      name: st.label,
+      sub: it?.category === 'consumable' ? 'Consumable' : 'Item',
+      group: 'Goods',
+      price: st.price,
+      icon: it?.icon ?? 'bag',
+      blurb: it?.description ?? '',
+      stats: [
+        ...(fx ? [{ label: 'Effect', value: Math.min(1, (Number(/\d+/.exec(fx)?.[0]) || 10) / 40), text: fx }] : []),
+        { label: 'Carried', value: Math.min(1, s.count(st.item) / (it?.stack ?? 1)), text: `${s.count(st.item)} / ${it?.stack ?? 0}` },
+      ],
+    };
+  }
+
+  private buyStock(st: StockItem | undefined): string | null {
+    const s = this.session;
+    if (!st) return 'Sold out.';
+    if (s.data.money < st.price) return 'Not enough cash';
+    if (!s.addItem(st.item, st.qty)) return "Your pockets are full. Can't carry any more of that.";
+    s.addMoney(-st.price);
+    const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+    if (w?.clip && !(w.id in s.data.clips)) s.data.clips[w.id] = 0;
+    return null;
+  }
+
+  private carEntries(): ShopEntry[] {
+    const rnd = new Rng(this.app.city.seed + Math.floor(this.app.world.minutes / 1440));
+    const order = ['Everyday', 'Performance', 'Utility'];
+    const list = dealerStock().map((spec) => {
+      const t = vehicleTier(spec);
+      const paint = pickPaint(spec, () => rnd.next());
+      const group = ['pickup', 'van', 'minivan', 'suv'].includes(spec.cls) ? 'Utility' : t >= 2 ? 'Performance' : 'Everyday';
+      return {
+        key: `${spec.id}:${paint.primary}:${paint.secondary}`,
+        name: vehicleName(spec),
+        sub: spec.cls,
+        group,
+        price: vehiclePrice(spec),
+        icon: 'car',
+        blurb: `${spec.perf.drive.toUpperCase()} · ${spec.engine === 'none' ? 'no' : spec.engine} engine · ${spec.doors.length} doors. Delivered to the lot with a full tank.`,
+        stats: vehicleStats(spec),
+        tag: `Tier ${t}`,
+        preview: (): { obj: THREE.Object3D; dispose: () => void; fit: THREE.Object3D } => {
+          const view = new VehicleView(spec, paint);
+          view.setPose(0, 0, 0, 0, 0, 0, 0);
+          view.update(0, 0);
+          return { obj: view.root, dispose: () => view.dispose(), fit: view.body };
+        },
+      };
+    });
+    return list.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || a.price - b.price);
+  }
+
+  /** The lot hands over the keys: the car waits on a free space nearby. */
+  private buyCar(shop: Shop, e: ShopEntry): string | null {
+    const s = this.session;
+    const [id, p0, p1] = e.key.split(':');
+    const spec = VEHICLE_BY_ID[id];
+    if (!spec) return 'That one just sold.';
+    if (s.data.money < e.price) return 'Not enough cash';
+    const sys = this.app.world.vehicles;
+    let spot: { x: number; z: number; yaw: number } | null = null;
+    let best = Infinity;
+    for (const p of this.app.city.parking) {
+      if (p.kind !== 'dealer' && p.kind !== 'lot') continue;
+      const d = Math.hypot(p.x - shop.s.x, p.z - shop.s.z);
+      if (d > 70 || d >= best) continue;
+      if (sys.near(p.x, p.z, 3).some((v) => Math.hypot(v.body.x - p.x, v.body.z - p.z) < 2.6)) continue;
+      if (sys.spotHasCar(this.app.city.parking.indexOf(p))) continue;
+      best = d;
+      spot = p;
+    }
+    if (!spot) {
+      const out = this.interiors.doorOutside(shop);
+      const at = this.freeSpot(out.x + Math.sin(shop.s.rot) * 5, out.z + Math.cos(shop.s.rot) * 5);
+      spot = { x: at.x, z: at.z, yaw: shop.s.rot + Math.PI / 2 };
+    }
+    s.addMoney(-e.price);
+    this.drive.deliver(spec, { primary: Number(p0), secondary: Number(p1) }, spot.x, spot.z, spot.yaw);
+    s.setWaypoint({ x: spot.x, z: spot.z });
+    this.app.notify.toast({ kind: 'money', title: `-${formatMoney(e.price)}`, body: `${vehicleName(spec)} · parked on the lot, waypoint set`, icon: 'car' });
+    return null;
   }
 
   /** Talk to the pump attendant and pay for fuel. */
