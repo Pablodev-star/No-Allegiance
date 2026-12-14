@@ -265,7 +265,7 @@ export class PlayerVehicle {
       }
     }
     if (bp < 3.2 && this.pumpCar()) out.push(this.pumpIt);
-    const jackable = (o: Vehicle) => o.occupant === 'ai' && o.speed < JACK_SPEED && o.condition === 'ok' && !o.tractor && !o.isTrailer && o.spec.cls !== 'semi';
+    const jackable = (o: Vehicle) => o.occupant === 'ai' && !o.service && o.speed < JACK_SPEED && o.condition === 'ok' && !o.tractor && !o.isTrailer && o.spec.cls !== 'semi';
     const v = this.sys.closest(p.x, p.z, 7, (o) => !o.isTrailer && (o.occupant === null || jackable(o)) && o.view !== null && o.condition !== 'exploded' && o.condition !== 'sunk');
     this.near = v;
     if (!v) return out;
@@ -801,7 +801,8 @@ export class PlayerVehicle {
       v.playerOwned = true;
       v.uid = sv.uid || newUid();
       if (sv.tune) v.retune(sv.tune);
-      v.trunk = this.app.arrestCarry?.trunks[v.uid] ?? sv.trunk ?? [];
+      // After an arrest the snapshot is authoritative: a car missing from it has an empty trunk.
+      v.trunk = this.app.arrestCarry ? (this.app.arrestCarry.trunks[v.uid] ?? []) : (sv.trunk ?? []);
       v.trunkRev++;
       if (sv.condition !== 'ok') v.setCondition(sv.condition);
       v.body.y = this.app.cityQuery.groundY(sv.x, sv.z);

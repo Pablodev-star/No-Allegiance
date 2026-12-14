@@ -1,3 +1,4 @@
+import type { InputPress } from '@/core/Input';
 import { pinchZoom } from '../core/pinch';
 import { h } from '../core/dom';
 import { Screen } from '../core/Screen';
@@ -90,9 +91,9 @@ export class DestinationScreen extends Screen {
     const cancel = button({ label: 'Get out', variant: 'ghost', onClick: () => this.onBack() });
     this.hints = hintBar([]);
     setHints(this.hints, [
-      ['moveUp', 'Pan'],
-      ['uiConfirm', 'Choose centre', () => this.choose(this.cx, this.cz)],
-      ['zoomIn', 'Zoom', () => this.zoom(1)],
+      ['uiUp', 'Pan'],
+      ['uiConfirm', 'Choose / Go', () => this.choose(this.cx, this.cz)],
+      ['uiTabNext', 'Zoom', () => this.zoom(1)],
       ['uiBack', 'Get out', () => this.onBack()],
     ]);
     this.root.append(
@@ -116,7 +117,46 @@ export class DestinationScreen extends Screen {
     this.app.audio.play('slider');
   }
 
+  private chosenAt: { x: number; z: number } | null = null;
+
+  /**
+   * Keyboard and gamepad: arrows pan, Q / E (bumpers) zoom, Confirm picks the
+   * spot at the crosshair, and Confirm again on the same spot takes the ride.
+   */
+  override handle(p: InputPress): boolean {
+    const step = 14 / this.scale;
+    switch (p.ui) {
+      case 'uiUp':
+        this.cz -= step;
+        return true;
+      case 'uiDown':
+        this.cz += step;
+        return true;
+      case 'uiLeft':
+        this.cx -= step;
+        return true;
+      case 'uiRight':
+        this.cx += step;
+        return true;
+      case 'uiTabPrev':
+        if (!p.repeat) this.zoom(-1);
+        return true;
+      case 'uiTabNext':
+        if (!p.repeat) this.zoom(1);
+        return true;
+      case 'uiConfirm': {
+        if (p.repeat) return true;
+        const at = this.chosenAt;
+        if (this.target && at && Math.hypot(at.x - this.cx, at.z - this.cz) < 3 / this.scale + 6) this.confirm();
+        else this.choose(this.cx, this.cz);
+        return true;
+      }
+    }
+    return super.handle(p);
+  }
+
   private choose(x: number, z: number): void {
+    this.chosenAt = { x, z };
     const half = WORLD_SIZE / 2;
     const p = this.o.probe(clamp(x, -half, half), clamp(z, -half, half));
     if (!p) {
