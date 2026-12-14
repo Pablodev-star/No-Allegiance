@@ -30,6 +30,8 @@ import type { Actor } from './people/Population';
 import { Interiors, type Shop } from './interiors/Interiors';
 import { clockText, type StockItem } from './interiors/shops';
 import { shopDialogue, type ShopOffer } from '@/data/dialogues';
+import { Burglary, type LockRequest } from './crime/Burglary';
+import { Robbery } from './crime/Robbery';
 
 export interface Interactable {
   id: string;
@@ -97,8 +99,10 @@ export class Sandbox {
   readonly interiors: Interiors;
   private lock: LockMinigame;
   private wheel: WeaponWheel;
-  private lockCar: Vehicle | null = null;
+  private lockReq: LockRequest | null = null;
   private lockReport = 0;
+  readonly burglary: Burglary;
+  readonly robbery: Robbery;
   private bustT = 0;
   /** Seconds the player has been out of trouble driving calmly. */
   private calmT = 0;
@@ -180,6 +184,24 @@ export class Sandbox {
       inCar: () => this.drive.inVehicle,
       armed: () => this.combat.showingGun,
       watched: () => this.wanted.recentlySeen,
+      fire: (from, yaw, w) => this.combat.npcFire(WEAPONS[w], from, yaw),
+      crime: (kind, x, z) => this.crime(kind, x, z),
+    });
+    this.burglary = new Burglary(app, session, {
+      pos: this.pos,
+      inCar: () => this.drive.inVehicle,
+      pickLock: (r) => this.pickLock(r),
+      crime: (kind, x, z, o) => {
+        this.calmT = 0;
+        this.wanted.report(kind, x, z, o ?? {});
+      },
+      face: (x, z) => (this.heading = Math.atan2(x - this.pos.x, z - this.pos.z)),
+      act: (k) => this.player.play(k),
+    });
+    this.robbery = new Robbery(app, session, this.interiors, this.burglary.panel, {
+      pos: this.pos,
+      armed: () => this.combat.showingGun,
+      crime: (kind, x, z) => this.crime(kind, x, z),
     });
     this.interiors.events = {
       closed: (shop) => {
@@ -622,6 +644,8 @@ export class Sandbox {
     this.combat.update(dt);
     this.destruction.update(dt);
     this.interiors.update(dt, app.world.minutes);
+    this.burglary.update(dt);
+    this.robbery.update(dt);
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
     const gy = car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
@@ -761,26 +785,43 @@ export class Sandbox {
   /** A crime by the player: witnesses may report it. */
   crime(kind: CrimeKind, x: number, z: number, victim?: Actor, bonus = 0): void {
     this.calmT = 0;
-    this.wanted.report(kind, x, z, { victim, bonus });
+    // Inside a bank the cameras see everything.
+    const certain = this.interiors?.watchedByCameras() || undefined;
+    this.wanted.report(kind, x, z, { victim, bonus, certain });
   }
 
   private startLock(v: Vehicle, done: () => void): void {
-    this.lockCar = v;
+    this.pickLock({
+      tier: vehicleTier(v.spec),
+      name: vehicleName(v.spec),
+      valid: () => Math.hypot(v.body.x - this.pos.x, v.body.z - this.pos.z) < 4 && v.occupant === null,
+      tick: () => this.crime('theftAttempt', v.body.x, v.body.z, undefined, vehicleTier(v.spec) >= 3 ? 1 : 0),
+      done,
+      failed: () => {},
+      at: { x: v.body.x, z: v.body.z },
+    });
+  }
+
+  /** Starts the lock minigame (car doors, front doors, safes). */
+  pickLock(r: LockRequest & { at?: { x: number; z: number } }): void {
+    this.lockReq = r;
     this.lockReport = 0;
     this.player.pose = 'brace';
-    this.heading = Math.atan2(v.body.x - this.pos.x, v.body.z - this.pos.z);
+    if (r.at) this.heading = Math.atan2(r.at.x - this.pos.x, r.at.z - this.pos.z);
     this.lock.start(
-      vehicleTier(v.spec),
-      vehicleName(v.spec),
+      r.tier,
+      r.name,
       () => {
-        this.lockCar = null;
+        this.lockReq = null;
         this.player.pose = 'none';
-        done();
+        r.done();
       },
       () => {
-        this.lockCar = null;
+        this.lockReq = null;
         this.player.pose = 'none';
+        r.failed();
       },
+      { passes: r.passes, title: r.title },
     );
   }
 
@@ -793,14 +834,14 @@ export class Sandbox {
     // Picking a lock: anyone watching sees a car being broken into.
     if (this.lock.active) {
       this.lock.update(dt);
-      const v = this.lockCar;
+      const r = this.lockReq;
       const mv = app.input.moveVector();
-      if (!v || Math.hypot(mv.x, mv.y) > 0.5 || Math.hypot(v.body.x - this.pos.x, v.body.z - this.pos.z) > 4 || v.occupant !== null) this.lock.cancel();
+      if (!r || Math.hypot(mv.x, mv.y) > 0.5 || !r.valid()) this.lock.cancel();
       else {
         this.lockReport -= dt;
         if (this.lockReport <= 0) {
           this.lockReport = 1.5;
-          this.crime('theftAttempt', v.body.x, v.body.z, undefined, vehicleTier(v.spec) >= 3 ? 1 : 0);
+          r.tick?.();
         }
       }
     }
@@ -851,6 +892,8 @@ export class Sandbox {
     this.player.root.visible = true;
     this.player.pose = 'cuffed';
     this.lock.cancel();
+    this.burglary.abort();
+    this.robbery.abort();
     app.audio.play('cuffs');
     setTimeout(() => app.audio.play('busted'), 300);
     app.notify.banner('down', 'Busted', 'Arrested');
@@ -862,6 +905,8 @@ export class Sandbox {
     this.wanted.clear();
     this.police.reset();
     this.interiors.reset();
+    this.burglary.abort();
+    this.robbery.abort();
     const latest = app.saves.latest();
     if (latest) {
       // Everything since the last save is lost (stolen cars and cash included).
@@ -894,7 +939,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -963,7 +1008,7 @@ export class Sandbox {
 
   /** Inside a shop you walked into unseen. */
   private isHidden(): boolean {
-    return !this.drive.inVehicle && !!this.interiors.current && this.interiors.hidden;
+    return !this.drive.inVehicle && ((!!this.interiors.current && this.interiors.hidden) || (this.burglary.inHome && !this.wanted.recentlySeen));
   }
 
   private shopTalk: Interactable | null = null;
@@ -983,10 +1028,23 @@ export class Sandbox {
       enabled: () => true,
       onInteract: () => {},
     });
+    if (this.robbery.active) return [];
     it.position.copy(clerk.pos);
-    it.label = `${shop.prof.name} clerk`;
-    it.verb = shop.prof.stock.length ? 'Buy' : 'Talk';
-    it.onInteract = () => this.shop(shop, clerk);
+    const cat = shop.prof.category;
+    const who = cat === 'bank' ? 'teller' : 'clerk';
+    it.label = `${shop.prof.name} ${who}`;
+    if (this.combat.showingGun) {
+      // Gun out: the counter turns into a hold-up.
+      it.verb = 'Rob';
+      it.hold = 0.6;
+      it.radius = cat === 'bank' ? 4.2 : 3.2;
+      it.onInteract = () => this.robbery.start(shop, clerk);
+    } else {
+      it.verb = shop.prof.stock.length ? 'Buy' : 'Talk';
+      it.hold = undefined;
+      it.radius = 2.6;
+      it.onInteract = () => this.shop(shop, clerk);
+    }
     return [it];
   }
 
@@ -1065,6 +1123,8 @@ export class Sandbox {
     this.player.root.visible = this.drive.phase === 'foot';
     if (this.drive.phase === 'foot') this.player.pose = 'dead';
     this.lock.cancel();
+    this.burglary.abort();
+    this.robbery.abort();
     const why = cause === 'shot' ? 'Shot down' : cause === 'fight' ? 'Beaten up' : cause === 'explosion' ? 'Caught in the blast' : cause === 'crash' ? 'Wrapped around the wreck' : cause === 'vehicle' ? 'Hit by a car' : 'Hurt too badly';
     this.app.notify.banner('down', 'Blacked Out', why);
   }
@@ -1091,6 +1151,8 @@ export class Sandbox {
     this.wanted.clear();
     this.police.reset();
     this.interiors.reset();
+    this.burglary.abort();
+    this.robbery.abort();
     const fee = Math.min(s.data.money, 100);
     s.addMoney(-fee);
     s.setHealth(100);
@@ -1108,6 +1170,7 @@ export class Sandbox {
     this.police.dispose();
     this.destruction.dispose();
     this.interiors.dispose();
+    this.burglary.dispose();
     this.lock.destroy();
     this.wheel.destroy();
     const pop = this.app.world.population;

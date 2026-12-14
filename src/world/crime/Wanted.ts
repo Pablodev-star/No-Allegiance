@@ -11,7 +11,11 @@ export type CrimeKind =
   | 'theft'
   | 'carjack'
   | 'explosion'
-  | 'runOver';
+  | 'runOver'
+  | 'burglaryAttempt'
+  | 'burglary'
+  | 'robbery'
+  | 'bankRobbery';
 
 interface CrimeDef {
   /** Stars this crime is worth on its own. */
@@ -39,6 +43,10 @@ export const CRIMES: Record<CrimeKind, CrimeDef> = {
   theft: { stars: 1, cap: 2, score: 1, sight: 28 },
   carjack: { stars: 1, cap: 3, score: 2, sight: 30, certain: true },
   explosion: { stars: 2, cap: 4, score: 3, sight: 60, hear: 160 },
+  burglaryAttempt: { stars: 1, cap: 2, score: 1, sight: 24 },
+  burglary: { stars: 2, cap: 3, score: 2, sight: 22 },
+  robbery: { stars: 2, cap: 4, score: 3, sight: 0, certain: true },
+  bankRobbery: { stars: 3, cap: 5, score: 6, sight: 0, certain: true },
 };
 
 /** Heat needed for each star (index = stars). */
@@ -108,10 +116,10 @@ export class Wanted {
   }
 
   /** A crime at (x, z). `bonus` adds stars (an expensive car). */
-  report(kind: CrimeKind, x: number, z: number, opts: { bonus?: number; victim?: Actor } = {}): void {
+  report(kind: CrimeKind, x: number, z: number, opts: { bonus?: number; victim?: Actor; certain?: boolean } = {}): void {
     const def = CRIMES[kind];
     const bonus = opts.bonus ?? 0;
-    if (def.certain || this.copSees(x, z)) {
+    if (def.certain || opts.certain || this.copSees(x, z)) {
       this.apply(kind, x, z, bonus, this.copSees(x, z));
       return;
     }

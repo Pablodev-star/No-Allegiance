@@ -7,6 +7,25 @@ import { buildInterior, ROOM_CUT_Y, type InteriorLayout } from '@/render/Interio
 import { clearRoomCut, setRoomCut } from '@/render/Cutaway';
 import { isOpenAt, shopProfile, type ShopProfile } from './shops';
 import { angleLerp } from '@/core/math';
+import { buildBank } from '@/render/interior/BankModel';
+import { WEAPONS } from '@/data/weapons';
+import { weaponMesh } from '@/render/WeaponModels';
+import { randomAppearance, type Appearance } from '@/data/appearance';
+import type { CrimeKind } from '@/world/crime/Wanted';
+
+/** Bank guards: dark uniform, cap, a pistol on the hip. */
+const GUARD_LOOK = (): Appearance => ({
+  ...randomAppearance(Math.random),
+  top: 5,
+  topColor: 1,
+  bottom: 5,
+  bottomColor: 1,
+  shoes: 1,
+  shoesColor: 1,
+  hat: 1,
+  glasses: 0,
+  chain: false,
+});
 
 /** Interiors open up within this distance of the player and close beyond the next. */
 const OPEN_R = 42;
@@ -41,6 +60,10 @@ interface Live {
   open: boolean;
   think: number;
   spotOf: Map<Actor, number>;
+  /** Bank guards on duty. */
+  guards: Actor[];
+  /** Seconds the guards stay on alert (0 = calm). */
+  alarm: number;
 }
 
 export interface InteriorHost {
@@ -50,6 +73,10 @@ export interface InteriorHost {
   armed(): boolean;
   /** Seen by the police right now (going in then doesn't hide you). */
   watched(): boolean;
+  /** A guard shoots at the player. */
+  fire(from: THREE.Vector3, yaw: number, weapon: string): void;
+  /** Someone calls the police. */
+  crime(kind: CrimeKind, x: number, z: number): void;
 }
 
 /**
@@ -205,7 +232,7 @@ export class Interiors {
   private fwd = new THREE.Vector3();
 
   private open(shop: Shop): void {
-    const layout = buildInterior(shop.s, shop.prof.category);
+    const layout = shop.prof.category === 'bank' ? buildBank(shop.s) : buildInterior(shop.s, shop.prof.category);
     layout.group.position.set(shop.s.x, 0, shop.s.z);
     layout.group.rotation.y = shop.s.rot;
     this.app.scene.add(layout.group);
@@ -213,7 +240,7 @@ export class Interiors {
     this.setLive(shop, true);
     const pop = this.app.world.population;
     const regulars = pop.residents.filter((r) => r.leisure.si === shop.si || r.shop.si === shop.si);
-    const l: Live = { shop, layout, clerk: null, clerkOut: false, customers: [], regulars, open: true, think: 0, spotOf: new Map() };
+    const l: Live = { shop, layout, clerk: null, clerkOut: false, customers: [], regulars, open: true, think: 0, spotOf: new Map(), guards: [], alarm: 0 };
     this.live.set(shop, l);
     this.applyOpen(l, isOpenAt(shop.prof, this.app.world.minutes));
   }
@@ -222,6 +249,7 @@ export class Interiors {
     const pop = this.app.world.population;
     if (l.clerk) pop.remove(l.clerk);
     for (const c of l.customers) pop.remove(c);
+    for (const g of l.guards) pop.remove(g);
     this.app.scene.remove(l.layout.group);
     l.layout.dispose();
     this.setLive(l.shop, false);
@@ -241,11 +269,14 @@ export class Interiors {
     if (open !== l.open) this.applyOpen(l, open);
     // Closing time with the player still inside: shown the door.
     if (!open && this.current === l.shop && !this.fading) this.showOut(l);
+    l.layout.update?.(performance.now() / 1000);
+    if (l.alarm > 0) l.alarm = Math.max(0, l.alarm - dt);
     l.think -= dt;
     if (l.think <= 0) {
       l.think = 1;
       this.staff(l, minutes);
       this.visitors(l, minutes);
+      this.security(l);
     }
   }
 
@@ -316,6 +347,132 @@ export class Interiors {
       };
       return;
     }
+  }
+
+  // ---------------------------------------------------------------- guards
+
+  /** Bank guards: on their posts while the bank is open, armed and quick to draw. */
+  private security(l: Live): void {
+    const posts = l.layout.guards;
+    if (!posts) return;
+    const pop = this.app.world.population;
+    l.guards = l.guards.filter((g) => pop.actorOf(g.r) === g && g.mood !== 'dead');
+    // A gun out in the lobby: the guards draw and someone hits the alarm.
+    if (this.current === l.shop && this.host.armed() && l.alarm <= 0 && l.guards.some((g) => this.sees(g))) this.raiseAlarm(l);
+    if (!l.open && l.alarm <= 0) return;
+    for (let i = l.guards.length; i < posts.length; i++) {
+      if (l.alarm > 0) break;
+      const post = posts[i];
+      const at = this.toWorld(l.shop.s, post.x, post.z);
+      const g = pop.spawnPerson(at.x, at.z, 'clerk', GUARD_LOOK(), l.shop.s.seed * 13 + i);
+      g.heading = g.idleFace = l.shop.s.rot + post.face;
+      g.weapon = 'pistol';
+      g.model.hold(weaponMesh(g.weapon));
+      g.maxHp = g.hp = 130;
+      g.brave = 1;
+      g.atkCd = 0.8 + Math.random();
+      let hp = g.hp;
+      g.ctl = (act, dt) => {
+        if (act.hp < hp) this.raiseAlarm(l);
+        hp = act.hp;
+        this.guardStep(act, l, post, dt);
+      };
+      l.guards.push(g);
+    }
+  }
+
+  private sees(g: Actor): boolean {
+    const p = this.host.pos;
+    return Math.hypot(p.x - g.pos.x, p.z - g.pos.z) < 26 && this.app.world.population.canSee(g.pos.x, g.pos.z, p.x, p.z);
+  }
+
+  /** The silent alarm: the police are on their way, the guards open fire. */
+  raiseAlarm(l: Live, report = true): void {
+    if (l.alarm <= 0 && report) {
+      const p = this.host.pos;
+      this.host.crime('robbery', p.x, p.z);
+      this.app.audio.play('radio', { volume: 0.5 });
+    }
+    l.alarm = 90;
+  }
+
+  private guardStep(a: Actor, l: Live, post: { x: number; z: number; face: number }, dt: number): void {
+    const pop = this.app.world.population;
+    const p = this.host.pos;
+    const pd = Math.hypot(p.x - a.pos.x, p.z - a.pos.z);
+    a.atkCd -= dt;
+    if (l.alarm > 0 && !this.host.inCar()) {
+      const sees = pd < 26 && pop.canSee(a.pos.x, a.pos.z, p.x, p.z);
+      const w = WEAPONS[a.weapon ?? 'pistol'];
+      if (sees) {
+        // Keep the bead on the player and shoot.
+        a.speed = 0;
+        a.model.pose = w.twoHanded ? 'aim2' : 'aim';
+        a.heading = angleLerp(a.heading, Math.atan2(p.x - a.pos.x, p.z - a.pos.z), Math.min(1, dt * 8));
+        if (a.atkCd <= 0) {
+          a.atkCd = w.rate * 3 + 1.3 + Math.random() * 1.2;
+          const from = new THREE.Vector3(a.pos.x + Math.sin(a.heading) * 0.8, a.pos.y + 1.35, a.pos.z + Math.cos(a.heading) * 0.8);
+          a.model.play('shoot');
+          this.host.fire(from, a.heading, a.weapon ?? 'pistol');
+        }
+        return;
+      }
+      // Lost sight: move in, but never far from the bank.
+      a.model.pose = 'none';
+      const home = this.toWorld(l.shop.s, 0, l.shop.s.d / 2 + 1);
+      const tx = Math.hypot(p.x - home.x, p.z - home.z) < 30 ? p.x : home.x;
+      const tz = Math.hypot(p.x - home.x, p.z - home.z) < 30 ? p.z : home.z;
+      const dx = tx - a.pos.x;
+      const dz = tz - a.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 1.5) {
+        a.speed = Math.min(4.6, a.speed + dt * 6);
+        pop.move(a, dx / d, dz / d, Math.min(d - 1, a.speed * dt));
+      } else a.speed = 0;
+      return;
+    }
+    // Calm: back to the post, watching the room.
+    a.model.pose = 'none';
+    const at = this.toWorld(l.shop.s, post.x, post.z);
+    const dx = at.x - a.pos.x;
+    const dz = at.z - a.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.3) {
+      a.speed = 1.4;
+      pop.move(a, dx / d, dz / d, Math.min(d, a.speed * dt));
+      return;
+    }
+    a.speed = 0;
+    const face = pd < 7 && this.current === l.shop ? Math.atan2(p.x - a.pos.x, p.z - a.pos.z) : l.shop.s.rot + post.face;
+    a.heading = angleLerp(a.heading, face, Math.min(1, dt * 4));
+  }
+
+  /** The bank (or any shop) the player is in has its alarm raised. */
+  alarm(shop: Shop, report = true): void {
+    const l = this.live.get(shop);
+    if (l) this.raiseAlarm(l, report);
+  }
+
+  /** The clerk pulls a gun from under the counter and shoots back. */
+  fightBack(shop: Shop): void {
+    const l = this.live.get(shop);
+    const c = l?.clerk;
+    if (!l || !c || !c.ctl) return;
+    c.weapon = Math.random() < 0.5 ? 'shotgun' : 'pistol';
+    c.model.hold(weaponMesh(c.weapon));
+    c.brave = 1;
+    c.atkCd = 0.6;
+    l.clerk = null;
+    l.guards.push(c);
+    const post = l.layout.clerk;
+    c.ctl = (act, dt) => this.guardStep(act, l, post, dt);
+    this.raiseAlarm(l, false);
+  }
+
+  /** Cameras watch the player: crimes here are always reported. */
+  watchedByCameras(): boolean {
+    const l = this.current && this.live.get(this.current);
+    return !!l && !!l.layout.cams?.length;
   }
 
   /** Regulars whose routine has them here come in, browse and leave. */

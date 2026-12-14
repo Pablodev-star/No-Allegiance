@@ -952,3 +952,118 @@
   color: var(--paper);
   text-transform: uppercase;
 }
+
+/* ---------------------------------------------------------------- heists */
+.heist {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * 6);
+  min-width: calc(var(--u) * 80);
+  transform: translate(-50%, calc(var(--u) * -20));
+  display: grid;
+  gap: calc(var(--u) * 1);
+  padding: calc(var(--u) * 2.5) calc(var(--u) * 4) calc(var(--u) * 3);
+  background: rgba(7, 6, 13, 0.84);
+  box-shadow: inset 0 calc(var(--u) * -1) 0 var(--accent-2);
+  clip-path: var(--corners-s);
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    transform 0.35s cubic-bezier(0.2, 1.4, 0.4, 1),
+    opacity 0.2s,
+    visibility 0.2s;
+  pointer-events: none;
+}
+.heist.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+.heist.is-bump .heist__value {
+  animation: heist-bump 0.4s ease-out;
+}
+@keyframes heist-bump {
+  0% {
+    transform: scale(1.35);
+    color: var(--paper);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.heist__head {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(var(--u) * 4);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.heist__title {
+  color: var(--accent-2);
+}
+.heist__count {
+  color: var(--muted);
+}
+.heist__value {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  color: var(--money);
+  line-height: 1;
+}
+.heist__hint {
+  font-size: var(--fs-xs);
+  color: var(--paper-dim);
+}
+.heist__bar {
+  height: calc(var(--u) * 2);
+  background: var(--ink-600);
+}
+.heist__fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent-2);
+  transition: width 0.1s linear;
+}
+.heist__feed {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  display: grid;
+  justify-items: center;
+}
+.heist__pop {
+  margin-top: calc(var(--u) * 1);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 2);
+  font-size: var(--fs-s);
+  color: var(--money);
+  background: rgba(7, 6, 13, 0.7);
+  animation: heist-pop 1.8s ease-out forwards;
+}
+@keyframes heist-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(var(--u) * 4));
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(calc(var(--u) * -3));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .heist,
+  .heist__pop,
+  .heist.is-bump .heist__value {
+    transition: none;
+    animation: none;
+  }
+}
