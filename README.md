@@ -30,7 +30,15 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 - **Crime with consequences:** fights, guns and explosives, wanted stars that need a witness, police that escalate from a patrol car to a five-star manhunt, and walk-in shops with no loading screens.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 4.6, getting around, workshops and phones, is the current one.**
+The project is built in six phases. **Phase 5, the story, is the current one.**
+
+## Phase 5 highlights
+
+- **A story in six chapters:** start with nothing, work your way up through cars, scams, races and a bank job, and find out who you can trust. Main missions push the story on; side jobs and free roam fill the gaps.
+- **Things go wrong:** get arrested and break out of a modelled prison by stealth, chase down a con man, race rivals, fly out under fire.
+- **Stealth heists:** guards with vision cones, cameras, hiding spots, keycards and a vault.
+- **Money and rank:** buy businesses that pay every morning, earn respect and a street rank.
+- **Aircraft:** seven planes and a police helicopter with arcade flight, doors and landing gear.
 
 ## Phase 4.6 highlights
 
@@ -121,7 +129,6 @@ Also in Phase 1:
   - **Accessibility:** UI scale, readable font, high contrast, colour-blind filters, reduce motion and flashing, subtitle options, text speed, hold-to-skip.
   - **Gameplay.**
 - **Interactive tutorial** that follows your current key bindings, plus toasts, mission banners and location cards.
-- **A playable prologue mission** to exercise all of the above.
 - **Procedural audio:** UI sounds, ambience and music, all synthesised with WebAudio, with no audio files at all.
 
 ## Controls
@@ -182,8 +189,8 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together.
 | 1 | UI and first experience | ✅ |
 | 2 | The map | ✅ |
 | 3 | Driving and city simulation | ✅ |
-| 4 | Crime, combat and police | ✅ **Current** |
-| 5 | Missions, economy, progression and saves | ⏳ |
+| 4 | Crime, combat and police | ✅ |
+| 5 | Story, missions, economy and progression | ✅ **Current** |
 | 6 | Expansion, polish, controller support and optimisation | ⏳ |
 
 Details are in **[ROADMAP.md](ROADMAP.md)**.
