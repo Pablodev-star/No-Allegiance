@@ -3077,3 +3077,82 @@
   background: linear-gradient(0deg, rgba(7, 6, 13, 0.85) 0%, rgba(7, 6, 13, 0.5) 40%, rgba(7, 6, 13, 0) 70%);
   pointer-events: none;
 }
+
+/* ------------------------------------------------------------ bus ride bar */
+.ride {
+  position: absolute;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 640px);
+  padding: 8px 14px 8px 8px;
+  background: rgba(14, 12, 28, 0.88);
+  border: 2px solid var(--line, #5b4fa8);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  color: #f4f1ff;
+  font-size: 14px;
+  pointer-events: none;
+  z-index: 30;
+}
+.ride__chip {
+  min-width: 34px;
+  padding: 4px 6px;
+  text-align: center;
+  font-weight: 700;
+  color: #0b0b14;
+}
+.ride__name {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.ride__text {
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------- map bus layer */
+.map__linechip {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 4px;
+  margin-right: 6px;
+  text-align: center;
+  font-weight: 700;
+  color: #0b0b14;
+}
+.map__leg {
+  display: flex;
+  align-items: baseline;
+}
+.map__bus {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+/* ------------------------------------------------------- taxi destination */
+.screen--dest {
+  align-items: center;
+  justify-content: center;
+}
+.dest {
+  width: min(96vw, calc(var(--u) * 220));
+  height: min(92vh, calc(var(--u) * 170));
+  display: grid;
+  grid-template-rows: auto 1fr auto auto auto;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 3);
+}
+.dest__view {
+  min-height: 0;
+}
+.dest__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(var(--u) * 3);
+}
+.dest__price.is-short {
+  color: var(--danger, #ff6a6a);
+}

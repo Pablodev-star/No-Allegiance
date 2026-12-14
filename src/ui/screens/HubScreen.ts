@@ -12,6 +12,8 @@ import { TUTORIALS } from '@/data/tutorials';
 import { formatMoney, formatTime, clamp } from '@/core/math';
 import type { InputPress } from '@/core/Input';
 import { estimate } from '@/world/Gps';
+import { activeWindow, clockLabel, planBus, type TripLeg } from '@/data/transit';
+import type { BusStop } from '@/world/transit/TransitNet';
 import { PLACE_CATS, PLACE_CAT, buildPlaces, buildingLabel, findPlaces, type Place, type PlaceCat } from '@/data/places';
 
 const TABS = [
@@ -29,6 +31,14 @@ const CATS: { id: ItemCategory | 'all'; label: string }[] = [
 ];
 
 const INV_SLOTS = 20;
+
+interface BusPlan {
+  legs: TripLeg[];
+  a: BusStop;
+  b: BusStop;
+  walkA: number;
+  walkB: number;
+}
 
 /**
  * The in-game hub: full city map with waypoints, inventory grid with item
@@ -63,6 +73,9 @@ export class HubScreen extends Screen {
   private search = h('input.map__search', { attrs: { type: 'search', placeholder: 'Search the map…', 'aria-label': 'Search the map', maxlength: 24 } }) as HTMLInputElement;
   private chips: HTMLButtonElement[] = [];
   private lastResultKey = '';
+  private showBus = false;
+  private busPanel = h('div.map__bus');
+  private plan: BusPlan | null = null;
   // inventory state
   private cat: ItemCategory | 'all' = 'all';
 
@@ -154,6 +167,8 @@ export class HubScreen extends Screen {
       h('div.panel__title', { text: 'Find a place' }),
       this.search,
       h('div.map__chips', null, ...this.chips),
+      this.makeBusToggle(),
+      this.busPanel,
       this.results,
       h('div.panel__title.map__legend-title', { text: 'GPS' }),
       this.routeInfo,
@@ -270,6 +285,62 @@ export class HubScreen extends Screen {
     );
   }
 
+  private makeBusToggle(): HTMLElement {
+    const b = h('button.map__chip.map__chip--bus', { attrs: { type: 'button' }, style: { '--c': '#4fc3ff' } as Record<string, string> }, h('i'), h('span', { text: 'Bus lines' })) as HTMLButtonElement;
+    focusable(b);
+    b.addEventListener('click', () => {
+      this.app.audio.play('select');
+      this.showBus = !this.showBus;
+      b.classList.toggle('is-on', this.showBus);
+      this.fillBusPanel();
+    });
+    return b;
+  }
+
+  private fillBusPanel(): void {
+    if (!this.showBus) {
+      this.busPanel.replaceChildren();
+      return;
+    }
+    const tn = this.app.world.transit;
+    const mod = this.app.session ? this.app.session.data.clock % 1440 : 0;
+    this.busPanel.replaceChildren(
+      ...tn.lines.map((l) => {
+        const w = activeWindow(l, mod);
+        const hrs = l.service.map((x) => `${clockLabel(x.from)}–${clockLabel(x.to)}`).join(', ');
+        return h(
+          'div.map__route-row.map__leg',
+          null,
+          h('span.map__linechip', { text: l.code, style: { background: `#${l.color.toString(16).padStart(6, '0')}` } }),
+          h('span', { text: `${l.name} · ${w ? `every ${w.headway} min` : 'not running'} · ${hrs}` }),
+        );
+      }),
+    );
+  }
+
+  /** The bus journey between where the player stands and where they are going. */
+  private planBus(from: { x: number; z: number }, to: { x: number; z: number }): BusPlan | null {
+    const tn = this.app.world.transit;
+    const near = (p: { x: number; z: number }) => {
+      let best: BusStop | null = null;
+      let bd = Infinity;
+      for (const st of tn.stops) {
+        const d = Math.hypot(st.x - p.x, st.z - p.z);
+        if (d < bd) {
+          bd = d;
+          best = st;
+        }
+      }
+      return best ? { st: best, d: bd * 1.2 } : null;
+    };
+    const a = near(from);
+    const b = near(to);
+    if (!a || !b) return null;
+    const legs = planBus(tn.lines, a.st.id, b.st.id);
+    if (!legs || !legs.length) return null;
+    return { legs, a: a.st, b: b.st, walkA: a.d, walkB: b.d };
+  }
+
   private zoom(d: number): void {
     this.targetScale = clamp(this.targetScale * (d > 0 ? 1.35 : 1 / 1.35), 0.14, 4.5);
     HubScreen.lastScale = this.targetScale;
@@ -317,7 +388,18 @@ export class HubScreen extends Screen {
     const dur = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${Math.round(min % 60)} min` : `${Math.max(1, Math.round(min))} min`);
     const row = (label: string, r: { m: number; min: number; lights: number } | null) =>
       h('div.map__route-row', null, h('span.map__route-mode', { text: label }), r ? `${dist(r.m)} · ${dur(r.min)}${r.lights ? ` · ${r.lights} lights` : ''}` : 'No route');
-    this.routeInfo.replaceChildren(row('On foot', e.walk), row('By car', e.drive));
+    this.plan = this.planBus(sb.position, wp);
+    const bus = this.plan;
+    const rows = [row('On foot', e.walk), row('By car', e.drive)];
+    if (bus) {
+      rows.push(h('div.map__route-row', null, h('span.map__route-mode', { text: 'By bus' }), `${dist(bus.walkA + bus.walkB)} walking`));
+      for (const l of bus.legs) {
+        const line = this.app.world.transit.line(l.line);
+        const chip = h('span.map__linechip', { text: line.code, style: { background: `#${line.color.toString(16).padStart(6, '0')}` } });
+        rows.push(h('div.map__route-row.map__leg', null, chip, `${this.app.world.transit.stop(l.from).name} → ${this.app.world.transit.stop(l.to).name} (${l.stops} stops)`));
+      }
+    } else rows.push(h('div.map__route-row', null, h('span.map__route-mode', { text: 'By bus' }), 'No line goes there'));
+    this.routeInfo.replaceChildren(...rows);
   }
 
   private resizeCanvas(): void {
@@ -423,6 +505,86 @@ export class HubScreen extends Screen {
     this.hover.style.color = land ? dist.color : 'var(--info)';
   }
 
+  private drawBus(ctx: CanvasRenderingContext2D, w: number, hh: number, P: (x: number, z: number) => [number, number], label: (t: string, x: number, y: number, c: string) => void): void {
+    const tn = this.app.world.transit;
+    const sb = this.app.sandbox;
+    const show = this.showBus || this.placeCat === 'busStop';
+    const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+    if (show) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = this.scale > 1.2 ? 4 : 3;
+      ctx.globalAlpha = 0.85;
+      for (const l of tn.lines) {
+        ctx.strokeStyle = hex(l.color);
+        ctx.beginPath();
+        l.path.forEach(([x, z], i) => {
+          const [px, py] = P(x, z);
+          if (i) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+        });
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      for (const st of tn.stops) {
+        const [x, y] = P(st.x, st.z);
+        if (x < -10 || y < -10 || x > w + 10 || y > hh + 10) continue;
+        ctx.fillStyle = '#07060d';
+        ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 7, 7);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 5);
+        if (this.scale > 1.8) label(`${st.lines.map((i) => tn.line(i).code).join(' ')} ${st.name.split(' · ')[0]}`.toUpperCase(), x, y - 9, '#bfe9ff');
+      }
+      for (const b of sb?.bus.positions() ?? []) {
+        const [x, y] = P(b.x, b.z);
+        ctx.fillStyle = '#07060d';
+        ctx.fillRect(Math.round(x) - 4, Math.round(y) - 4, 9, 9);
+        ctx.fillStyle = hex(b.line.color);
+        ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 7, 7);
+      }
+      ctx.restore();
+    }
+    // The GPS bus route: thick coloured legs and dashed walks.
+    const plan = this.plan;
+    if (plan && this.app.session?.data.waypoint && sb) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      for (const leg of plan.legs) {
+        const l = tn.line(leg.line);
+        const i0 = l.stops.indexOf(leg.from);
+        const i1 = l.stops.indexOf(leg.to);
+        const a = l.stopIdx[i0];
+        let b = l.stopIdx[i1];
+        if (b <= a) b += l.path.length;
+        ctx.strokeStyle = hex(l.color);
+        ctx.beginPath();
+        for (let k = a; k <= b; k++) {
+          const [x, z] = l.path[k % l.path.length];
+          const [px, py] = P(x, z);
+          if (k === a) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      const wp = this.app.session.data.waypoint!;
+      const walk = (x0: number, z0: number, x1: number, z1: number) => {
+        const [ax, ay] = P(x0, z0);
+        const [bx, by] = P(x1, z1);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+      };
+      walk(sb.position.x, sb.position.z, plan.a.x, plan.a.z);
+      walk(plan.b.x, plan.b.z, wp.x, wp.z);
+      ctx.restore();
+    }
+  }
+
   /** Pins for the chosen category, and building names when you are zoomed right in. */
   private drawPlaces(ctx: CanvasRenderingContext2D, w: number, hh: number, P: (x: number, z: number) => [number, number]): void {
     this.refreshResults();
@@ -441,6 +603,7 @@ export class HubScreen extends Screen {
       ctx.fillStyle = color;
       ctx.fillText(text, Math.round(x), Math.round(y));
     };
+    this.drawBus(ctx, w, hh, P, label);
     // The picked place first so its name always wins.
     const pick = this.picked;
     if (pick) {

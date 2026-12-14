@@ -35,7 +35,7 @@ export interface DriverHost {
 /** Most a car can be moving and still be carjacked (m/s). */
 export const JACK_SPEED = 2.2;
 
-type Phase = 'foot' | 'enter' | 'drive' | 'exit';
+type Phase = 'foot' | 'enter' | 'drive' | 'exit' | 'walk' | 'ride';
 
 /** Owned vehicles kept in the world at once. */
 const MAX_OWNED = 3;
@@ -74,6 +74,12 @@ export class PlayerVehicle {
   private unlocked = new WeakSet<Vehicle>();
   /** The current entry is a carjacking. */
   private jacking = false;
+  /** A scripted walk to or from a door (boarding and leaving a bus or taxi). */
+  private walkT = 0;
+  private walkDur = 1;
+  private walkFrom = new THREE.Vector3();
+  private walkTo = new THREE.Vector3();
+  private walkDone: (() => void) | null = null;
 
   constructor(
     private app: App,
@@ -162,6 +168,79 @@ export class PlayerVehicle {
   }
   get inVehicle(): boolean {
     return this.phase !== 'foot';
+  }
+  /** Sitting in a bus or taxi someone else drives. */
+  get riding(): boolean {
+    return this.phase === 'ride' && !!this.car;
+  }
+  /** Walking to or from a door under script. */
+  get walking(): boolean {
+    return this.phase === 'walk';
+  }
+
+  /** Door point of a vehicle (where a person stands to use it). */
+  doorSpot(v: Vehicle, i: number, out = new THREE.Vector3()): THREE.Vector3 {
+    return this.doorPoint(v, i, out);
+  }
+
+  /** Walks from where the player stands to a door, then sits inside as a passenger. */
+  board(v: Vehicle, door: number, done?: () => void): void {
+    if (this.phase !== 'foot') return;
+    this.car = v;
+    this.phase = 'walk';
+    this.walkFrom.copy(this.host.pos);
+    this.doorPoint(v, door, this.walkTo);
+    this.walkDur = Math.max(0.5, Math.min(1.6, this.walkFrom.distanceTo(this.walkTo) / 3.2));
+    this.walkT = 0;
+    this.walkDone = () => {
+      this.host.setVisible(false);
+      this.phase = 'ride';
+      done?.();
+    };
+  }
+
+  /** Steps out of a passenger seat through a door and walks to `to`. */
+  alight(v: Vehicle, door: number, to: THREE.Vector3, done?: () => void): void {
+    if (!this.car) this.car = v;
+    this.phase = 'walk';
+    this.doorPoint(v, door, this.walkFrom);
+    this.host.pos.copy(this.walkFrom);
+    this.host.setVisible(true);
+    this.walkTo.copy(to);
+    this.walkDur = Math.max(0.6, Math.min(1.8, this.walkFrom.distanceTo(this.walkTo) / 3));
+    this.walkT = 0;
+    this.walkDone = () => {
+      this.phase = 'foot';
+      this.car = null;
+      done?.();
+    };
+  }
+
+  private updateWalk(dt: number): void {
+    this.walkT += dt;
+    const k = clamp(this.walkT / this.walkDur, 0, 1);
+    this.host.pos.lerpVectors(this.walkFrom, this.walkTo, k);
+    const dx = this.walkTo.x - this.walkFrom.x;
+    const dz = this.walkTo.z - this.walkFrom.z;
+    if (Math.hypot(dx, dz) > 0.01) this.host.heading = Math.atan2(dx, dz);
+    if (k >= 1) {
+      const f = this.walkDone;
+      this.walkDone = null;
+      f?.();
+    }
+  }
+
+  /** Thrown out of a bus or taxi (it blew up, sank, or the player was arrested). */
+  private ejectRide(): void {
+    const v = this.car;
+    this.walkDone = null;
+    if (v) {
+      const out = this.exitSpot(v);
+      this.host.pos.set(out.x, 0, out.z);
+    }
+    this.host.setVisible(true);
+    this.phase = 'foot';
+    this.car = null;
   }
 
   /** The player's car, if it is parked at the pump the player stands by. */
@@ -332,6 +411,10 @@ export class PlayerVehicle {
 
   /** Out of the car at once (blacked out). */
   forceOut(): void {
+    if (this.phase === 'ride' || this.phase === 'walk') {
+      this.ejectRide();
+      return;
+    }
     if (this.car && this.phase !== 'foot') {
       this.car.view?.openDoor(this.door, false);
       this.bail(false);
@@ -398,6 +481,15 @@ export class PlayerVehicle {
     this.hintTimer -= dt;
     const v = this.car;
     if (!v) return;
+    if (this.phase === 'walk') {
+      this.updateWalk(dt);
+      return;
+    }
+    if (this.phase === 'ride') {
+      if (!v.view || v.condition !== 'ok' || !this.sys.vehicles.includes(v)) this.ejectRide();
+      else this.host.pos.set(v.body.x, 0, v.body.z);
+      return;
+    }
     if (!v.view && this.phase !== 'drive') {
       this.phase = 'foot';
       this.car = null;

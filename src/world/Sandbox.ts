@@ -34,6 +34,8 @@ import { Interiors, type Shop } from './interiors/Interiors';
 import { clockText, type StockItem } from './interiors/shops';
 import { shopDialogue } from '@/data/dialogues';
 import { ShopScreen, type ShopEntry } from '@/ui/screens/ShopScreen';
+import { BusService } from './transit/BusService';
+import { TaxiService } from './transit/TaxiService';
 import { TrunkScreen } from '@/ui/screens/TrunkScreen';
 import { BAG_SLOTS, canStore, confiscate, transfer, trunkSlots } from '@/data/trunk';
 import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
@@ -98,6 +100,8 @@ export class Sandbox {
   /** Soft light that follows the player so narrow, shadowed streets stay readable. */
   private fill = new THREE.PointLight(0xffe2c4, 0, 16, 1.4);
   readonly drive: PlayerVehicle;
+  readonly bus: BusService;
+  readonly taxi: TaxiService;
   readonly gps: Gps;
   private cueCool = 0;
   private shakeAmt = 0;
@@ -260,6 +264,8 @@ export class Sandbox {
       },
     };
     pop.onSound = (kind, _at, vol) => app.audio.play(kind, { volume: vol, pitch: kind === 'scream' ? 0.85 + Math.random() * 0.5 : 0.8 + Math.random() * 0.4 });
+    this.bus = new BusService(app, session, app.world.transit, this.drive);
+    this.taxi = new TaxiService(app, session, this.drive);
     this.lock = new LockMinigame(app.layers.hud, app.audio);
     this.wheel = new WeaponWheel(app.layers.hud);
     this.gps = new Gps(app.world.roads);
@@ -315,7 +321,7 @@ export class Sandbox {
   }
 
   /** Nudges a point out of buildings/water so NPCs and props are reachable. */
-  private freeSpot(x: number, z: number): THREE.Vector3 {
+  freeSpot(x: number, z: number): THREE.Vector3 {
     const q = this.app.cityQuery;
     for (let r = 0; r < 30; r += 1.5)
       for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
@@ -604,6 +610,7 @@ export class Sandbox {
       return;
     }
     if (game.includes('reload') && !this.drive.inVehicle) this.combat.reload();
+    if (this.bus.onPress(game) || this.taxi.onPress(game)) return;
     if (this.drive.onPress(game)) return;
     if (this.drive.inVehicle) return;
     if (game.includes('sprint') && c.toggleSprint) this.sprintToggle = !this.sprintToggle;
@@ -694,6 +701,8 @@ export class Sandbox {
     }
     if (!moving && this.combat.aimYaw !== null) this.heading = angleLerp(this.heading, this.combat.aimYaw, damp(20, dt));
     this.drive.update(dt);
+    this.bus.update(dt, app.rig.target, s.data.clock % 1440);
+    this.taxi.update(dt, app.rig.target);
     this.drive.footCollide(dt);
     this.combat.update(dt);
     this.destruction.update(dt);
@@ -710,7 +719,7 @@ export class Sandbox {
       this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
       this.player.root.rotation.set(0, this.heading, 0);
       if (this.player.pose === 'ride') this.player.pose = 'none';
-      this.player.update(dt, this.drive.phase === 'enter' ? 1 : this.speed / 4.6);
+      this.player.update(dt, this.drive.phase === 'enter' || this.drive.walking ? 1 : this.speed / 4.6);
     }
 
     // NPCs idle and turn towards the player when close.
@@ -1004,7 +1013,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1414,6 +1423,8 @@ export class Sandbox {
     pop.hooks = {};
     pop.onSound = null;
     pop.player = null;
+    this.bus.dispose();
+    this.taxi.dispose();
     this.drive.dispose();
     this.app.rig.shake.set(0, 0);
     this.prompt.destroy();

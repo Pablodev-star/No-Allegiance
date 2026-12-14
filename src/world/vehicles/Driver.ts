@@ -19,6 +19,8 @@ export interface Destination {
   z: number;
   /** Final parking pose, if the trip ends in a space. */
   park?: { x: number; z: number; yaw: number };
+  /** Finish in this exact lane (so a stop is on the kerb side). */
+  lane?: number;
 }
 
 const isLane = (p: Lane | Connector): p is Lane => (p as Lane).seg !== undefined;
@@ -77,7 +79,7 @@ export class Driver {
   /** Plans a trip; falls back to cruising if there is no route. */
   goTo(v: Vehicle, d: Destination): boolean {
     const b = v.body;
-    const r = this.net.routeDrive(b.x, b.z, d.x, d.z, Math.sin(b.yaw), Math.cos(b.yaw));
+    const r = this.net.routeDrive(b.x, b.z, d.x, d.z, Math.sin(b.yaw), Math.cos(b.yaw), d.lane ?? -1);
     this.dest = d;
     if (!r || !r.steps.length) {
       this.state = 'lost';
@@ -257,7 +259,8 @@ export class Driver {
     for (let i = 0; i < (this.reckless ? 0 : Math.min(3, this.pieces.length)); i++) {
       const p = this.pieces[i].path;
       if (i > 0) dLeft += this.pieces[i].s1;
-      if (!isLane(p) || p.to < 0) continue;
+      // A trip that ends part-way along a lane never reaches that lane's junction.
+      if (!isLane(p) || p.to < 0 || this.pieces[i].s1 < p.len - 1) continue;
       const next = this.pieces[i + 1]?.path as Connector | undefined;
       const dist = i === 0 ? pc.s1 - this.s : dLeft;
       if (dist > 60) break;
@@ -287,6 +290,8 @@ export class Driver {
       if (i === 0 && ctl.control !== 'stop') this.stopped = false;
       break;
     }
+    // The end of the trip is a wall to ease up to, so the car settles rather than brakes late.
+    if (this.dest && this.state === 'drive' && this.pieces.length === 1 && !this.dest.park) stopAt = Math.min(stopAt, Math.max(0.01, pc.s1 - this.s + 0.9));
     if (lane === null) {
       this.stopped = false;
       this.stopWait = 0;
