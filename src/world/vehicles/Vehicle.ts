@@ -54,6 +54,8 @@ export class Vehicle {
   trunk: ItemStack[] = [];
   /** Bumped whenever the trunk changes, so the view knows to redraw its load. */
   trunkRev = 0;
+  /** Run by a transit service (bus, taxi): the traffic system leaves it alone. */
+  service = false;
   /** Resident who owns the car, or −1. */
   owner = -1;
   /** Parking space it was spawned on (−1 once it has moved away). */

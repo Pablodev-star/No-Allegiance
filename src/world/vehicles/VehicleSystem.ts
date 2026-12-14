@@ -380,7 +380,7 @@ export class VehicleSystem {
     for (const v of [...this.vehicles]) {
       const d = Math.hypot(v.body.x - focus.x, v.body.z - focus.z);
       if (d < (v.parked ? DESPAWN_R : 165) || v.playerOwned || v === this.player) continue;
-      if (v.tractor) continue;
+      if (v.tractor || v.service) continue;
       if (v.spot >= 0 && this.spotVehicle.get(v.spot) === v && v.parked) this.stow(v);
       else if (v.owner < 0 || v.condition !== 'ok') this.remove(v);
     }

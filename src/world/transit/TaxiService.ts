@@ -91,6 +91,7 @@ export class TaxiService {
     const spec = VEHICLE_BY_ID.cab;
     const v = new Vehicle(spec, { primary: spec.palette[0], secondary: spec.palette[0] }, s0.x, s0.z, Math.atan2(s0.tx, s0.tz), 0.8);
     v.occupant = 'ai';
+    v.service = true;
     v.engineOn = true;
     v.body.vx = s0.tx * lane.speed * 0.5;
     v.body.vz = s0.tz * lane.speed * 0.5;

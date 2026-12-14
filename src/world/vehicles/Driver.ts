@@ -201,7 +201,7 @@ export class Driver {
       if (!pc) return c;
     }
     // End of the trip.
-    if (this.pieces.length === 1 && this.dest && this.state === 'drive' && this.s >= pc.s1 - 1.5) {
+    if (this.pieces.length === 1 && this.dest && this.state === 'drive' && (this.s >= pc.s1 - 1.5 || (speed < 0.4 && this.s >= pc.s1 - 4))) {
       if (this.dest.park) {
         this.state = 'park';
         this.parkT = 0;

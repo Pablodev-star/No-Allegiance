@@ -291,6 +291,7 @@ export class BusService {
     v.occupant = 'ai';
     v.engineOn = true;
     v.owner = -1;
+    v.service = true;
     sys.add(v);
     let rear: Vehicle | null = null;
     if (art) {
@@ -298,6 +299,7 @@ export class BusService {
       const hz = spec.hitch ?? -spec.length / 2;
       const kp = rs.kingpin ?? rs.length / 2 - 0.8;
       rear = new Vehicle(rs, paint, stop.px + Math.sin(stop.yaw) * (hz - kp), stop.pz + Math.cos(stop.yaw) * (hz - kp), stop.yaw, 0);
+      rear.service = true;
       rear.tractor = v;
       v.trailer = rear;
       sys.add(rear);
@@ -329,6 +331,12 @@ export class BusService {
     if (!sys.vehicles.includes(b.v) || b.v.condition !== 'ok') {
       this.buses.splice(this.buses.indexOf(b), 1);
       if (this.ridden === b) this.hideBar(), (this.ridden = null);
+      return;
+    }
+    // Far from the player and not carrying them: gone.
+    if (!b.player && Math.hypot(b.v.body.x - focus.x, b.v.body.z - focus.z) > 420) {
+      this.buses.splice(this.buses.indexOf(b), 1);
+      sys.remove(b.v);
       return;
     }
     if (b.state === 'run') {
