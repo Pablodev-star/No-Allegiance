@@ -62,13 +62,15 @@ src/
 │   ├── police/Police.ts Police units by star level: routing, pursuit, roadblocks, officers on foot, arrests
 │   ├── interiors/       shops.ts (what each place sells, hours, shifts) and Interiors.ts (walk-in shops at runtime)
 │   ├── Destruction.ts   Knocked-down props and fences, their debris and their return
+│   ├── air/             Aircraft: catalogue and models (aircraft.ts), arcade flight (flight.ts), AirSystem (parked craft, boarding, police helicopter)
+│   ├── missions/        The story at runtime: MissionRunner, steps.ts, places.ts, Stealth.ts and the pocket levels (prison, vault)
 │   ├── PlayerVehicle.ts Entering, stealing, driving and leaving vehicles; crashes and explosions for the player
 │   ├── Gps.ts           Route planning, progress, call-outs and travel estimates
 │   ├── weather.ts       Hour-to-hour weather changes
 │   ├── GameSession.ts   One playthrough: plain JSON data + typed events
 │   ├── SaveSystem.ts    Slot saves with an index for fast menus
-│   └── Sandbox.ts       The player on foot, the camera, interactions, the prologue mission, GPS, refuelling, crime and shopping
-├── data/                Content as data: appearance options, dialogues, items, missions, tutorials
+│   └── Sandbox.ts       The player on foot, the camera, interactions, GPS, refuelling, crime and shopping; hosts the MissionRunner
+├── data/                Content as data: appearance options, dialogues, story, missions, businesses, items, tutorials
 ├── ui/
 │   ├── core/            dom.ts (hyperscript), Screen, ScreenManager, Focus (spatial navigation)
 │   ├── components/      Buttons, selectors, sliders, toggles, tabs, hint bars, icons, logo
@@ -163,6 +165,14 @@ Bikes are ordinary vehicles with `cls: 'moto'` and `track: 0`, so `wheels.ts` gi
 
 ### Touch
 `src/ui/hud/TouchControls.ts` overlays a stick, buttons and pedals. It feeds `Input` as gamepad buttons (`virtualButton`) and axes (`input.touch`), so every system treats it as a pad; the `touch` device switches hints and aiming.
+
+### Story and missions
+
+- **Missions are data.** `src/data/missions.ts` lists chapters and missions; each mission is a list of `StepDef`s (goto, talk, call, car, chase, race, rob, burgle, fight, collect, fly, prison, heist, fade and more). Dialogue lives in `src/data/story.ts`. Places are named in `src/world/missions/places.ts` and resolved against the generated city by kind and sign, so the story survives map changes.
+- **`MissionRunner`** shows start markers for the missions you can take, rings for phone missions, runs the active mission's `Step` objects (`steps.ts`), publishes the objective to the HUD, takes checkpoint snapshots (cars, cast, position) and handles fail, retry and give up. Missions are never saved half-way: saving is blocked while one runs and loading clears it.
+- Steps reuse the game's systems: chases and races drive the ordinary `Driver`, robberies and burglaries listen for `crime:robbed` / `crime:burgled` on the session bus, flights use `AirSystem.stage`. Improving those systems improves the missions.
+- **Pocket levels.** The prison and the vault are built out at sea, away from the city, from `StealthArea` (`Stealth.ts`): walls with door gaps, doors, hiding spots, guards with patrols, vision cones and a suspicion meter, and sweeping cameras. While a level is active the sandbox moves the player with the level's own collision.
+- **Economy.** `src/data/businesses.ts` holds the properties and the daily payout rule; `MissionRunner` pays out, and the phone's Property app buys. Respect and ranks come from finished missions.
 
 ### GPS
 

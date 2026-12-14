@@ -68,7 +68,7 @@ Moved on: cover, lock-on, car alarms, robbing pedestrians, garages, radio statio
 - [x] A new animated shop screen with 3D previews and stats, and a car lot that sells vehicles
 - [x] Motorcycles: three bikes with lean, NPC riders, parked bikes, theft and new mount and dismount animations
 
-## Phase 4.6: Getting around, workshops and phones ✅ (current)
+## Phase 4.6: Getting around, workshops and phones ✅
 
 - [x] Touch controls, responsive menus and a better gamepad
 - [x] Trunk storage with visible cargo
@@ -78,18 +78,26 @@ Moved on: cover, lock-on, car alarms, robbing pedestrians, garages, radio statio
 - [x] Workshops: repair, paint, engine, exhaust, wheels, brakes, performance changes, pops and flames
 - [x] Buildings that blocked roads moved; bots honk; loading a save clears world changes
 
-## Phase 5: Missions, economy, progression and saves
+## Phase 5: The story ✅ (current)
 
-- A story campaign across the three families, with branching allegiances
-- Side jobs, contacts and phone-driven missions
-- Economy: income, businesses, properties, shops and clothing stores
-- Skills and progression, achievements, extended save data and migrations
+- [x] A new six-chapter story with main missions and side jobs, free roam between them
+- [x] Mission framework: data-driven steps, checkpoints, fail and retry, phone calls, chapter cards
+- [x] Prison break by stealth in a modelled prison; a stealth bank vault heist
+- [x] Chases, races, flying missions, robberies, burglaries and fights inside the story
+- [x] Businesses with daily income, respect and street rank, Jobs and Property apps
+- [x] Aircraft: seven planes and a police helicopter, arcade flight, doors and gear
+- [x] Police: delayed reports, distant units, harder escapes, door-aware officers
+- [x] Fixes: bus doors, taxi map and taxi time limits
+
+Moved on: branching allegiances between the three families, clothing stores, skills and achievements. These come in Phase 6.
 
 ## Phase 6: Expansion and polish
 
 - Seamless interiors for the remaining buildings (shops, diners and bars got theirs in Phase 4, homes and banks in Phase 4.5)
 - Large sites on their reserved plots: Solmera International Airport and St. Agnes Medical Center
-- Boarding and driving the moored boats, and planes at Cutter Field
+- Boarding and driving the moored boats
+- Branching allegiances, clothing stores, skills and achievements
+- Deeper robberies, races and stealth (the story's missions pick these up as they are)
 - Full controller support and remapping, UI prompts per device
 - Performance pass: instancing, culling, worker offloading
 - Content expansion, balancing, juice and effects

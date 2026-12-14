@@ -2,6 +2,30 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — Phase 5: The story
+
+### Added
+- A brand new story in six chapters, from a prologue to the endgame: arrive in Solmera Bay, work for Dez Okafor's garage, get scammed, rob, race and fly for Nina Voss and Kiki Lau, go to prison, plan the Bluefin bank job with Augusto Ortega and find out who you can trust. Each chapter opens with its own title card.
+- Main missions that move the story on and side jobs (export cars, a bail skipper, night races, a harbour sprint, a school run and pizza deliveries) that unlock as you meet people. Between missions you are free to roam; yellow markers show who has work, and some jobs only start at certain hours or with a phone call.
+- Mission types built from reusable steps: drive somewhere, talk, take a call, steal or collect a car, chase and ram a car off the road, race rivals through gates, hold up a shop, burgle a house, collect an item, fight a crew, lose the police, fly through rings and land, pay, and full-screen story cards. Later work on robberies, races and stealth will improve these missions without rewriting them.
+- Checkpoints, fail reasons and Retry / Give up. Saving is paused while a mission runs. Story cars and characters are kept in the world while a mission needs them.
+- Prison: arrested by the story, you wake up in a modelled cell block on Gull Island at 1:40 a.m. with no belongings. Escape by stealth through the cell block, laundry, offices and loading bay: guard patrols with vision cones and a detection meter, a security camera, lockers to hide in, a guard to pickpocket, a vent and a keycard. You can't leave until you are out; getting seen sends you back to the last checkpoint. Your property bag is waiting outside.
+- The Bluefin vault: pick the alley door at night and get through the service corridor, security office (loop the cameras), lobby and vault corridor to the vault without being seen. Grab the cash carts and the deposit box, then get away from a four-star alert.
+- Businesses: seven properties go on sale as the story reaches them. Each pays its takings every morning at 6:00.
+- Street rank: missions earn respect and a rank, from Nobody to Legend of the Bay.
+- Phone apps: Jobs (what you can do now, with a map waypoint), Property (buy and find businesses) and a new Bank page with your rank, respect and income. Contacts appear as you meet people.
+- Aircraft: a biplane, a light four-seater, a seaplane, a private jet, a twin-engine airliner, a heavy cargo jet and a fighter, plus a police helicopter that joins high-star pursuits. Arcade flight with take-off, landing, stalls, splashes and crashes; animated doors and landing gear. The smaller planes are at Cutter Field and the marina; the airliners and the fighter wait for the international airport. Stealing an aircraft brings a lot of stars.
+
+### Changed
+- The old prologue was removed; you start with less money and without a gun.
+- The police take longer: people need 5 to 10 seconds to call a crime in, and units arrive from further away, but they chase harder and the escape clock is slower. You need to stay out of sight longer or hide better.
+- The journal lists the story by chapter, with locked chapters hidden, and every step of a mission.
+
+### Fixed
+- The police no longer give up on you after a mansion burglary: officers on foot use doors instead of walking into walls.
+- Bus doors open and close at stops instead of staying open.
+- The taxi destination map is no longer empty, and taxis leave if you don't get in or pick a destination in time.
+
 ## [0.4.6] — Phase 4.6: Getting around, workshops and phones
 
 ### Added
