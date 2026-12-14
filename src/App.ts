@@ -310,6 +310,10 @@ export class App {
     this.sandbox?.dispose();
     this.sandbox = null;
     this.session = null;
+    // Nothing the last run did to the world may leak into the next one:
+    // wrecks, police cars, stolen cars and the people left behind all go.
+    this.world.vehicles.reset();
+    this.world.population.reset();
     this.tutorial?.stop();
     this.hud?.unbind();
     this.notify?.clear();
