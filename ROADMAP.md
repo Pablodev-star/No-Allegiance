@@ -59,7 +59,7 @@ Radio stations, garages and the character animation work (run, jump, climb, fall
 
 Moved on: cover, lock-on, car alarms, robbing pedestrians, garages, radio stations, the new character animations (run, jump, climb, ragdoll-lite), the three families and heists. These come in Phase 5 alongside the story, (shop robbery, buying vehicles and the shop UI arrived in Phase 4.5).
 
-## Phase 4.5: Heists and two wheels ✅ (current)
+## Phase 4.5: Heists and two wheels ✅
 
 - [x] Furnished interiors for every home, varied by kind, size and district
 - [x] Bank interiors, each different: lobby, teller counter, corridors, office, vault, cameras and guards
@@ -67,6 +67,16 @@ Moved on: cover, lock-on, car alarms, robbing pedestrians, garages, radio statio
 - [x] Armed robbery of shops and banks, always reported
 - [x] A new animated shop screen with 3D previews and stats, and a car lot that sells vehicles
 - [x] Motorcycles: three bikes with lean, NPC riders, parked bikes, theft and new mount and dismount animations
+
+## Phase 4.6: Getting around, workshops and phones ✅ (current)
+
+- [x] Touch controls, responsive menus and a better gamepad
+- [x] Trunk storage with visible cargo
+- [x] Buses: two models, lines, stops, timetables, GPS by bus, boarding and riding
+- [x] Taxi from the phone with a map destination and price
+- [x] Map search by kind of place, wider zoom, building names
+- [x] Workshops: repair, paint, engine, exhaust, wheels, brakes, performance changes, pops and flames
+- [x] Buildings that blocked roads moved; bots honk; loading a save clears world changes
 
 ## Phase 5: Missions, economy, progression and saves
 

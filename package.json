@@ -1,7 +1,7 @@
 {
   "name": "no-allegiance",
   "private": true,
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "An isometric, pixel-art, open-world crime sandbox built in real 3D.",
   "type": "module",
   "scripts": {
