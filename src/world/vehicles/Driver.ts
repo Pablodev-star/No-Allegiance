@@ -37,6 +37,9 @@ export class Driver {
   private stopWait = 0;
   private stopped = false;
   private hornCool = 0;
+  /** Honk queued after a cut-off: [delay, length] in seconds. */
+  private hornT: [number, number] | null = null;
+  private prevGap = Infinity;
   /** Gentle or keen: scales cruising speed and gaps. */
   readonly temper: number;
   dest: Destination | null = null;
@@ -149,6 +152,15 @@ export class Driver {
     const c: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
     this.hornCool = Math.max(0, this.hornCool - dt);
     v.horn = false;
+    if (this.hornT) {
+      this.hornT[0] -= dt;
+      if (this.hornT[0] <= 0) {
+        v.horn = v.condition === 'ok';
+        this.hornT[1] += this.hornT[0];
+        this.hornT[0] = 0;
+        if (this.hornT[1] <= 0) this.hornT = null;
+      }
+    }
     if (this.state === 'arrived') {
       c.brake = 1;
       c.handbrake = true;
@@ -349,6 +361,13 @@ export class Driver {
     if (gap < 0.8 && speed < 1) acc = -9;
     if (acc > 0.05) c.throttle = clamp(0.2 + acc / aMax, 0, 1);
     else if (acc < -0.25) c.brake = clamp(-acc / 7, 0.1, 1);
+    // Someone pulled out right in front and we had to stand on the brakes (a
+    // lead car that was always there, a light or a queue doesn't count): honk.
+    if (!this.hornT && this.hornCool <= 0 && !this.reckless && speed > 6 && acc < -5 && stopAt > gap && gap < 24 && this.prevGap > gap + 8 && speed - leadV > 5) {
+      this.hornT = [0.2 + Math.random() * 0.35, 0.45 + Math.random() * 0.5];
+      this.hornCool = 7;
+    }
+    this.prevGap = gap;
     if (speed < 0.3 && acc <= 0.05) c.brake = 1;
     // Turn signals for the next junction turn.
     v.indicator = 0;
