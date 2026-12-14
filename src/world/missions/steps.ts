@@ -11,7 +11,7 @@ import { angleLerp, formatMoney } from '@/core/math';
 import { VEHICLE_BY_ID, vehicleName } from '@/world/vehicles/catalog';
 import { Vehicle } from '@/world/vehicles/Vehicle';
 import { Driver } from '@/world/vehicles/Driver';
-import { pointAt } from '@/world/roads/RoadNet';
+import { pointAt, project, type RoadNet } from '@/world/roads/RoadNet';
 import type { Actor } from '@/world/people/Population';
 import type { Craft } from '@/world/air/AirSystem';
 import { aircraftName } from '@/world/air/aircraft';
@@ -382,15 +382,21 @@ const THUG_LOOK = (rand: () => number): Appearance => ({ ...randomAppearance(ran
 class FightStep extends Step {
   private thugs: Actor[] = [];
   private at!: THREE.Vector3;
+  private killed = 0;
+  private counted = new Set<Actor>();
   override start(): void {
     const d = this.def as Extract<StepDef, { kind: 'fight' }>;
-    const pop = this.c.app.world.population;
     this.at = this.c.footSpot(d.at);
-    for (let i = 0; i < d.count; i++) {
-      const a0 = (i / d.count) * Math.PI * 2;
+  }
+  /** Thugs only exist near the player (the crowd retires anyone far away), so they turn up as you arrive. */
+  private spawn(n: number): void {
+    const d = this.def as Extract<StepDef, { kind: 'fight' }>;
+    const pop = this.c.app.world.population;
+    for (let i = 0; i < n; i++) {
+      const a0 = (i / Math.max(1, n)) * Math.PI * 2 + Math.random() * 0.4;
       const p = this.c.sb.freeSpot(this.at.x + Math.sin(a0) * 6, this.at.z + Math.cos(a0) * 6);
       const a = pop.spawnPerson(p.x, p.z, 'stroller', THUG_LOOK(Math.random));
-      a.weapon = i % 2 === 0 || !d.weapon ? null : d.weapon;
+      a.weapon = (this.thugs.length + i) % 2 === 0 || !d.weapon ? null : d.weapon;
       if (a.weapon) a.model.hold(weaponMesh(a.weapon));
       a.maxHp = a.hp = 95;
       a.brave = 1;
@@ -440,7 +446,21 @@ class FightStep extends Step {
     return this.thugs.filter((a) => a.mood !== 'dead' && all.has(a));
   }
   update(): StepResult {
-    return this.alive().length === 0 ? 'done' : null;
+    const d = this.def as Extract<StepDef, { kind: 'fight' }>;
+    const pop = this.c.app.world.population;
+    const all = new Set(pop.all());
+    for (const a of this.thugs) {
+      if (a.mood === 'dead' && !this.counted.has(a)) {
+        this.counted.add(a);
+        this.killed++;
+      }
+    }
+    // Drop anyone the crowd let go of (too far away) without being beaten.
+    this.thugs = this.thugs.filter((a) => all.has(a) && a.mood !== 'dead');
+    if (this.killed >= d.count) return 'done';
+    const need = d.count - this.killed - this.thugs.length;
+    if (need > 0 && dist(this.c.sb.position, this.at) < 70) this.spawn(need);
+    return null;
   }
   override objective(): ObjectiveView {
     const left = this.alive();
@@ -450,7 +470,8 @@ class FightStep extends Step {
       x += a.pos.x / left.length;
       z += a.pos.z / left.length;
     }
-    return { text: this.def.text ?? 'Take them out', target: left.length ? { x, z } : undefined, extra: `${left.length} left` };
+    const d = this.def as Extract<StepDef, { kind: 'fight' }>;
+    return { text: this.def.text ?? 'Take them out', target: left.length ? { x, z } : { x: this.at.x, z: this.at.z }, extra: `${d.count - this.killed} left` };
   }
   override dispose(): void {
     const pop = this.c.app.world.population;
@@ -518,6 +539,7 @@ class ChaseStep extends Step {
   private far = 0;
   private stuck = 0;
   private stopped = false;
+  private replan = 0;
   private goals: { x: number; z: number }[] = [];
   override start(): void {
     const d = this.def as Extract<StepDef, { kind: 'chase' }>;
@@ -552,7 +574,11 @@ class ChaseStep extends Step {
     if (esc && dist(v.body, this.goals[0]) < 28) return { fail: `${who} got away.` };
     this.far = dd > (d.lose ?? 250) ? this.far + dt : 0;
     if (this.far > 4) return { fail: `${who} got away.` };
-    if (this.drv.state === 'arrived' || this.drv.state === 'lost') this.next();
+    this.replan -= dt;
+    if ((this.drv.state === 'arrived' || this.drv.state === 'lost') && this.replan <= 0) {
+      this.replan = 1.2;
+      this.next();
+    }
     // Keep the getaway fast but catchable.
     this.drv.boost = dd > 90 ? 1.05 : 1.32;
     this.stuck = v.speed < 1.5 && dd < 18 ? this.stuck + dt : 0;
@@ -586,7 +612,7 @@ class ChaseStep extends Step {
 class RaceStep extends Step {
   private gates: { x: number; z: number; yaw: number }[] = [];
   private rings: THREE.Mesh[] = [];
-  private rivals: { v: Vehicle; d: Driver; gate: number; done: boolean }[] = [];
+  private rivals: { v: Vehicle; d: Driver; gate: number; done: boolean; replan: number }[] = [];
   private gate = 0;
   private phase: 'grid' | 'count' | 'race' = 'grid';
   private t = 0;
@@ -595,6 +621,7 @@ class RaceStep extends Step {
   private ringMat = new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.85 });
   private ringDim = new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.25 });
   private grid!: { x: number; z: number; yaw: number };
+  private gridLane: ReturnType<RoadNet['nearestLane']> = null;
   override start(): void {
     const d = this.def as Extract<StepDef, { kind: 'race' }>;
     const roads = this.c.app.world.roads;
@@ -614,8 +641,34 @@ class RaceStep extends Step {
       this.c.sb.group.add(m);
       this.rings.push(m);
     }
+    // The grid is on the road nearest the race car (it may be waiting in a car park).
     const car = d.car ? this.c.cars.get(d.car) : null;
-    this.grid = car ? { x: car.body.x, z: car.body.z, yaw: car.body.yaw } : { ...this.gates[0] };
+    const base = car ? car.body : this.gates[0];
+    // Pick the side of the road that heads towards the first gate.
+    const g0 = this.gates[0];
+    const hl = Math.hypot(g0.x - base.x, g0.z - base.z) || 1;
+    const hx = (g0.x - base.x) / hl;
+    const hz = (g0.z - base.z) / hl;
+    let n = roads.nearestLane(base.x, base.z, 150, hx, hz);
+    if (n) {
+      // The nearest lane may run the wrong way: use the same road's lane that runs towards the gate.
+      const t = pointAt(n.lane, n.s);
+      if (t.tx * hx + t.tz * hz < 0) {
+        for (const l of roads.lanesOf(n.lane.seg)) {
+          const pr = project(l, base.x, base.z);
+          const q = pointAt(l, pr.s);
+          if (q.tx * hx + q.tz * hz > 0) {
+            n = { lane: l, s: pr.s, d: pr.d };
+            break;
+          }
+        }
+      }
+    }
+    this.gridLane = n;
+    if (n) {
+      const q = pointAt(n.lane, Math.max(0, Math.min(n.lane.len - 30, n.s)));
+      this.grid = { x: q.x, z: q.z, yaw: Math.atan2(q.tx, q.tz) };
+    } else this.grid = { ...this.gates[0] };
   }
   private progress(gate: number, x: number, z: number): number {
     const g = this.gates[Math.min(gate, this.gates.length - 1)];
@@ -626,7 +679,9 @@ class RaceStep extends Step {
     const roads = this.c.app.world.roads;
     const sys = this.c.app.world.vehicles;
     const pc = this.c.sb.drive.car!;
-    const n = roads.nearestLane(pc.body.x, pc.body.z, 40, Math.sin(pc.body.yaw), Math.cos(pc.body.yaw));
+    // Rivals line up ahead on the grid's side of the road: you start at the back.
+    const gl = this.gridLane;
+    const n = gl ? { lane: gl.lane, s: project(gl.lane, pc.body.x, pc.body.z).s } : roads.nearestLane(pc.body.x, pc.body.z, 40);
     for (let i = 0; i < d.rivals; i++) {
       const id = d.rivalCars?.[i % (d.rivalCars.length || 1)] ?? 'ryu';
       let at: { x: number; z: number; yaw: number };
@@ -635,7 +690,7 @@ class RaceStep extends Step {
         at = { x: q.x, z: q.z, yaw: Math.atan2(q.tx, q.tz) };
       } else at = { x: pc.body.x + Math.sin(pc.body.yaw) * (9 + i * 9), z: pc.body.z + Math.cos(pc.body.yaw) * (9 + i * 9), yaw: pc.body.yaw };
       for (const o of sys.near(at.x, at.z, 4)) if (!o.playerOwned && !o.mission && o !== pc) sys.remove(o);
-      const v = this.c.spawnCar(id, { x: at.x, z: at.z, yaw: at.yaw }, undefined, false);
+      const v = this.c.spawnCar(id, { x: at.x, z: at.z, yaw: at.yaw }, undefined, 'exact');
       v.body.yaw = at.yaw;
       v.occupant = 'ai';
       v.engineOn = true;
@@ -643,7 +698,7 @@ class RaceStep extends Step {
       const drv = new Driver(roads, Math.random);
       drv.reckless = true;
       drv.boost = 1.3;
-      this.rivals.push({ v, d: drv, gate: 0, done: false });
+      this.rivals.push({ v, d: drv, gate: 0, done: false, replan: 0 });
     }
     this.phase = 'count';
     this.t = 3.2;
@@ -710,7 +765,10 @@ class RaceStep extends Step {
           continue;
         }
         r.d.goTo(r.v, this.gates[r.gate]);
-      } else if (r.d.state === 'lost') r.d.goTo(r.v, rg);
+      } else if (r.d.state === 'lost' && (r.replan -= dt) <= 0) {
+        r.replan = 1;
+        r.d.goTo(r.v, rg);
+      }
       // Rubber band: rivals push harder when behind, ease off when well ahead.
       const theirs = this.progress(r.gate, r.v.body.x, r.v.body.z);
       r.d.boost = theirs < me - 60 ? 1.5 : theirs > me + 120 ? 1.08 : 1.3;
@@ -1022,8 +1080,13 @@ abstract class LevelStep extends Step {
     }
   }
 
+  /** Where the player is put back if the mission ends while they are still inside. */
+  protected abstract bailOut(): void;
+
   override dispose(): void {
+    const inside = !!this.level;
     this.teardown();
+    if (inside) this.bailOut();
   }
 }
 
@@ -1046,6 +1109,11 @@ class PrisonStep extends LevelStep {
     setTimeout(() => {
       if (this.level) this.c.sb.openDialogue('c3_cell');
     }, 3200);
+  }
+  protected bailOut(): void {
+    const at = this.c.footSpot({ x: 470, z: -150 });
+    this.c.sb.teleport(at.x, at.z);
+    this.c.sb.returnStash();
   }
   protected exit(): void {
     const c = this.c;
@@ -1105,6 +1173,9 @@ class HeistStep extends LevelStep {
   override update(dt: number): StepResult {
     if (this.phase === 'approach') return null;
     return super.update(dt);
+  }
+  protected bailOut(): void {
+    this.c.sb.teleport(this.door.x, this.door.z);
   }
   protected exit(): void {
     const c = this.c;
