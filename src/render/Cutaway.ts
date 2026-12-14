@@ -15,6 +15,8 @@ export const CUTAWAY = {
   uRoomA: { value: new THREE.Vector4() },
   /** Room cut: half width, half depth, wall cut height, roof line (0 = off). */
   uRoomB: { value: new THREE.Vector4() },
+  /** Room cut: how far past the walls it reaches (eaves), and extra reach out front (porticos). */
+  uRoomC: { value: new THREE.Vector4(0.14, 0, 0, 0) },
 };
 
 const VERT_PARS = /* glsl */ `
@@ -39,6 +41,7 @@ varying vec3 vCutView;
 varying vec3 vCutWorld;
 uniform vec4 uRoomA;
 uniform vec4 uRoomB;
+uniform vec4 uRoomC;
 uniform vec2 uCutCenter;
 uniform float uCutDepth;
 uniform float uCutRadius;
@@ -56,9 +59,10 @@ if (uRoomB.x > 0.0 && vCutWorld.y > uRoomB.z) {
   float rlx = rd.x * uRoomA.z - rd.y * uRoomA.w;
   float rlz = rd.x * uRoomA.w + rd.y * uRoomA.z;
   float ex = abs(rlx) - uRoomB.x;
-  float ez = abs(rlz) - uRoomB.y;
+  float ezw = abs(rlz) - uRoomB.y;
+  float ez = rlz > 0.0 ? ezw - uRoomC.y : ezw;
   // The shell (walls, roof, what sits on it) goes; what stands inside stays.
-  if (ex < 0.14 && ez < 0.14 && (ex > -0.4 || ez > -0.4 || vCutWorld.y > uRoomB.w)) discard;
+  if (ex < uRoomC.x && ez < uRoomC.x && (ex > -0.4 || ezw > -0.4 || vCutWorld.y > uRoomB.w)) discard;
 }
 if (uCutRadius > 0.0 && vCutWorld.y > uCutMinY && vCutView.z > uCutDepth) {
   float cutD = length(vCutView.xy - uCutCenter) / uCutRadius;
@@ -109,9 +113,10 @@ export function disableCutaway(): void {
 }
 
 /** Opens up one building (box in world space) so its interior shows. */
-export function setRoomCut(x: number, z: number, rot: number, hw: number, hd: number, cutY: number, roofY: number): void {
+export function setRoomCut(x: number, z: number, rot: number, hw: number, hd: number, cutY: number, roofY: number, pad = 0.14, front = 0): void {
   CUTAWAY.uRoomA.value.set(x, z, Math.cos(rot), Math.sin(rot));
   CUTAWAY.uRoomB.value.set(hw, hd, cutY, roofY);
+  CUTAWAY.uRoomC.value.set(pad, front, 0, 0);
 }
 
 export function clearRoomCut(): void {

@@ -5,6 +5,9 @@ import { makeGlowTexture } from '../Textures';
 import { LIGHT_SLOTS, LK } from './VBuilder';
 import { modelGeo, type WheelSlot } from './VehicleModel';
 import type { VehicleSpec } from '@/world/vehicles/catalog';
+import { CharacterModel } from '../CharacterModel';
+import type { Appearance } from '@/data/appearance';
+import { riderSeat } from './MotoModel';
 
 export type LightName = keyof typeof LK;
 
@@ -99,6 +102,9 @@ export class VehicleView {
   /** Per-wheel suspension offset (m) from the rest position, and steer angle. */
   wheelY: number[];
   steer = 0;
+  readonly bike: boolean;
+  /** The person on a bike ridden by traffic. */
+  rider: CharacterModel | null = null;
 
   constructor(
     readonly spec: VehicleSpec,
@@ -147,7 +153,9 @@ export class VehicleView {
     this.wheelY = g.wheels.map(() => 0);
     this.wheelMesh = new THREE.InstancedMesh(g.wheel, this.mat, g.wheels.length);
     this.wheelMesh.frustumCulled = false;
-    this.root.add(this.wheelMesh);
+    // A bike's wheels lean with it (the chassis rolls about the contact line).
+    this.bike = spec.cls === 'moto';
+    (this.bike ? this.chassis : this.root).add(this.wheelMesh);
     for (const b of g.beams) {
       const beam = new THREE.Mesh(BEAM_GEO, BEAM_MAT());
       beam.position.set(b.x * 0.6, 0.12, b.z);
@@ -163,6 +171,24 @@ export class VehicleView {
       }
     });
     this.updateWheels(0);
+  }
+
+  /** Puts someone on the saddle (or takes them off). */
+  setRider(a: Appearance | null): void {
+    if (this.rider) {
+      this.chassis.remove(this.rider.root);
+      this.rider.dispose();
+      this.rider = null;
+    }
+    if (!a) return;
+    const m = new CharacterModel(a);
+    const seat = riderSeat(this.spec);
+    m.pose = 'ride';
+    m.rideLean = this.spec.extras.includes('fairing') ? 0.8 : this.spec.extras.includes('cruiser') ? -0.3 : 0.2;
+    m.update(0, 0);
+    m.root.position.set(0, seat.y - m.hipHeight + 0.04, seat.z);
+    this.chassis.add(m.root);
+    this.rider = m;
   }
 
   /** Lights by name, 0..1. */
@@ -288,6 +314,7 @@ export class VehicleView {
   }
 
   dispose(): void {
+    this.setRider(null);
     this.body.geometry.dispose();
     for (const d of [...this.doors, ...this.lids]) d.mesh.geometry.dispose();
     this.mat.dispose();

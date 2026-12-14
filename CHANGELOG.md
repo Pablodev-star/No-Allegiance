@@ -2,6 +2,24 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.5] — Phase 4.5: Heists and two wheels
+
+### Added
+- Furnished interiors for every home: houses, bungalows, cottages, farmhouses, trailers and mansions. Layouts, rooms, palettes and furniture vary from home to home, and richer districts get better furniture.
+- Banks with full interiors, each one different: a marble lobby with queue ropes and waiting chairs, a teller counter behind glass, a staff corridor with a barred door, a manager's office, and a vault with a round door, safe-deposit boxes, a cash cart and gold bars. Sweeping CCTV cameras with blinking lights, and armed guards at their posts.
+- Burglary. At the front door of a home that isn't yours, hold Interact to break in. It uses the car lock minigame, harder and with more locks on pricier homes and mansions. Anyone who sees you can report it, and a resident at home always does. With nobody home and nobody watching, nothing happens.
+- Inside, grab cash, wallets, watches, rings, bracelets, necklaces, jewellery boxes, laptops, consoles and cameras. Jewellery is more common in expensive homes; some mansions have gold bars and a small wall safe to crack. There is no timer, but people walk past and the owner may come home.
+- Leave by the front door and the door is shut behind you: everything you took is fenced for cash and the game saves again. From the moment the break-in starts, the game does not save. Once the door is closed, being seen no longer counts.
+- Shop robbery. Draw a gun at a counter and hold Rob. The clerk empties the till while your gun stays on them. Always reported. Gun stores may fight back; jewellers and the car lot pay more; tills take three days to refill.
+- Bank robbery: the alarm goes off as soon as you start, the guards draw, the cameras put you on record, and the vault money is the best payout in town.
+- A new shop screen for every counter, replacing the dialogue menu (the clerk still greets you and says goodbye). It shows a rotating 3D preview of each weapon or vehicle, animated stat bars (damage, rate, range, clip; or top speed, acceleration, handling, consumption, tank and seats), category tabs, an animated wallet and a SOLD stamp. Works with keyboard, mouse and gamepad.
+- The used car lot sells cars and bikes. A bought vehicle is waiting in a nearby space with a full tank, marked on the map.
+- Motorcycles: the Kaido Zephyr 600 (sport), the Halberd Drifter (cruiser) and the Brennan Putter 125 (scooter), each with its own detailed model. They lean into corners, turn up parked and in traffic with a rider (cars are still far more common), and can be stolen, or knocked off when the rider is stopped. New animations for getting on and off.
+- New crimes: attempted burglary, burglary, robbery and bank robbery.
+
+### Changed
+- The owner of a home that is being burgled may already be walking nearby, and comes straight back.
+
 ## [0.4.0] — Phase 4: Crime, combat and police
 
 ### Added

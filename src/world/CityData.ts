@@ -131,7 +131,7 @@ const PROP_SOLID: Partial<Record<PropKind, [number, number, number]>> = {
 
 export class CityQuery {
   private colliders = new SpatialGrid<Collider>(16, HALF + 600);
-  private decks = new SpatialGrid<OBB & { y: number }>(16, HALF + 600);
+  private decks = new SpatialGrid<OBB & { y: number; off?: boolean }>(16, HALF + 600);
   private tmp = new Set<Collider>();
 
   constructor(readonly city: CityData) {
@@ -175,6 +175,7 @@ export class CityQuery {
   walkable(x: number, z: number): boolean {
     if (this.isLand(x, z)) return true;
     for (const d of this.decks.query({ x0: x, z0: z, x1: x, z1: z })) {
+      if (d.off) continue;
       const l = toLocal(d, x, z);
       if (Math.abs(l.u) <= d.hw && Math.abs(l.v) <= d.hd) return true;
     }
@@ -185,6 +186,7 @@ export class CityQuery {
   groundY(x: number, z: number): number {
     let y = 0;
     for (const d of this.decks.query({ x0: x, z0: z, x1: x, z1: z })) {
+      if (d.off) continue;
       const l = toLocal(d, x, z);
       if (Math.abs(l.u) <= d.hw && Math.abs(l.v) <= d.hd) y = Math.max(y, d.y);
     }
@@ -203,7 +205,7 @@ export class CityQuery {
   /** Decks, piers and bridge slabs whose bounds touch the box. */
   decksNear(x0: number, z0: number, x1: number, z1: number, out: (OBB & { y: number })[] = []): (OBB & { y: number })[] {
     out.length = 0;
-    for (const d of this.decks.query({ x0, z0, x1, z1 })) out.push(d);
+    for (const d of this.decks.query({ x0, z0, x1, z1 })) if (!d.off) out.push(d);
     return out;
   }
 
@@ -217,6 +219,11 @@ export class CityQuery {
   /** Every collider near a box, knocked-down ones included (for restoring them). */
   allNear(x0: number, z0: number, x1: number, z1: number, out = new Set<Collider>()): Set<Collider> {
     return this.colliders.query({ x0, z0, x1, z1 }, out);
+  }
+
+  /** Adds a walking surface at runtime (raised floors indoors). Set `off` to disable it. */
+  addDeck(d: OBB & { y: number; off?: boolean }): void {
+    this.decks.insert(d, obbBox(d));
   }
 
   /** Adds a collider at runtime (interior walls). */

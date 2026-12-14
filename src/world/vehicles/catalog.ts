@@ -27,9 +27,10 @@ export type VehicleClass =
   | 'ambulance'
   | 'police'
   | 'taxi'
-  | 'super';
+  | 'super'
+  | 'moto';
 
-export type BodyStyle = 'sedan' | 'hatch' | 'wagon' | 'coupe' | 'pickup' | 'van' | 'cab' | 'box' | 'super';
+export type BodyStyle = 'sedan' | 'hatch' | 'wagon' | 'coupe' | 'pickup' | 'van' | 'cab' | 'box' | 'super' | 'bike';
 
 /** Shape of the shell. Heights are measured from the ground. */
 export interface BodyShape {
@@ -949,6 +950,102 @@ export const VEHICLES: VehicleSpec[] = [
     seats: 2,
     extras: ['mirrorsSuper', 'plates', 'horseshoeGrille', 'sideCurve', 'diffuser', 'quadExhaust', 'engineCover', 'rearWing', 'splitter', 'twoTone'],
   },
+  // ------------------------------------------------------------ motorcycles
+  // Two wheels in line (track 0). `body` only feeds the shared damage and
+  // height code; the model itself is drawn by the bike builder.
+  {
+    id: 'zephyr',
+    make: 'Kaido',
+    model: 'Zephyr 600',
+    cls: 'moto',
+    rarity: 3,
+    palette: [0xd92b2b, 0x2f6fb5, 0x1f1f24, 0xf2f0ea, 0x3f9b62, 0xf2c14a],
+    secondary: [0xf2f0ea, 0xf2f0ea, 0xd92b2b, 0x2f6fb5, 0x1f1f24, 0x1f1f24],
+    length: 2.05,
+    width: 0.72,
+    wheelR: 0.31,
+    wheelW: 0.16,
+    axles: [0.7, -0.7],
+    track: 0,
+    body: { style: 'bike', rideY: 0.3, beltY: 0.8, roofY: 1.15, hoodY: 0.9, noseY: 0.75, deckY: 0.85, tailY: 0.85, zA: 0.6, zR1: 0.3, zR2: -0.3, zC: -0.6, roofW: 1, noseW: 1, tailW: 1, pillars: [] },
+    doors: [],
+    engine: 'mid',
+    rim: 'five',
+    rimColor: 0x2a2d33,
+    lamps: [
+      { kind: 'head', x: 0, y: 0.86, z: 0.98, w: 0.16, h: 0.08, face: 1 },
+      { kind: 'tail', x: 0, y: 0.86, z: -1.0, w: 0.12, h: 0.04, face: -1 },
+      { kind: 'brake', x: 0, y: 0.82, z: -1.0, w: 0.12, h: 0.04, face: -1 },
+      { kind: 'indL', x: 0.13, y: 0.8, z: 0.9, w: 0.04, h: 0.04, face: 1 },
+      { kind: 'indR', x: -0.13, y: 0.8, z: 0.9, w: 0.04, h: 0.04, face: 1 },
+    ],
+    perf: perf({ mass: 260, power: 70, top: 64, grip: 1.22, brake: 10, steer: 0.5, drive: 'rwd', spring: 1.9, damping: 0.4, cg: 0.6 }),
+    fuel: { cap: 17, use: 0.45 },
+    seats: 2,
+    extras: ['fairing', 'clipons', 'underseat'],
+  },
+  {
+    id: 'drifter',
+    make: 'Halberd',
+    model: 'Drifter',
+    cls: 'moto',
+    rarity: 3,
+    palette: [0x1f1f24, 0x7a1f26, 0x1e3a6b, 0xe8dcc0, 0x2f5a3c],
+    secondary: [0xc8ccd2, 0xc8ccd2, 0xc8ccd2, 0x6b4a32, 0xc8ccd2],
+    length: 2.35,
+    width: 0.9,
+    wheelR: 0.33,
+    wheelW: 0.2,
+    axles: [0.88, -0.78],
+    track: 0,
+    body: { style: 'bike', rideY: 0.28, beltY: 0.75, roofY: 1.2, hoodY: 0.85, noseY: 0.7, deckY: 0.75, tailY: 0.75, zA: 0.6, zR1: 0.3, zR2: -0.3, zC: -0.6, roofW: 1, noseW: 1, tailW: 1, pillars: [] },
+    doors: [],
+    engine: 'mid',
+    rim: 'mesh',
+    rimColor: 0xc8ccd2,
+    lamps: [
+      { kind: 'head', x: 0, y: 0.92, z: 1.08, w: 0.2, h: 0.2, face: 1 },
+      { kind: 'tail', x: 0, y: 0.7, z: -1.15, w: 0.14, h: 0.05, face: -1 },
+      { kind: 'brake', x: 0, y: 0.65, z: -1.15, w: 0.14, h: 0.05, face: -1 },
+      { kind: 'indL', x: 0.2, y: 0.86, z: 1.0, w: 0.05, h: 0.05, face: 1 },
+      { kind: 'indR', x: -0.2, y: 0.86, z: 1.0, w: 0.05, h: 0.05, face: 1 },
+    ],
+    perf: perf({ mass: 330, power: 52, top: 52, grip: 1.08, brake: 8.5, steer: 0.42, drive: 'rwd', spring: 1.4, damping: 0.36, cg: 0.55 }),
+    fuel: { cap: 20, use: 0.6 },
+    seats: 2,
+    extras: ['cruiser', 'chrome', 'saddlebags'],
+  },
+  {
+    id: 'putter',
+    make: 'Brennan',
+    model: 'Putter 125',
+    cls: 'moto',
+    rarity: 4,
+    palette: [0x6fa3c8, 0xf2f0ea, 0xf2c14a, 0xe06a8a, 0x3f9b62, 0xc8322f],
+    secondary: [0xf2f0ea, 0x6fa3c8, 0xf2f0ea, 0xf2f0ea, 0xf2f0ea, 0xf2f0ea],
+    length: 1.8,
+    width: 0.7,
+    wheelR: 0.25,
+    wheelW: 0.13,
+    axles: [0.62, -0.58],
+    track: 0,
+    body: { style: 'bike', rideY: 0.25, beltY: 0.7, roofY: 1.1, hoodY: 0.85, noseY: 0.7, deckY: 0.7, tailY: 0.7, zA: 0.6, zR1: 0.3, zR2: -0.3, zC: -0.6, roofW: 1, noseW: 1, tailW: 1, pillars: [] },
+    doors: [],
+    engine: 'mid',
+    rim: 'cap',
+    rimColor: 0xc8ccd2,
+    lamps: [
+      { kind: 'head', x: 0, y: 0.98, z: 0.78, w: 0.14, h: 0.08, face: 1 },
+      { kind: 'tail', x: 0, y: 0.72, z: -0.9, w: 0.14, h: 0.05, face: -1 },
+      { kind: 'brake', x: 0, y: 0.67, z: -0.9, w: 0.14, h: 0.05, face: -1 },
+      { kind: 'indL', x: 0.16, y: 0.94, z: 0.74, w: 0.04, h: 0.04, face: 1 },
+      { kind: 'indR', x: -0.16, y: 0.94, z: 0.74, w: 0.04, h: 0.04, face: 1 },
+    ],
+    perf: perf({ mass: 150, power: 9, top: 26, grip: 1.0, brake: 7.5, steer: 0.55, drive: 'rwd', spring: 1.6, damping: 0.4, cg: 0.5 }),
+    fuel: { cap: 7, use: 0.22 },
+    seats: 2,
+    extras: ['scooter', 'topbox'],
+  },
 ];
 
 export const VEHICLE_BY_ID: Record<string, VehicleSpec> = Object.fromEntries(VEHICLES.map((v) => [v.id, v]));
@@ -958,7 +1055,7 @@ export function vehicleName(s: VehicleSpec): string {
 }
 
 /** Classes that appear in ordinary traffic and on driveways. */
-export const CIVILIAN: VehicleClass[] = ['compact', 'hatch', 'sedan', 'wagon', 'coupe', 'muscle', 'luxury', 'sports', 'suv', 'pickup', 'minivan', 'van', 'boxtruck', 'semi', 'limo', 'icecream', 'taxi', 'super', 'ambulance', 'police'];
+export const CIVILIAN: VehicleClass[] = ['moto', 'compact', 'hatch', 'sedan', 'wagon', 'coupe', 'muscle', 'luxury', 'sports', 'suv', 'pickup', 'minivan', 'van', 'boxtruck', 'semi', 'limo', 'icecream', 'taxi', 'super', 'ambulance', 'police'];
 
 /** Weighted pick by rarity. `rand` returns 0..1. */
 export function pickVehicle(rand: () => number, filter: (s: VehicleSpec) => boolean = (s) => s.rarity > 0): VehicleSpec {
@@ -998,6 +1095,8 @@ export function vehicleTier(spec: VehicleSpec): number {
       return 3;
     case 'super':
       return 4;
+    case 'moto':
+      return spec.perf.top > 55 ? 2 : spec.perf.top > 40 ? 1 : 0;
     default:
       return 0;
   }

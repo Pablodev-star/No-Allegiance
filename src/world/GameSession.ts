@@ -55,7 +55,7 @@ export interface SessionData {
   waypoint: { x: number; z: number } | null;
   photos: string[];
   messages: Message[];
-  stats: { distance: number; sprintTime: number; conversations: number; driven: number; crashes: number; stolen: number };
+  stats: { distance: number; sprintTime: number; conversations: number; driven: number; crashes: number; stolen: number; burglaries: number; robberies: number };
   vehicles: SavedVehicle[];
   /** Weapon in hand (a WEAPONS id). */
   equipped: string;
@@ -63,6 +63,8 @@ export interface SessionData {
   clips: Record<string, number>;
   /** Residents who died: [resident id, world minute they return]. */
   dead: [number, number][];
+  /** Shops held up: structure index → minute the till is full again. */
+  robbed?: Record<number, number>;
 }
 
 export interface SessionEvents {
@@ -113,7 +115,7 @@ export class GameSession {
         { id: 'm1', from: 'Unknown', text: 'Welcome to Solmera. Find Marisol at the pier. She has your key.', time: 16 * 60 + 2, read: false },
         { id: 'm2', from: 'Carrier', text: 'SolTel: You have 12 min of prepaid credit remaining. Top up at any Kwik-Stop!', time: 15 * 60 + 40, read: true },
       ],
-      stats: { distance: 0, sprintTime: 0, conversations: 0, driven: 0, crashes: 0, stolen: 0 },
+      stats: { distance: 0, sprintTime: 0, conversations: 0, driven: 0, crashes: 0, stolen: 0, burglaries: 0, robberies: 0 },
       vehicles: [],
       equipped: 'fists',
       clips: { pistol: 12 },
@@ -213,6 +215,11 @@ export class GameSession {
     if (s.qty <= 0) this.data.inventory.splice(this.data.inventory.indexOf(s), 1);
     this.events.emit('inventory', { stacks: this.data.inventory });
     return true;
+  }
+
+  /** How many of an item are carried. */
+  count(id: string): number {
+    return this.data.inventory.find((s) => s.id === id)?.qty ?? 0;
   }
 
   hasItem(id: string): boolean {

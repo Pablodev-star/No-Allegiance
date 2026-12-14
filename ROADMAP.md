@@ -44,7 +44,7 @@ The goal is not to be a cheaper version of the genre's giants. The goal is a gam
 
 Radio stations, garages and the character animation work (run, jump, climb, fall, ragdoll-lite) moved to Phase 4.
 
-## Phase 4: Crime, combat and police ✅ (current)
+## Phase 4: Crime, combat and police ✅
 
 - [x] Melee on one key (random slap, punch or kick) and ranged weapons aimed with the mouse
 - [x] Eleven weapons with their own models, a slow-motion weapon wheel, clips, reloading and ammo in the inventory
@@ -57,7 +57,16 @@ Radio stations, garages and the character animation work (run, jump, climb, fall
 - [x] Harder drifting, a camera that follows the car's heading, and cars that keep their momentum when hit
 - [x] Walk-in shops, diners and bars with no loading: opening hours, clerks on real shifts, buying through dialogue
 
-Moved on: cover, lock-on, car alarms, robbing pedestrians and shops, buying vehicles, garages, radio stations, the new character animations (run, jump, climb, ragdoll-lite), the three families and heists. These come in Phase 5 alongside the story, together with a proper shop UI.
+Moved on: cover, lock-on, car alarms, robbing pedestrians, garages, radio stations, the new character animations (run, jump, climb, ragdoll-lite), the three families and heists. These come in Phase 5 alongside the story, (shop robbery, buying vehicles and the shop UI arrived in Phase 4.5).
+
+## Phase 4.5: Heists and two wheels ✅ (current)
+
+- [x] Furnished interiors for every home, varied by kind, size and district
+- [x] Bank interiors, each different: lobby, teller counter, corridors, office, vault, cameras and guards
+- [x] Burglary: lock minigame at the door, witnesses, a resident at home, the owner coming back, loot fenced at the door, no saving mid-job
+- [x] Armed robbery of shops and banks, always reported
+- [x] A new animated shop screen with 3D previews and stats, and a car lot that sells vehicles
+- [x] Motorcycles: three bikes with lean, NPC riders, parked bikes, theft and new mount and dismount animations
 
 ## Phase 5: Missions, economy, progression and saves
 
@@ -68,7 +77,7 @@ Moved on: cover, lock-on, car alarms, robbing pedestrians and shops, buying vehi
 
 ## Phase 6: Expansion and polish
 
-- Seamless interiors for houses and the remaining buildings (shops, diners and bars got theirs in Phase 4)
+- Seamless interiors for the remaining buildings (shops, diners and bars got theirs in Phase 4, homes and banks in Phase 4.5)
 - Large sites on their reserved plots: Solmera International Airport and St. Agnes Medical Center
 - Boarding and driving the moored boats, and planes at Cutter Field
 - Full controller support and remapping, UI prompts per device

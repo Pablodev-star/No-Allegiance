@@ -8,7 +8,7 @@ import { ITEMS } from '@/data/items';
  * population (staff shifts), the interiors and tests alike.
  */
 
-export type ShopCategory = 'guns' | 'pawn' | 'fireworks' | 'mart' | 'pharmacy' | 'hardware' | 'food' | 'cafe' | 'bar' | 'office' | 'retail';
+export type ShopCategory = 'guns' | 'pawn' | 'fireworks' | 'mart' | 'pharmacy' | 'hardware' | 'food' | 'cafe' | 'bar' | 'office' | 'retail' | 'bank' | 'jewelry' | 'cars';
 
 export interface StockItem {
   item: string;
@@ -52,7 +52,9 @@ const BY_SIGN: Record<string, ShopCategory> = {
   CAFE: 'cafe',
   DONUTS: 'cafe',
   'ICE CREAM': 'cafe',
-  BANK: 'office',
+  BANK: 'bank',
+  JEWELRY: 'jewelry',
+  'USED CARS': 'cars',
   'POST OFFICE': 'office',
   'CHECKS CASHED': 'office',
   LAUNDRY: 'office',
@@ -75,7 +77,11 @@ function goods(id: string, price: number): StockItem {
   return { item: id, qty: 1, price, label: ITEMS[id]?.name ?? id };
 }
 
+/** Townhouses with one of these signs have a walk-in ground floor. */
+const TOWNHOUSE_SIGNS = ['BANK', 'JEWELRY'];
+
 export function shopCategory(s: Structure): ShopCategory | null {
+  if (s.kind === 'townhouse' && s.sign && TOWNHOUSE_SIGNS.includes(s.sign.text)) return BY_SIGN[s.sign.text];
   if (!RETAIL_KINDS.includes(s.kind)) return null;
   if (s.kind === 'bar') return 'bar';
   if (s.kind === 'restaurant' || s.kind === 'diner') return 'food';
@@ -116,6 +122,12 @@ export function shopProfile(s: Structure): ShopProfile | null {
       return p(17, 24, ALL, [goods('soda', 6)]);
     case 'office':
       return p(9, 17, MON_FRI, []);
+    case 'bank':
+      return p(9, 16.5, MON_FRI, []);
+    case 'jewelry':
+      return p(10, 19, MON_SAT, []);
+    case 'cars':
+      return p(9, 19, MON_SAT, []);
     default:
       return p(9.5, 20, MON_SAT, []);
   }

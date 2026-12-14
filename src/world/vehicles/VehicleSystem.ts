@@ -14,6 +14,7 @@ import { VEHICLES, VEHICLE_BY_ID, TRAILER_SETS, pickPaint, pickVehicle, pickVehi
 import { closingSpeed, collidePair, collideStatic, kick, stepBody, stepVertical, type Box, type Impact, type Surface } from './physics';
 import { Vehicle, type HitResult } from './Vehicle';
 import { Driver, type TrafficView } from './Driver';
+import { randomAppearance } from '@/data/appearance';
 
 export interface VehicleEvents {
   /** Any damaging hit on a vehicle (the player's car included). */
@@ -41,7 +42,7 @@ const DESPAWN_R = 125;
 const TRAFFIC_MIN = 62;
 const TRAFFIC_MAX = 120;
 
-const EVERYDAY = (s: VehicleSpec) => ['compact', 'hatch', 'sedan', 'wagon', 'coupe', 'suv', 'pickup', 'minivan', 'muscle', 'luxury', 'sports', 'super', 'taxi'].includes(s.cls);
+const EVERYDAY = (s: VehicleSpec) => ['moto', 'compact', 'hatch', 'sedan', 'wagon', 'coupe', 'suv', 'pickup', 'minivan', 'muscle', 'luxury', 'sports', 'super', 'taxi'].includes(s.cls);
 
 /**
  * Every vehicle in the world. Parked cars live on parking spaces and are
@@ -763,6 +764,16 @@ export class VehicleSystem {
     for (const k in L) view.setLight(k as never, L[k]);
     view.update(dt, b.wheels.map((w) => w.spin));
     view.root.visible = v.submerged < 0.98;
+    if (view.bike) {
+      // Traffic riders sit on their bikes; the player is drawn by the sandbox.
+      b.wheels.forEach((_, i) => (view.wheelY[i] = -b.heave));
+      const want = v.occupant === 'ai';
+      if (want && !view.rider) {
+        const r = new Rng(v.id * 7919 + 17);
+        view.setRider(randomAppearance(() => r.next()));
+      } else if (!want && view.rider) view.setRider(null);
+      view.rider?.update(dt, 0);
+    }
     // Skid marks.
     if (dt > 0 && v.condition !== 'sunk') {
       const sn = Math.sin(b.yaw);

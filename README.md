@@ -30,7 +30,20 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 - **Crime with consequences:** fights, guns and explosives, wanted stars that need a witness, police that escalate from a patrol car to a five-star manhunt, and walk-in shops with no loading screens.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 4, crime, combat and police, is the current one.**
+The project is built in six phases. **Phase 4.5, heists and motorcycles, is the current one.**
+
+## Phase 4.5 highlights
+
+| | |
+|---|---|
+| <img src="docs/screenshots/burglary.png" alt="Burgling a house" /> | <img src="docs/screenshots/bank.png" alt="Inside a bank" /> |
+| **Burglary.** Pick the lock at a front door, sweep the furnished rooms for cash and jewellery, and get out before anyone sees you or the owner comes home. | **Banks.** Every bank is different: marble lobby, teller counter, staff corridor, a vault with a round door, sweeping cameras and armed guards. |
+| <img src="docs/screenshots/shop.png" alt="The new shop screen" /> | <img src="docs/screenshots/bikes.png" alt="Motorcycles" /> |
+| **Shop screen.** Rotating 3D previews, stat bars, tabs and animations. The car lot sells cars and bikes. | **Motorcycles.** A sport bike, a cruiser and a scooter that lean into corners, ridden by NPCs or parked, with new animations for getting on and off. |
+
+- **Interiors for every home,** from trailers to mansions, never twice the same.
+- **Burglary:** harder locks on pricier homes, witnesses who call it in, a resident at home who always does. Loot turns into cash when you leave by the front door; no saving until then.
+- **Robbery:** draw a gun at any counter and empty the till. Always reported. Banks pay most, with an alarm, guards and cameras.
 
 ## Phase 4 highlights
 

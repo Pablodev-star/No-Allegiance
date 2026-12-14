@@ -1,22 +1,14 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Structure } from '@/world/map/types';
 import type { ShopCategory } from '@/world/interiors/shops';
 import { toon } from './Materials';
 import { weaponMesh } from './WeaponModels';
 import { Rng } from '@/core/math';
+import { lootMesh } from './interior/HomeModel';
 
-/** Height the shell is cut down to while you're inside. */
-export const ROOM_CUT_Y = 1.15;
+import { Boxes, plaque, ROOM_CUT_Y, type LocalBox } from './interior/IKit';
 
-/** A solid piece of furniture, in the building's local frame. */
-export interface LocalBox {
-  x: number;
-  z: number;
-  hw: number;
-  hd: number;
-  h: number;
-}
+export { ROOM_CUT_Y, type LocalBox };
 
 export interface InteriorLayout {
   group: THREE.Group;
@@ -36,6 +28,12 @@ export interface InteriorLayout {
   /** Raises the walls you look towards (view direction in the local frame). */
   raise(fx: number, fz: number): void;
   dispose(): void;
+  /** Banks: guard posts, the vault door and the CCTV cameras. */
+  guards?: { x: number; z: number; face: number }[];
+  vault?: { x: number; z: number; face: number };
+  cams?: THREE.Object3D[];
+  /** Animates what moves (cameras sweeping). */
+  update?(t: number): void;
 }
 
 const FLOORS: Record<ShopCategory, [number, number]> = {
@@ -49,6 +47,9 @@ const FLOORS: Record<ShopCategory, [number, number]> = {
   cafe: [0xd8c0a0, 0x8a6a4a],
   bar: [0x4a3020, 0x3a2418],
   office: [0xc8ccd0, 0xa8b0b8],
+  bank: [0xe8e2d6, 0xc8bca8],
+  jewelry: [0x2a2430, 0x3a3240],
+  cars: [0xd8d8d8, 0xb8bcc2],
   retail: [0xe0d8cc, 0xc8bca8],
 };
 
@@ -57,56 +58,6 @@ const WOOD = 0x8a5a3a;
 const DARK_WOOD = 0x5a3a26;
 const STEEL = 0x9aa0a8;
 const COUNTER = 0xd8d0c4;
-
-class Boxes {
-  private geos: THREE.BufferGeometry[] = [];
-  private col = new THREE.Color();
-
-  box(x: number, y0: number, z: number, w: number, h: number, d: number, color: number, rotY = 0): void {
-    const g = new THREE.BoxGeometry(w, h, d);
-    g.translate(0, h / 2, 0);
-    if (rotY) g.rotateY(rotY);
-    g.translate(x, y0, z);
-    this.col.setHex(color);
-    const n = g.getAttribute('position').count;
-    const c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      c[i * 3] = this.col.r;
-      c[i * 3 + 1] = this.col.g;
-      c[i * 3 + 2] = this.col.b;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    this.geos.push(g);
-  }
-
-  build(): THREE.BufferGeometry {
-    const g = mergeGeometries(this.geos, false)!;
-    for (const x of this.geos) x.dispose();
-    this.geos = [];
-    return g;
-  }
-}
-
-function plaque(text: string, bg: string, fg: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 24;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#1a1a20';
-  g.fillRect(0, 0, 64, 24);
-  g.fillStyle = bg;
-  g.fillRect(2, 2, 60, 20);
-  g.fillStyle = fg;
-  g.font = 'bold 13px monospace';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text, 32, 13);
-  const t = new THREE.CanvasTexture(c);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 /** A gun lying on its side, barrel along x. */
@@ -183,6 +134,8 @@ export function buildInterior(s: Structure, cat: ShopCategory): InteriorLayout {
   const z1 = hd - 2.2;
   const spots: { x: number; z: number; face: number }[] = [];
   const display: THREE.Object3D[] = [];
+  const jewels: THREE.Object3D[] = [];
+  const jewelMat = toon({ vertexColors: true });
   const goods = [0xd94848, 0x2f6fb5, 0xffd24a, 0x3f9b62, 0xe06a8a, 0xf6f2ea, 0xff9a3a, 0x7a4fb0];
 
   const gondolas = (h: number, colors: number[]) => {
@@ -289,6 +242,50 @@ export function buildInterior(s: Structure, cat: ShopCategory): InteriorLayout {
       }
       break;
     }
+    case 'jewelry': {
+      // Lit glass cases in a U, jewels on velvet; a mirror and a pair of chairs.
+      const kinds = ['necklace', 'ring', 'bracelet', 'watch', 'jewels'] as const;
+      let n = 0;
+      for (let x = x0 + 0.6; x <= x1 - 0.6; x += 2.2)
+        for (const z of [z0 + 0.6, (z0 + z1) / 2 + 0.8]) {
+          if (z > z1 - 0.4) continue;
+          B.box(x, 0, z, 1.6, 0.9, 0.7, 0x1a1a20);
+          B.box(x, 0.9, z, 1.6, 0.02, 0.7, 0x6a2a4a);
+          B.box(x, 0.92, z, 1.62, 0.36, 0.72, 0xbfe4f0);
+          B.box(x, 1.28, z, 1.66, 0.04, 0.76, 0xe8c060);
+          solid(x, z, 1.7, 0.8, 1.3);
+          spots.push({ x, z: z + 0.85, face: Math.PI });
+          for (let k = 0; k < 3; k++) {
+            const m = lootMesh(kinds[n++ % kinds.length], jewelMat);
+            m.position.set(x - 0.5 + k * 0.5, 0.93, z);
+            display.push(m);
+            jewels.push(m);
+          }
+        }
+      B.box(x1 - 0.1, 0.4, z1 - 0.3, 0.04, 1.6, 0.7, 0xcfe8f0);
+      for (const k of [-1, 1]) B.box(x1 - 1.2 + k * 0.4, 0, z1 - 0.3, 0.45, 0.48, 0.45, 0x6a2a4a);
+      break;
+    }
+    case 'cars': {
+      // A showroom desk, brochures, a coffee corner and a car on a turntable.
+      const dx = (x0 + x1) / 2;
+      const dz = z0 + 0.6;
+      B.box(dx, 0, dz, 1.6, 0.76, 0.8, 0xf2f2f2);
+      B.box(dx + 0.4, 0.76, dz - 0.15, 0.5, 0.32, 0.04, 0x15151a);
+      for (const k of [-1, 1]) {
+        B.box(dx + k * 0.45, 0, dz + 0.95, 0.5, 0.48, 0.5, 0xd94848);
+        spots.push({ x: dx + k * 0.45, z: dz + 0.95, face: Math.PI });
+      }
+      solid(dx, dz, 1.7, 0.9, 0.9);
+      B.box(x0 + 0.3, 0, z1 - 0.3, 0.5, 1.2, 0.4, WOOD);
+      for (let i = 0; i < 6; i++) B.box(x0 + 0.3, 0.3 + (i % 3) * 0.3, z1 - 0.4 + Math.floor(i / 3) * 0.2, 0.3, 0.22, 0.03, rng.pick(goods));
+      B.box(x1 - 0.4, 0, z1 - 0.5, 0.6, 0.9, 0.5, STEEL);
+      B.box(x1 - 0.4, 0.9, z1 - 0.5, 0.3, 0.3, 0.25, 0x2a2a30);
+      solid(x1 - 0.4, z1 - 0.5, 0.7, 0.6, 1.2);
+      // Posters of the stock on the back wall.
+      for (let x = x0 + 0.6; x < x1 - 0.4; x += 1.3) B.box(x, 1.3, -hd + 0.2, 1.0, 0.7, 0.03, rng.pick([0x2f6fb5, 0xd94848, 0x3f9b62, 0xffd24a]));
+      break;
+    }
     case 'office':
       // Teller line: a glass partition on the counter and a row of chairs.
       B.box(cx, 1.06, cz, cw, 0.1, 0.06, 0xbfe4f0);
@@ -358,6 +355,8 @@ export function buildInterior(s: Structure, cat: ShopCategory): InteriorLayout {
     },
     dispose() {
       mesh.geometry.dispose();
+      for (const j of jewels) j.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      jewelMat.dispose();
       for (const g of wallGeos) g.dispose();
       mat.dispose();
       sign.geometry.dispose();

@@ -10,14 +10,17 @@ import { defaultAppearance, type Appearance } from '@/data/appearance';
 import { DIALOGUES, SPEAKERS, FUEL_PRICE, refuelDialogue, type DialogueDef } from '@/data/dialogues';
 import { ITEMS } from '@/data/items';
 import { MISSIONS } from '@/data/missions';
-import { angleLerp, clamp, damp, formatMoney } from '@/core/math';
+import { angleLerp, clamp, damp, formatMoney, Rng } from '@/core/math';
 import type { InteractionPrompt } from '@/ui/systems/InteractionPrompt';
 import { InteractionPrompt as Prompt } from '@/ui/systems/InteractionPrompt';
 import { DialogueScreen } from '@/ui/screens/DialogueScreen';
 import { nextWeather } from './weather';
 import { PlayerVehicle } from './PlayerVehicle';
 import { Gps } from './Gps';
-import { vehicleName, vehicleTier } from './vehicles/catalog';
+import { VEHICLE_BY_ID, pickPaint, vehicleName, vehicleTier } from './vehicles/catalog';
+import { riderSeat } from '@/render/vehicles/MotoModel';
+
+const Y_UP = new THREE.Vector3(0, 1, 0);
 import type { Vehicle } from './vehicles/Vehicle';
 import { Combat } from './combat/Combat';
 import { Wanted, type CrimeKind } from './crime/Wanted';
@@ -25,11 +28,17 @@ import { Police } from './police/Police';
 import { Destruction } from './Destruction';
 import { LockMinigame } from '@/ui/hud/LockMinigame';
 import { WeaponWheel } from '@/ui/hud/WeaponWheel';
-import { WEAPONS } from '@/data/weapons';
+import { AMMO, WEAPONS } from '@/data/weapons';
 import type { Actor } from './people/Population';
 import { Interiors, type Shop } from './interiors/Interiors';
 import { clockText, type StockItem } from './interiors/shops';
-import { shopDialogue, type ShopOffer } from '@/data/dialogues';
+import { shopDialogue } from '@/data/dialogues';
+import { ShopScreen, type ShopEntry } from '@/ui/screens/ShopScreen';
+import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
+import { weaponMesh } from '@/render/WeaponModels';
+import { VehicleView } from '@/render/vehicles/VehicleView';
+import { Burglary, type LockRequest } from './crime/Burglary';
+import { Robbery } from './crime/Robbery';
 
 export interface Interactable {
   id: string;
@@ -97,8 +106,10 @@ export class Sandbox {
   readonly interiors: Interiors;
   private lock: LockMinigame;
   private wheel: WeaponWheel;
-  private lockCar: Vehicle | null = null;
+  private lockReq: LockRequest | null = null;
   private lockReport = 0;
+  readonly burglary: Burglary;
+  readonly robbery: Robbery;
   private bustT = 0;
   /** Seconds the player has been out of trouble driving calmly. */
   private calmT = 0;
@@ -180,6 +191,24 @@ export class Sandbox {
       inCar: () => this.drive.inVehicle,
       armed: () => this.combat.showingGun,
       watched: () => this.wanted.recentlySeen,
+      fire: (from, yaw, w) => this.combat.npcFire(WEAPONS[w], from, yaw),
+      crime: (kind, x, z) => this.crime(kind, x, z),
+    });
+    this.burglary = new Burglary(app, session, {
+      pos: this.pos,
+      inCar: () => this.drive.inVehicle,
+      pickLock: (r) => this.pickLock(r),
+      crime: (kind, x, z, o) => {
+        this.calmT = 0;
+        this.wanted.report(kind, x, z, o ?? {});
+      },
+      face: (x, z) => (this.heading = Math.atan2(x - this.pos.x, z - this.pos.z)),
+      act: (k) => this.player.play(k),
+    });
+    this.robbery = new Robbery(app, session, this.interiors, this.burglary.panel, {
+      pos: this.pos,
+      armed: () => this.combat.showingGun,
+      crime: (kind, x, z) => this.crime(kind, x, z),
     });
     this.interiors.events = {
       closed: (shop) => {
@@ -622,13 +651,20 @@ export class Sandbox {
     this.combat.update(dt);
     this.destruction.update(dt);
     this.interiors.update(dt, app.world.minutes);
+    this.burglary.update(dt);
+    this.robbery.update(dt);
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
     const gy = car && this.drive.inVehicle ? car.body.y : app.cityQuery.groundY(this.pos.x, this.pos.z);
     this.groundY += (gy - this.groundY) * damp(12, dt);
-    this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
-    this.player.root.rotation.y = this.heading;
-    this.player.update(dt, this.drive.phase === 'enter' ? 1 : this.speed / 4.6);
+    const bike = this.drive.bike;
+    if (bike?.view && this.drive.mountK > 0) this.placeRider(bike, dt);
+    else {
+      this.player.root.position.set(this.pos.x, this.groundY, this.pos.z);
+      this.player.root.rotation.set(0, this.heading, 0);
+      if (this.player.pose === 'ride') this.player.pose = 'none';
+      this.player.update(dt, this.drive.phase === 'enter' ? 1 : this.speed / 4.6);
+    }
 
     // NPCs idle and turn towards the player when close.
     for (const n of this.npcs) {
@@ -761,26 +797,43 @@ export class Sandbox {
   /** A crime by the player: witnesses may report it. */
   crime(kind: CrimeKind, x: number, z: number, victim?: Actor, bonus = 0): void {
     this.calmT = 0;
-    this.wanted.report(kind, x, z, { victim, bonus });
+    // Inside a bank the cameras see everything.
+    const certain = this.interiors?.watchedByCameras() || undefined;
+    this.wanted.report(kind, x, z, { victim, bonus, certain });
   }
 
   private startLock(v: Vehicle, done: () => void): void {
-    this.lockCar = v;
+    this.pickLock({
+      tier: vehicleTier(v.spec),
+      name: vehicleName(v.spec),
+      valid: () => Math.hypot(v.body.x - this.pos.x, v.body.z - this.pos.z) < 4 && v.occupant === null,
+      tick: () => this.crime('theftAttempt', v.body.x, v.body.z, undefined, vehicleTier(v.spec) >= 3 ? 1 : 0),
+      done,
+      failed: () => {},
+      at: { x: v.body.x, z: v.body.z },
+    });
+  }
+
+  /** Starts the lock minigame (car doors, front doors, safes). */
+  pickLock(r: LockRequest & { at?: { x: number; z: number } }): void {
+    this.lockReq = r;
     this.lockReport = 0;
     this.player.pose = 'brace';
-    this.heading = Math.atan2(v.body.x - this.pos.x, v.body.z - this.pos.z);
+    if (r.at) this.heading = Math.atan2(r.at.x - this.pos.x, r.at.z - this.pos.z);
     this.lock.start(
-      vehicleTier(v.spec),
-      vehicleName(v.spec),
+      r.tier,
+      r.name,
       () => {
-        this.lockCar = null;
+        this.lockReq = null;
         this.player.pose = 'none';
-        done();
+        r.done();
       },
       () => {
-        this.lockCar = null;
+        this.lockReq = null;
         this.player.pose = 'none';
+        r.failed();
       },
+      { passes: r.passes, title: r.title },
     );
   }
 
@@ -793,14 +846,14 @@ export class Sandbox {
     // Picking a lock: anyone watching sees a car being broken into.
     if (this.lock.active) {
       this.lock.update(dt);
-      const v = this.lockCar;
+      const r = this.lockReq;
       const mv = app.input.moveVector();
-      if (!v || Math.hypot(mv.x, mv.y) > 0.5 || Math.hypot(v.body.x - this.pos.x, v.body.z - this.pos.z) > 4 || v.occupant !== null) this.lock.cancel();
+      if (!r || Math.hypot(mv.x, mv.y) > 0.5 || !r.valid()) this.lock.cancel();
       else {
         this.lockReport -= dt;
         if (this.lockReport <= 0) {
           this.lockReport = 1.5;
-          this.crime('theftAttempt', v.body.x, v.body.z, undefined, vehicleTier(v.spec) >= 3 ? 1 : 0);
+          r.tick?.();
         }
       }
     }
@@ -851,6 +904,8 @@ export class Sandbox {
     this.player.root.visible = true;
     this.player.pose = 'cuffed';
     this.lock.cancel();
+    this.burglary.abort();
+    this.robbery.abort();
     app.audio.play('cuffs');
     setTimeout(() => app.audio.play('busted'), 300);
     app.notify.banner('down', 'Busted', 'Arrested');
@@ -862,6 +917,8 @@ export class Sandbox {
     this.wanted.clear();
     this.police.reset();
     this.interiors.reset();
+    this.burglary.abort();
+    this.robbery.abort();
     const latest = app.saves.latest();
     if (latest) {
       // Everything since the last save is lost (stolen cars and cash included).
@@ -894,7 +951,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.shopInteractables(), ...this.burglary.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -961,9 +1018,36 @@ export class Sandbox {
     d.dead = [...this.app.world.population.deadUntil.entries()];
   }
 
+  private seatAt = new THREE.Vector3();
+  private seatQ = new THREE.Quaternion();
+  private standQ = new THREE.Quaternion();
+
+  /** On a bike: from standing beside it, a hop and a leg over onto the saddle (and back). */
+  private placeRider(v: Vehicle, dt: number): void {
+    const m = this.player;
+    const view = v.view!;
+    const k = this.drive.mountK;
+    const e = k * k * (3 - 2 * k);
+    view.chassis.updateMatrixWorld(true);
+    const seat = riderSeat(v.spec);
+    this.seatAt.set(0, seat.y - m.hipHeight + 0.04, seat.z).applyMatrix4(view.chassis.matrixWorld);
+    view.chassis.getWorldQuaternion(this.seatQ);
+    this.standQ.setFromAxisAngle(Y_UP, this.heading);
+    const st = this.drive.phase === 'exit' ? this.drive.dismountAt : this.pos;
+    const sx = st.x;
+    const sz = st.z;
+    const sy = this.app.cityQuery.groundY(sx, sz);
+    m.root.position.set(sx + (this.seatAt.x - sx) * e, sy + (this.seatAt.y - sy) * e + Math.sin(Math.PI * k) * 0.3, sz + (this.seatAt.z - sz) * e);
+    m.root.quaternion.copy(this.standQ).slerp(this.seatQ, e);
+    m.root.visible = true;
+    m.pose = k > 0.55 ? 'ride' : 'none';
+    m.rideLean = v.spec.extras.includes('fairing') ? Math.min(1, 0.4 + v.speed / 40) : v.spec.extras.includes('cruiser') ? -0.3 : 0.2;
+    m.update(dt, 0);
+  }
+
   /** Inside a shop you walked into unseen. */
   private isHidden(): boolean {
-    return !this.drive.inVehicle && !!this.interiors.current && this.interiors.hidden;
+    return !this.drive.inVehicle && ((!!this.interiors.current && this.interiors.hidden) || (this.burglary.inHome && !this.wanted.recentlySeen));
   }
 
   private shopTalk: Interactable | null = null;
@@ -983,47 +1067,205 @@ export class Sandbox {
       enabled: () => true,
       onInteract: () => {},
     });
+    if (this.robbery.active) return [];
     it.position.copy(clerk.pos);
-    it.label = `${shop.prof.name} clerk`;
-    it.verb = shop.prof.stock.length ? 'Buy' : 'Talk';
-    it.onInteract = () => this.shop(shop, clerk);
+    const cat = shop.prof.category;
+    const who = cat === 'bank' ? 'teller' : 'clerk';
+    it.label = `${shop.prof.name} ${who}`;
+    if (this.combat.showingGun) {
+      // Gun out: the counter turns into a hold-up.
+      it.verb = 'Rob';
+      it.hold = 0.6;
+      it.radius = cat === 'bank' ? 4.2 : 3.2;
+      it.onInteract = () => this.robbery.start(shop, clerk);
+    } else {
+      it.verb = shop.prof.stock.length ? 'Buy' : cat === 'cars' ? 'Browse' : 'Talk';
+      it.hold = undefined;
+      it.radius = 2.6;
+      it.onInteract = () => this.shop(shop, clerk);
+    }
     return [it];
   }
 
-  /** Buying at the counter, through the clerk. */
+  /** Buying at the counter: the clerk says hello, then the shop screen. */
   private shop(shop: Shop, clerk: Actor): void {
     const s = this.session;
     const prof = shop.prof;
-    const offers: ShopOffer[] = prof.stock.map((st: StockItem) => {
-      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
-      const single = w && (w.kind === 'melee' || w.kind === 'gun');
-      return {
-        label: st.label,
-        price: st.price,
-        blocked: single && s.hasItem(st.item) ? 'owned' : undefined,
-        group: single ? 'arms' : st.item.startsWith('ammo') ? 'ammo' : 'goods',
-      };
-    });
-    SPEAKERS.clerk.name = clerk.model.appearance ? `${prof.name.charAt(0)}${prof.name.slice(1).toLowerCase()} clerk` : 'Clerk';
-    SPEAKERS.clerk.appearance = { ...clerk.model.appearance };
     const hour = (this.app.world.minutes % 1440) / 60;
     const hello = hour < 12 ? 'Morning!' : hour < 18 ? 'Afternoon.' : 'Evening.';
-    const greeting = prof.category === 'guns' ? `${hello} Everything on the wall is legal, the paperwork is quick.` : prof.category === 'bar' ? `${hello} What are we drinking?` : prof.category === 'food' || prof.category === 'cafe' ? `${hello} For here or to go?` : `${hello} What can I get you?`;
-    this.openDialogue(shopDialogue(prof.name, offers, s.data.money, greeting), (emits) => {
-      const e = emits.find((x) => x.startsWith('buy:'));
-      if (!e) return;
-      const st = prof.stock[Number(e.slice(4))];
-      if (!st || s.data.money < st.price) return;
-      if (!s.addItem(st.item, st.qty)) {
-        this.app.notify.toast({ kind: 'warning', title: 'No room', body: 'Your pockets are full.', icon: 'bag' });
-        return;
-      }
-      s.addMoney(-st.price);
-      const w = Object.values(WEAPONS).find((x) => x.item === st.item);
-      if (w?.clip && !(w.id in s.data.clips)) s.data.clips[w.id] = 0;
-      this.app.audio.play('buy');
-      this.app.notify.toast({ kind: 'money', title: `-${formatMoney(st.price)}`, body: st.label, icon: ITEMS[st.item]?.icon ?? 'bag', silent: true });
+    const cat = prof.category;
+    const greeting =
+      cat === 'guns'
+        ? `${hello} Everything on the wall is legal, the paperwork is quick.`
+        : cat === 'cars'
+          ? `${hello} Every one of these runs. Mostly. Have a look around.`
+          : cat === 'bar'
+            ? `${hello} What are we drinking?`
+            : cat === 'food' || cat === 'cafe'
+              ? `${hello} For here or to go?`
+              : `${hello} What can I get you?`;
+    const entries: ShopEntry[] = cat === 'cars' ? this.carEntries() : prof.stock.map((st, i) => this.stockEntry(st, i));
+    if (!entries.length) {
+      this.openDialogue(shopDialogue(prof.name, [], s.data.money, greeting));
+      return;
+    }
+    const name = `${prof.name.charAt(0)}${prof.name.slice(1).toLowerCase()}`;
+    const kind: Record<string, string> = { guns: 'Gun store', pawn: 'Pawn shop', fireworks: 'Fireworks', mart: 'Convenience store', pharmacy: 'Pharmacy', hardware: 'Hardware', food: 'Restaurant', cafe: 'Café', bar: 'Bar', cars: 'Used car lot' };
+    const screen: ShopScreen = new ShopScreen({
+      title: prof.name,
+      kind: kind[cat] ?? 'Shop',
+      icon: cat === 'guns' ? 'gun' : cat === 'cars' ? 'car' : cat === 'fireworks' ? 'bomb' : cat === 'pharmacy' ? 'bandage' : 'bag',
+      speaker: clerk.model.appearance ? `${name} ${cat === 'cars' ? 'dealer' : 'clerk'}` : 'Clerk',
+      greeting,
+      entries,
+      money: () => s.data.money,
+      buy: (e) => {
+        const err = cat === 'cars' ? this.buyCar(shop, e) : this.buyStock(prof.stock[Number(e.key)]);
+        if (!err && cat !== 'cars') {
+          const st = prof.stock[Number(e.key)];
+          const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+          if (w && (w.kind === 'melee' || w.kind === 'gun')) screen.markOwned(e);
+        }
+        return err;
+      },
+      onClose: () => {
+        this.dialogueOpen = false;
+      },
     });
+    this.dialogueOpen = true;
+    s.data.stats.conversations++;
+    this.app.screens.push(screen);
+  }
+
+  /** One shelf item as a shop entry. */
+  private stockEntry(st: StockItem, i: number): ShopEntry {
+    const s = this.session;
+    const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+    const it = ITEMS[st.item];
+    if (w) {
+      const single = w.kind === 'melee' || w.kind === 'gun';
+      const ammo = w.ammo && w.kind === 'gun' ? ITEMS[w.ammo]?.name : null;
+      const what = w.kind === 'melee' ? 'Melee' : w.kind === 'gun' ? (w.pellets ? 'Shotgun' : w.auto && !w.twoHanded ? 'Submachine gun' : w.twoHanded ? 'Rifle' : 'Handgun') : w.kind === 'thrown' ? 'Thrown' : 'Placed charge';
+      return {
+        key: String(i),
+        name: st.label,
+        sub: ammo ? `${what} · ${ammo}` : what,
+        group: w.kind === 'gun' || w.kind === 'melee' ? 'Weapons' : 'Explosives',
+        price: st.price,
+        icon: it?.icon ?? 'gun',
+        blurb: it?.description ?? '',
+        stats: weaponStats(w),
+        tag: st.qty > 1 ? `×${st.qty}` : w.auto ? 'Auto' : undefined,
+        blocked: single && s.hasItem(st.item) ? 'Owned' : undefined,
+        preview: () => {
+          const m = weaponMesh(w.id);
+          return m ? { obj: m } : null;
+        },
+      };
+    }
+    const ammo = AMMO[st.item];
+    if (ammo) {
+      const users = Object.values(WEAPONS).filter((x) => x.ammo === st.item).map((x) => x.name);
+      return {
+        key: String(i),
+        name: ammo.name,
+        sub: `Box of ${ammo.box}`,
+        group: 'Ammo',
+        price: st.price,
+        icon: 'ammo',
+        blurb: `${it?.description ?? ''} Fits: ${users.join(', ')}.`,
+        stats: [
+          { label: 'Rounds', value: Math.min(1, ammo.box / 60), text: String(ammo.box) },
+          { label: 'Per round', value: Math.min(1, st.price / ammo.box / 10), text: formatMoney(Math.round((st.price / ammo.box) * 10) / 10) },
+          { label: 'Carried', value: Math.min(1, s.count(st.item) / (it?.stack ?? 1)), text: `${s.count(st.item)} / ${it?.stack ?? 0}` },
+        ],
+        tag: `×${ammo.box}`,
+      };
+    }
+    const fx = it?.stat ?? '';
+    return {
+      key: String(i),
+      name: st.label,
+      sub: it?.category === 'consumable' ? 'Consumable' : 'Item',
+      group: 'Goods',
+      price: st.price,
+      icon: it?.icon ?? 'bag',
+      blurb: it?.description ?? '',
+      stats: [
+        ...(fx ? [{ label: 'Effect', value: Math.min(1, (Number(/\d+/.exec(fx)?.[0]) || 10) / 40), text: fx }] : []),
+        { label: 'Carried', value: Math.min(1, s.count(st.item) / (it?.stack ?? 1)), text: `${s.count(st.item)} / ${it?.stack ?? 0}` },
+      ],
+    };
+  }
+
+  private buyStock(st: StockItem | undefined): string | null {
+    const s = this.session;
+    if (!st) return 'Sold out.';
+    if (s.data.money < st.price) return 'Not enough cash';
+    if (!s.addItem(st.item, st.qty)) return "Your pockets are full. Can't carry any more of that.";
+    s.addMoney(-st.price);
+    const w = Object.values(WEAPONS).find((x) => x.item === st.item);
+    if (w?.clip && !(w.id in s.data.clips)) s.data.clips[w.id] = 0;
+    return null;
+  }
+
+  private carEntries(): ShopEntry[] {
+    const rnd = new Rng(this.app.city.seed + Math.floor(this.app.world.minutes / 1440));
+    const order = ['Everyday', 'Performance', 'Utility', 'Bikes'];
+    const list = dealerStock().map((spec) => {
+      const t = vehicleTier(spec);
+      const paint = pickPaint(spec, () => rnd.next());
+      const group = spec.cls === 'moto' ? 'Bikes' : ['pickup', 'van', 'minivan', 'suv'].includes(spec.cls) ? 'Utility' : t >= 2 ? 'Performance' : 'Everyday';
+      return {
+        key: `${spec.id}:${paint.primary}:${paint.secondary}`,
+        name: vehicleName(spec),
+        sub: spec.cls,
+        group,
+        price: vehiclePrice(spec),
+        icon: spec.cls === 'moto' ? 'bike' : 'car',
+        blurb: `${spec.perf.drive.toUpperCase()} · ${spec.engine === 'none' ? 'no' : spec.engine} engine · ${spec.cls === 'moto' ? 'two wheels' : `${spec.doors.length} doors`}. Delivered to the lot with a full tank.`,
+        stats: vehicleStats(spec),
+        tag: `Tier ${t}`,
+        preview: (): { obj: THREE.Object3D; dispose: () => void; fit: THREE.Object3D } => {
+          const view = new VehicleView(spec, paint);
+          view.setPose(0, 0, 0, 0, 0, 0, 0);
+          view.update(0, 0);
+          return { obj: view.root, dispose: () => view.dispose(), fit: view.body };
+        },
+      };
+    });
+    return list.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group) || a.price - b.price);
+  }
+
+  /** The lot hands over the keys: the car waits on a free space nearby. */
+  private buyCar(shop: Shop, e: ShopEntry): string | null {
+    const s = this.session;
+    const [id, p0, p1] = e.key.split(':');
+    const spec = VEHICLE_BY_ID[id];
+    if (!spec) return 'That one just sold.';
+    if (s.data.money < e.price) return 'Not enough cash';
+    const sys = this.app.world.vehicles;
+    let spot: { x: number; z: number; yaw: number } | null = null;
+    let best = Infinity;
+    for (const p of this.app.city.parking) {
+      if (p.kind !== 'dealer' && p.kind !== 'lot') continue;
+      const d = Math.hypot(p.x - shop.s.x, p.z - shop.s.z);
+      if (d > 70 || d >= best) continue;
+      if (sys.near(p.x, p.z, 3).some((v) => Math.hypot(v.body.x - p.x, v.body.z - p.z) < 2.6)) continue;
+      if (sys.spotHasCar(this.app.city.parking.indexOf(p))) continue;
+      best = d;
+      spot = p;
+    }
+    if (!spot) {
+      const out = this.interiors.doorOutside(shop);
+      const at = this.freeSpot(out.x + Math.sin(shop.s.rot) * 5, out.z + Math.cos(shop.s.rot) * 5);
+      spot = { x: at.x, z: at.z, yaw: shop.s.rot + Math.PI / 2 };
+    }
+    s.addMoney(-e.price);
+    this.drive.deliver(spec, { primary: Number(p0), secondary: Number(p1) }, spot.x, spot.z, spot.yaw);
+    s.setWaypoint({ x: spot.x, z: spot.z });
+    this.app.notify.toast({ kind: 'money', title: `-${formatMoney(e.price)}`, body: `${vehicleName(spec)} · parked on the lot, waypoint set`, icon: 'car' });
+    return null;
   }
 
   /** Talk to the pump attendant and pay for fuel. */
@@ -1065,6 +1307,8 @@ export class Sandbox {
     this.player.root.visible = this.drive.phase === 'foot';
     if (this.drive.phase === 'foot') this.player.pose = 'dead';
     this.lock.cancel();
+    this.burglary.abort();
+    this.robbery.abort();
     const why = cause === 'shot' ? 'Shot down' : cause === 'fight' ? 'Beaten up' : cause === 'explosion' ? 'Caught in the blast' : cause === 'crash' ? 'Wrapped around the wreck' : cause === 'vehicle' ? 'Hit by a car' : 'Hurt too badly';
     this.app.notify.banner('down', 'Blacked Out', why);
   }
@@ -1091,6 +1335,8 @@ export class Sandbox {
     this.wanted.clear();
     this.police.reset();
     this.interiors.reset();
+    this.burglary.abort();
+    this.robbery.abort();
     const fee = Math.min(s.data.money, 100);
     s.addMoney(-fee);
     s.setHealth(100);
@@ -1108,6 +1354,7 @@ export class Sandbox {
     this.police.dispose();
     this.destruction.dispose();
     this.interiors.dispose();
+    this.burglary.dispose();
     this.lock.destroy();
     this.wheel.destroy();
     const pop = this.app.world.population;

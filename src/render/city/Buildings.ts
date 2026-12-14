@@ -1,3 +1,4 @@
+import { homeDoor } from '@/world/interiors/homes';
 import * as THREE from 'three';
 import { Rng } from '@/core/math';
 import { hex, type RGB } from '../MeshBuilder';
@@ -111,7 +112,7 @@ export function buildStructure(s: Structure, kit: Kit, atlas: SignAtlas): void {
       const floors = s.floors;
       plinth(b);
       walls(b, 0.32, s.h);
-      const doorU = s.kind === 'mansion' ? 0 : rng.range(-b.hw * 0.3, b.hw * 0.3);
+      const doorU = homeDoor(s).u;
       const winW = s.kind === 'mansion' ? 1.3 : rng.pick([1.1, 1.3, 1.6]);
       const winH = s.kind === 'mansion' ? 2 : 1.4;
       const spacing = s.kind === 'mansion' ? 3 : rng.range(2.8, 3.6);

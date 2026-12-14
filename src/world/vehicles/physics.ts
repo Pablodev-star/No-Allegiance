@@ -326,7 +326,9 @@ function stepSuspension(b: Body, spec: VehicleSpec, dt: number): void {
   const z = p.damping;
   const soft = 1.4 / Math.max(0.6, p.spring);
   const pitchT = clamp(b.ax * 0.011 * soft, -0.16, 0.16);
-  const rollT = clamp(b.ay * 0.013 * soft, -0.16, 0.16);
+  // Bikes lean into the turn (left side down turning left); cars roll out of it.
+  const bike = spec.track === 0;
+  const rollT = bike ? clamp(-Math.atan(b.ay / G) * 0.95, -0.75, 0.75) : clamp(b.ay * 0.013 * soft, -0.16, 0.16);
   const n = Math.max(1, Math.ceil(dt / (1 / 120)));
   const h = dt / n;
   for (let i = 0; i < n; i++) {
@@ -338,7 +340,7 @@ function stepSuspension(b: Body, spec: VehicleSpec, dt: number): void {
     b.heave += b.heaveV * h;
   }
   b.pitch = clamp(b.pitch, -0.3, 0.3);
-  b.roll = clamp(b.roll, -0.3, 0.3);
+  b.roll = clamp(b.roll, bike ? -0.8 : -0.3, bike ? 0.8 : 0.3);
   b.heave = clamp(b.heave, -0.3, 0.4);
 }
 

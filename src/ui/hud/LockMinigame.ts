@@ -59,13 +59,14 @@ export class LockMinigame {
     parent.append(this.el);
   }
 
-  start(tier: number, name: string, done: () => void, failed: () => void): void {
-    this.cfg = lockDifficulty(tier);
+  /** `title` replaces "Breaking into the …"; `passes` overrides the number of locks. */
+  start(tier: number, name: string, done: () => void, failed: () => void, opts: { passes?: number; title?: string } = {}): void {
+    this.cfg = { ...lockDifficulty(tier), ...(opts.passes ? { passes: opts.passes } : {}) };
     this.done = done;
     this.failed = failed;
     this.passed = 0;
     this.active = true;
-    this.label.textContent = `Breaking into the ${name}`;
+    this.label.textContent = opts.title ?? `Breaking into the ${name}`;
     this.reset(true);
     this.el.classList.add('is-on');
   }

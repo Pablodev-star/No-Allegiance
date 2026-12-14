@@ -280,6 +280,8 @@ export class CharacterModel {
   private act: { kind: CharAction; t: number; dur: number; dir: number } | null = null;
   /** Held pose layered over walking/idle. */
   pose: CharPose = 'none';
+  /** 0..1, how far a rider tucks in (sport bikes, speed). */
+  rideLean = 0;
   private fall = 0;
   private opacity = 1;
 
@@ -564,8 +566,14 @@ export class CharacterModel {
     r.root.rotation.z = 0;
     r.head.rotation.x = 0;
     if (r.root.rotation.x === 0) r.root.position.y = 0;
+    if (this.pose !== 'ride') r.legL.rotation.z = r.legR.rotation.z = 0;
     this.applyPose();
     this.applyAction(dt);
+  }
+
+  /** Hip height above the feet (m), for seating the character. */
+  get hipHeight(): number {
+    return this.rig.legL.position.y * this.rig.root.scale.y;
   }
 
   /** Starts a one-shot move. `dir` picks a side for dives and throws (+1 left, −1 right). */
@@ -620,6 +628,18 @@ export class CharacterModel {
         r.armR.rotation.z = 0.3;
         r.armL.rotation.z = -0.3;
         r.body.rotation.x = 0.15;
+        break;
+      case 'ride':
+        // Astride: thighs forward and apart, hands on the bars, leaning in.
+        r.legL.rotation.x = r.legR.rotation.x = -1.25 - this.rideLean * 0.15;
+        r.legL.rotation.z = 0.32;
+        r.legR.rotation.z = -0.32;
+        r.armL.rotation.x = r.armR.rotation.x = -1.15 - this.rideLean * 0.3;
+        r.armL.rotation.z = -0.28;
+        r.armR.rotation.z = 0.28;
+        r.body.rotation.x = 0.18 + this.rideLean * 0.35;
+        r.body.position.y = 0;
+        r.head.rotation.y = 0;
         break;
       case 'brace':
         r.armR.rotation.x = r.armL.rotation.x = -1.1;
@@ -714,7 +734,7 @@ export class CharacterModel {
 
 export type CharAction = 'slap' | 'punch' | 'kick' | 'swing' | 'stab' | 'shoot' | 'throw' | 'hit' | 'dive' | 'thrown' | 'grab';
 /** Held poses: one-handed aim, two-handed aim, hands up, cuffed, guard. `dead` lies flat. */
-export type CharPose = 'none' | 'aim' | 'aim2' | 'hands' | 'cuffed' | 'brace' | 'dead';
+export type CharPose = 'none' | 'aim' | 'aim2' | 'hands' | 'cuffed' | 'brace' | 'dead' | 'ride';
 
 const ACTION_TIME: Record<CharAction, number> = {
   slap: 0.38,
