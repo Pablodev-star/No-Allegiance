@@ -8,7 +8,7 @@ import { formatMoney } from '@/core/math';
 import { RallyHud } from '@/ui/hud/RallyHud';
 import { RallyScreen } from '@/ui/screens/RallyScreen';
 import { RallyWorld } from './RallyWorld';
-import { RallyRace, type RallyLevel, type RallyMode, type RallyOptions } from './RallyRace';
+import { RallyRace, type RallyLevel, type RallyMode, type RallyOptions, type RallyResult } from './RallyRace';
 import { PADDOCK, TRACK_W, lapTime, nearest, onCauseway, onIsland, track } from './track';
 
 export interface RallyHost {
@@ -36,7 +36,7 @@ export class RallyPark {
   private hud: RallyHud;
   private padArmed = true;
   private desk: Interactable;
-  private story: { done: (win: boolean) => void } | null = null;
+  private story: { done: (r: RallyResult | null) => void; target?: number } | null = null;
   private resultsOpen = false;
 
   constructor(
@@ -115,12 +115,16 @@ export class RallyPark {
     );
   }
 
-  /** A story race against one named rival (plus a couple of others). */
-  startStory(o: { boss: NonNullable<RallyOptions['boss']>; laps: number; rivals: number }, done: (win: boolean) => void): boolean {
+  /**
+   * A story event: a race against a named rival (`boss`), or a time trial
+   * against a `target` time. `done` gets the result (null if abandoned).
+   */
+  startStory(o: { boss?: NonNullable<RallyOptions['boss']>; laps: number; rivals: number; target?: number }, done: (r: RallyResult | null) => void): boolean {
     const car = this.host.car();
     if (!car || this.racing) return false;
-    this.story = { done };
-    this.begin(car, { mode: 'race', laps: o.laps, rivals: Math.max(1, o.rivals), level: 'story', boss: o.boss });
+    this.story = { done, target: o.target };
+    if (o.boss || o.rivals > 0) this.begin(car, { mode: 'race', laps: o.laps, rivals: Math.max(1, o.rivals), level: 'story', boss: o.boss });
+    else this.begin(car, { mode: 'solo', laps: o.laps, rivals: 0, level: 'story' });
     return true;
   }
 
@@ -212,13 +216,13 @@ export class RallyPark {
           result: res,
           records,
           prize,
-          title: story ? (res.place === 1 ? 'You beat them' : 'Beaten') : undefined,
+          title: story ? (story.target ? (res.total <= story.target ? `Under ${lapTime(story.target)}` : `Missed ${lapTime(story.target)}`) : res.place === 1 ? 'You beat them' : 'Beaten') : undefined,
           onClose: () => {
             this.resultsOpen = false;
             this.end();
             if (story) {
               this.story = null;
-              story.done(res.place === 1);
+              story.done(res);
             }
             if (prize) this.app.notify.toast({ kind: 'money', title: `+${formatMoney(prize)}`, body: 'Prize money', icon: 'money', duration: 2.5 });
           },
@@ -243,7 +247,7 @@ export class RallyPark {
     if (why) this.app.notify.toast({ kind: 'warning', title: 'Race abandoned', body: why, icon: 'flag', duration: 3 });
     if (story) {
       this.story = null;
-      story.done(false);
+      story.done(null);
     }
   }
 

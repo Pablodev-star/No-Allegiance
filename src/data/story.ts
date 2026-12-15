@@ -65,6 +65,20 @@ export const STORY_SPEAKERS: Record<string, Speaker> = {
   },
   skip: { id: 'skip', name: 'Lonnie Pratt', color: '#d8c8a8', pitch: 1.1, appearance: { skin: 5, hair: 9, hairColor: 3, facialHair: 1, top: 2, topColor: 11 } },
   guard: { id: 'guard', name: 'Guard', color: '#9fb4c8', pitch: 0.75 },
+  rook: {
+    id: 'rook',
+    name: 'Rook Varela',
+    color: '#5fd38a',
+    pitch: 1.05,
+    appearance: { skin: 3, hair: 8, hairColor: 1, eyes: 2, brows: 1, mouth: 2, top: 3, topColor: 7, bottom: 1, bottomColor: 1, facialHair: 3, glasses: 2, hat: 0, chain: true, watch: true },
+  },
+  rosa: {
+    id: 'rosa',
+    name: 'Rosa Quintero',
+    color: '#e07a5f',
+    pitch: 1.1,
+    appearance: { skin: 5, hair: 5, hairColor: 6, eyes: 1, brows: 2, mouth: 1, top: 1, topColor: 4, bottom: 5, bottomColor: 2, facialHair: 0, glasses: 1, hat: 0, chain: false, watch: false },
+  },
   letter: { id: 'letter', name: "Nico's letter", color: '#d8c8a8', pitch: 1 },
 };
 
@@ -545,6 +559,257 @@ export const STORY_DIALOGUES: Record<string, DialogueDef> = {
     lines: {
       a: line('luigi', 'You! You have legs, you have a face, you have a license? Doesn\'t matter. My delivery boy went to the beach and never came back.', 'b'),
       b: line('luigi', 'Three pies, three addresses, one scooter. If the pizza is cold, they don\'t pay, and if they don\'t pay, you don\'t get paid. Andiamo!', null),
+    },
+  },
+  // ---------------------------------------------------------------- expansion: prologue
+  p1b_brief: {
+    id: 'p1b_brief',
+    start: 'a',
+    lines: {
+      a: line('dez', "Before you touch anything with a price tag, you learn on something nobody will cry over. Blue Hopper, right outside. Its owner owes me four hundred dollars and an apology.", 'b'),
+      b: line('dez', "How it works: walk up to a parked car, hold the interact key. You'll get a lock to pick. Fast hands, steady eyes. Miss and the alarm starts screaming.", 'c'),
+      c: {
+        speaker: 'dez',
+        text: "People watch. If somebody sees you, they call it in and you get stars. Stars mean cops. Keep your head down and pick quiet spots.",
+        choices: [
+          { text: 'And if the cops show up?', next: 'cops', tone: 'calm' },
+          { text: "I've done this before.", next: 'before', tone: 'tough' },
+        ],
+      },
+      cops: line('dez', "Then you drive. Get out of their sight and stay out until the stars fade. Never bring heat to my door. That's the only rule that matters here.", null),
+      before: line('dez', "Sure you have. Nico said that once too, then he backed my tow truck into the harbor. Humor me.", null),
+    },
+  },
+  p1b_drive: {
+    id: 'p1b_drive',
+    start: 'a',
+    lines: {
+      a: line('dez', 'Ha. Not bad. Now drive it. Gas, brake, and the brake again backwards if you need to reverse. The handbrake swings the back out, use it in tight corners.', 'b'),
+      b: line('dez', "Loop past the mall and the Coral Motel and bring it back. Gently. A car's only worth something if it arrives.", null),
+    },
+  },
+  p1b_done: {
+    id: 'p1b_done',
+    start: 'a',
+    lines: {
+      a: line('dez', 'All four wheels still pointing the same way. I am almost impressed.', 'b'),
+      b: line('dez', "The Flats run on cars. Cars in, parts out, rent paid. Halloran's people want the whole neighborhood bulldozed for their 'Bayfront Renewal'. Every block that pays its rent is one more block they can't take.", 'c'),
+      c: {
+        speaker: 'dez',
+        text: "That's why Nico flew for whoever paid. And that's why I need you sharp. Tomorrow, a real car.",
+        choices: [
+          { text: 'Halloran. I keep hearing that name.', next: 'name', tone: 'calm' },
+          { text: 'Ready when you are.', next: null, tone: 'tough' },
+        ],
+      },
+      name: line('dez', "You'll hear it a lot more. He owns the cranes, the billboards and half the council. Keep your head down and keep earning.", null),
+    },
+  },
+  // ---------------------------------------------------------------- expansion: chapter 1
+  c1a2_brief: {
+    id: 'c1a2_brief',
+    start: 'a',
+    lines: {
+      a: line('dez', "The garage was a start. But people don't tell strangers anything. They tell faces they've seen at the bar, at the motel, on the docks.", 'b'),
+      b: line('dez', "Start with Rosa Quintero. She runs the tavern on the harbor. Nico drank there every Friday and never paid his tab. She'll remember him.", 'c'),
+      c: line('dez', "Then the Marlin Motel out on Route 9. Pilots stay there between runs. Then the docks. Don't push. Just be seen.", null),
+    },
+  },
+  c1a2_rosa: {
+    id: 'c1a2_rosa',
+    start: 'a',
+    lines: {
+      a: line('rosa', "If you're here about the eviction notices, I already told the last suit: this tavern has stood here since before his father was born.", 'b'),
+      b: {
+        speaker: 'rosa',
+        text: '...You are not a suit. Oh. Oh, you have his eyes. You are looking for Nico.',
+        choices: [
+          { text: 'He owes you money, right?', next: 'tab', tone: 'funny' },
+          { text: 'When did you see him last?', next: 'last', tone: 'calm' },
+        ],
+      },
+      tab: line('rosa', "Three hundred and twelve dollars. I keep the tab pinned behind the bar so he has to come back. He always does. He always did.", 'last'),
+      last: line('rosa', "Last time he sat right there, white as the napkins. A man in a grey suit came in, sat beside him, said one word. 'Gravel.' Nico paid his whole tab in cash and left.", 'c'),
+      c: line('rosa', "Halloran's people have been buying the harbor one lease at a time. They want the waterfront empty. Ask at the Marlin, the pilots know more than I do.", null),
+    },
+  },
+  c1a2_photo: {
+    id: 'c1a2_photo',
+    start: 'a',
+    lines: {
+      a: line('dez', "You found what on the noticeboard? Read it to me.", 'b'),
+      b: {
+        speaker: 'dez',
+        text: "...A 'missing' poster. For Nico. With the word MISSING crossed out and DEAD written over it. In marker. Pinned with a gold Halloran Development pin.",
+        choices: [
+          { text: "That's a message.", next: 'c', tone: 'calm' },
+          { text: "I'm going to find who pinned it.", next: 'c', tone: 'tough' },
+        ],
+      },
+      c: line('dez', "It's a message for whoever comes asking. Which is you. Get to the docks, and watch who follows you there.", null),
+    },
+  },
+  c1a2_done: {
+    id: 'c1a2_done',
+    start: 'a',
+    lines: {
+      a: line('dez', 'Three guys? From the motel? In matching boots? Those are company boots, the ones the Halloran site crews wear.', 'b'),
+      b: line('dez', "So somebody with money wants Nico forgotten. And somebody with money now knows your face. Congratulations, you're a person of interest.", 'c'),
+      c: line('dez', "Cole Brandt at the truck stop knows who moves what in this town. Go see him. And start sleeping with one eye open.", null),
+    },
+  },
+  // ---------------------------------------------------------------- expansion: chapter 2, Gravel Point
+  c2e_call: {
+    id: 'c2e_call',
+    start: 'a',
+    lines: {
+      a: line('kiki', "Hey. It's Kiki. Don't talk, listen. I'm not saying any more about Nico on a phone or in this city.", 'b'),
+      b: line('kiki', 'Gravel Point. The rally park on the island east of Palmcrest. Take Harbor Road, then the dirt track, then the causeway. Bring a car you like.', 'c'),
+      c: line('kiki', "And {first}? Nico used to race there. Under a different name. That's all for now.", null),
+    },
+  },
+  c2e_brief: {
+    id: 'c2e_brief',
+    start: 'a',
+    lines: {
+      a: line('kiki', "Welcome to Gravel Point. Used to be a quarry. Then a rally park. Now it's a 'future development site' if you read the signs Halloran put up.", 'b'),
+      b: line('kiki', "Nico raced here every Saturday. They called him Night Owl, because he only drove after sunset and he never lost on the north hairpins.", 'c'),
+      c: {
+        speaker: 'kiki',
+        text: "I'll tell you the rest when I know you can drive dirt. One flying lap, under a minute forty-five. Roll onto the start pad when you're ready.",
+        choices: [
+          { text: 'Any tips?', next: 'tips', tone: 'calm' },
+          { text: 'Start the clock.', next: null, tone: 'tough' },
+        ],
+      },
+      tips: line('kiki', "Brake before the turn, not in it. Gravel bites less than tarmac, so give it room. If you spin off, R puts you back on the stage. Don't be proud about it.", null),
+    },
+  },
+  c2e_done: {
+    id: 'c2e_done',
+    start: 'a',
+    lines: {
+      a: line('kiki', "Okay. Okay, you're his sibling all right. Same terrible line through the hairpins. Same result.", 'b'),
+      b: line('kiki', "Here's the rest. The week before he disappeared, Nico raced Rook Varela for pink slips. Rook drives for Halloran Development, paid in cash and new tyres.", 'c'),
+      c: line('kiki', "Nico lost. Lost his car, the Owl. And he took it badly, because something in that car mattered more than the car. He kept saying 'the glovebox, Kiki, the glovebox'.", 'd'),
+      d: line('kiki', "Rook still has the Owl. Rook races anyone with a pink slip. Get some practice in. When you're ready, come find me here.", null),
+    },
+  },
+  c2f_brief: {
+    id: 'c2f_brief',
+    start: 'a',
+    lines: {
+      a: line('rook', "So you're the little sibling. Kiki's been talking you up. I hope you drive better than your brother loses.", 'b'),
+      b: {
+        speaker: 'rook',
+        text: "Two laps. You, me, and two of my friends to keep it interesting. You win, the Owl is yours. I win, I take whatever you drove in on.",
+        choices: [
+          { text: 'Why race at all? Halloran pays you.', next: 'why', tone: 'calm' },
+          { text: "Deal. Start counting your losses.", next: 'deal', tone: 'tough' },
+        ],
+      },
+      why: line('rook', "Halloran pays me to win. And to keep an eye on who comes sniffing around here. Two jobs, one car. Get on the pad.", null),
+      deal: line('rook', "Big talk for someone who learned this stage last week. Get on the pad.", null),
+    },
+  },
+  c2f_won: {
+    id: 'c2f_won',
+    start: 'a',
+    lines: {
+      a: line('rook', "...Fine. A deal's a deal, even out here. The Owl is parked behind the pit garages. Keys are in it.", 'b'),
+      b: {
+        speaker: 'rook',
+        text: "One thing, for free. Your brother wasn't scared of losing a race. He was scared of what he saw from the air. Halloran told me to watch for anyone who asked about his flight logs.",
+        choices: [
+          { text: 'Then why tell me?', next: 'why', tone: 'calm' },
+          { text: "Tell Halloran I'm coming.", next: 'tell', tone: 'tough' },
+        ],
+      },
+      why: line('rook', "Because I race for money, not for funerals. Now go, before I remember who signs my cheques.", null),
+      tell: line('rook', "Tell him yourself. I'm not paid enough to deliver that message.", null),
+    },
+  },
+  c2f_glovebox: {
+    id: 'c2f_glovebox',
+    start: 'a',
+    lines: {
+      a: line('kiki', "You got it? You got the Owl! Check the glovebox. Under the false bottom, Nico always had a false bottom.", 'b'),
+      b: {
+        speaker: 'kiki',
+        text: "...A folded flight plan. Night runs over the bay, and a list of drop coordinates with dates. The last one is the night he vanished. And it says 'V. pickup' in his handwriting.",
+        choices: [
+          { text: 'V. As in Voss.', next: 'c', tone: 'calm' },
+          { text: 'He was flying for them.', next: 'c', tone: 'tough' },
+        ],
+      },
+      c: line('kiki', "Nina Voss has a seaplane, and she's been looking for a pilot. Funny timing. Go and say yes to her. Then follow the route on that plan.", 'd'),
+      d: line('kiki', "The Owl's yours now, by the way. Papers and all. Park it in a garage, if you have one. Nico would hate it getting scratched.", null),
+    },
+  },
+  // ---------------------------------------------------------------- expansion: side jobs
+  s_repo_brief: {
+    id: 's_repo_brief',
+    start: 'a',
+    lines: {
+      a: line('cole', "My cousin Darnell does repossessions. Finance companies, bad debts, you know. He's short a driver and long on cars that need taking.", 'b'),
+      b: line('cole', "White Lumen in a Palmcrest driveway, then a red Outrider off Route 9. Drop both at the tow yard behind my truck stop. Darnell pays by the car.", 'c'),
+      c: {
+        speaker: 'cole',
+        text: "Is it legal? Mostly. The paperwork is legal. The way you'll be collecting is less legal.",
+        choices: [
+          { text: 'Mostly legal is my favorite kind.', next: null, tone: 'funny' },
+          { text: 'Just tell me where.', next: null, tone: 'tough' },
+        ],
+      },
+    },
+  },
+  s_repo_done: {
+    id: 's_repo_done',
+    start: 'a',
+    lines: {
+      a: line('cole', "Darnell says thanks, and that he's never seen a car arrive with that much dirt on the roof. I didn't ask.", 'b'),
+      b: line('cole', "Funny thing. Both owners got loans from the same bank. Halloran's bank. Both live on blocks in the Bayfront Renewal zone. Coincidences cost extra around here.", null),
+    },
+  },
+  s_cold_brief: {
+    id: 's_cold_brief',
+    start: 'a',
+    lines: {
+      a: line('nina', "Not every job is a secret. My family sells fish. Real fish. Three restaurants are waiting for theirs and my driver broke his wrist.", 'b'),
+      b: line('nina', "Fish market, Luigi's, then the Hotel Palms kitchen. The truck keeps it cold, but only for so long. Don't stop to sightsee.", 'c'),
+      c: {
+        speaker: 'nina',
+        text: "Why me, you're thinking? Because a business that looks legitimate needs drivers who look like they work here.",
+        choices: [
+          { text: 'And the boxes that are not fish?', next: 'boxes', tone: 'calm' },
+          { text: 'On my way.', next: null, tone: 'tough' },
+        ],
+      },
+      boxes: line('nina', "Today, every box is fish. Ask me again when we know each other better.", null),
+    },
+  },
+  s_cold_done: {
+    id: 's_cold_done',
+    start: 'a',
+    lines: {
+      a: line('nina', "Three kitchens, three happy chefs, one cold truck. You'd be amazed how rare that is.", 'b'),
+      b: line('nina', "My father built this business before men like Halloran decided the harbor was worth more empty. Fish keeps us honest. Mostly.", null),
+    },
+  },
+  s_club_brief: {
+    id: 's_club_brief',
+    start: 'a',
+    lines: {
+      a: line('kiki', "Club night! Four regulars, three laps, and a pot that's mostly real money. The rest is a coupon for free tyres.", 'b'),
+      b: line('kiki', "These guys aren't Rook, but they know every rut on this stage. Bump them, they'll bump back. Get on the pad when you're ready.", null),
+    },
+  },
+  s_club_done: {
+    id: 's_club_done',
+    start: 'a',
+    lines: {
+      a: line('kiki', "Night Owl would've been proud. Actually no, he would have sulked for a week. Same thing.", 'b'),
+      b: line('kiki', "The race desk is always open. Set some records. Halloran wants to pave this place over, so let's make it famous first.", null),
     },
   },
   // ---------------------------------------------------------------- ambient

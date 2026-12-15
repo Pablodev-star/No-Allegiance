@@ -92,14 +92,14 @@ export class RallyRace {
       v.engineOn = true;
       v.controls = { throttle: 0, brake: 1, steer: 0, handbrake: true };
       sys.add(v);
-      const grip = opts.level === 'pro' ? 10.2 : opts.level === 'story' ? 9.6 : 8.2;
+      const grip = opts.level === 'pro' ? 10.2 : opts.level === 'story' ? 8.8 : 8.2;
       this.rivals.push({
         name: boss?.name ?? NAMES[(i * 3 + Math.floor(Math.random() * 8)) % NAMES.length],
         v,
         prog: this.progAt(at.x, at.z),
         idx: nearest(this.t, at.x, at.z).i,
         finished: null,
-        ai: { grip: grip * (boss ? 1.06 : 0.94 + Math.random() * 0.1), line: (Math.random() - 0.5) * 2.4, stuck: 0, reverse: 0, off: 0, seed: Math.random() * 10 },
+        ai: { grip: grip * (boss ? 1.04 : 0.94 + Math.random() * 0.1), line: (Math.random() - 0.5) * 2.4, stuck: 0, reverse: 0, off: 0, seed: Math.random() * 10 },
       });
     }
     // Rival names must not repeat.

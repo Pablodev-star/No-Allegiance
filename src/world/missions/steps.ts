@@ -18,6 +18,7 @@ import { aircraftName } from '@/world/air/aircraft';
 import { weaponMesh } from '@/render/WeaponModels';
 import { FX_LAYER } from '@/render/PixelRenderer';
 import type { Spot } from './places';
+import { lapTime } from '@/world/rally/track';
 import { PrisonLevel, VaultLevel, type LevelHost, type PocketLevel } from './levels';
 
 export type StepResult = 'done' | { fail: string } | null;
@@ -199,10 +200,12 @@ class CarStep extends Step {
     if (old && old.view && old.alive && old !== this.c.sb.drive.car) this.c.app.world.vehicles.remove(old);
     const v = this.c.spawnCar(d.car, this.c.spot(d.at), d.paint);
     if (d.yaw !== undefined) v.body.yaw = d.yaw;
-    if (d.mine) {
+    if (d.mine || d.title) {
       v.playerOwned = true;
       v.uid ||= Math.random().toString(36).slice(2, 10);
     }
+    // A car that is officially yours: it stays wherever you leave it.
+    if (d.title) v.titled = true;
     this.c.cars.set(d.tag, v);
   }
   update(): StepResult {
@@ -605,6 +608,49 @@ class ChaseStep extends Step {
     const v = this.v;
     const k = Math.min(1, Math.max(0, (100 - v.health) / (100 * (d.ram ?? 0.55))));
     return { text: this.def.text ?? 'Stop the car', target: { x: v.body.x, z: v.body.z }, extra: `Ram it · ${Math.round(k * 100)}%` };
+  }
+}
+
+/** A race (or a timed run) at the Gravel Point rally park, in your own car. */
+class RallyStep extends Step {
+  private state: 'drive' | 'racing' | 'won' | 'lost' = 'drive';
+  private why = '';
+  update(): StepResult {
+    const d = this.def as Extract<StepDef, { kind: 'rally' }>;
+    const sb = this.c.sb;
+    const park = sb.rally;
+    if (this.state === 'won') return 'done';
+    if (this.state === 'lost') return { fail: this.why };
+    if (this.state === 'drive') {
+      const car = sb.drive.driving ? sb.drive.car : null;
+      if (car && !park.racing && dist(car.body, park.pad) < 5.5 && car.speed < 1.5) {
+        const boss = d.boss ? { name: SPEAKERS[d.boss.who]?.name ?? d.boss.who, car: d.boss.car, paint: d.boss.paint ? { primary: d.boss.paint[0], secondary: d.boss.paint[1] } : undefined } : undefined;
+        const ok = park.startStory({ boss, laps: d.laps, rivals: d.rivals, target: d.target }, (r) => {
+          if (!r) {
+            this.state = 'lost';
+            this.why = 'You walked away from the race.';
+          } else if (d.target ? r.total > 0 && r.total <= d.target : r.place === 1) this.state = 'won';
+          else {
+            this.state = 'lost';
+            this.why = d.target ? 'Not fast enough.' : 'You lost the race.';
+          }
+        });
+        if (ok) this.state = 'racing';
+      }
+    }
+    return null;
+  }
+  override objective(): ObjectiveView {
+    const d = this.def as Extract<StepDef, { kind: 'rally' }>;
+    const park = this.c.sb.rally;
+    if (this.state === 'drive') {
+      const inCar = this.c.sb.drive.driving;
+      return { text: inCar ? 'Drive onto the start pad at Gravel Point and stop' : 'Get a car and drive to the Gravel Point start pad', target: park.pad };
+    }
+    return { text: this.def.text ?? (d.target ? `Beat ${lapTime(d.target)}` : 'Win the race') };
+  }
+  override dispose(): void {
+    if (this.state === 'racing') this.c.sb.rally.abort(null);
   }
 }
 
@@ -1221,6 +1267,8 @@ export function makeStep(c: MissionCtx, def: StepDef): Step {
       return new ChaseStep(c, def);
     case 'race':
       return new RaceStep(c, def);
+    case 'rally':
+      return new RallyStep(c, def);
     case 'rob':
       return new RobStep(c, def);
     case 'burgle':
