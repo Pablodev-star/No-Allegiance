@@ -374,7 +374,7 @@ export class PhoneScreen extends Screen {
       const mine = homes.owns(l.si);
       const kind = app.city.structures[l.si].kind === 'mansion' ? 'Gated mansion' : 'Family home';
       const item = h(
-        'div.phone__prop.phone__home',
+        'div.phone__prop.phone__listing',
         { class: { 'is-owned': mine } },
         h('div.phone__contact-name', { text: homes.homeName(l.si) }),
         h('small', { text: `${kind} · ${l.bays}-car garage` }),
