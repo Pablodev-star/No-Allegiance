@@ -437,6 +437,7 @@ export class App {
       this.renderer.render(this.studio.scene, this.studio.rig);
     } else {
       this.env.update(worldDt, this.rig.target, this.rig.distance, this.rig.viewHeight, this.settings.accessibility.reduceFlashing);
+      this.cityScene.focus.copy(this.rig.target);
       this.cityScene.update(worldDt, this.env.state);
       if (this.mode !== 'game') this.world.minutes = 2 * 1440 + this.env.hour * 60;
       this.world.update(worldDt, this.rig.target, this.rig.target, this.env.state, this.env.params.cloud * 0.6 + this.env.params.rain * 0.5 + this.env.params.fog * 0.4, this.mode !== 'game' || paused);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateCity, CityQuery, MASK_RES, DISTRICTS, DISTRICT_LIST, districtAt, type StructureKind } from '@/world/CityData';
+import { generateCity, CityQuery, MASK_RES, MASK_CELL, DISTRICTS, DISTRICT_LIST, districtAt, type StructureKind } from '@/world/CityData';
 import { obbOverlap } from '@/world/map/geom';
 
 const city = generateCity();
@@ -16,7 +16,9 @@ describe('map generation', () => {
 
   it('has land, an irregular road network and parking', () => {
     const landCells = city.land.reduce((a, b) => a + b, 0);
-    expect(landCells).toBeGreaterThan(MASK_RES * MASK_RES * 0.25);
+    // The bay and its islands: several square kilometres of land in a much bigger sea.
+    expect(landCells * MASK_CELL * MASK_CELL).toBeGreaterThan(3e6);
+    expect(landCells).toBeLessThan(MASK_RES * MASK_RES * 0.25);
     expect(city.roads.length).toBeGreaterThan(40);
     expect(new Set(city.roads.map((r) => r.type)).size).toBe(5);
     expect(city.junctions.some((j) => j.island > 0)).toBe(true);

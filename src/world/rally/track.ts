@@ -1,16 +1,17 @@
 /**
- * Gravel Point Rally Park: an island off the Palmcrest shore, joined to the
- * city by a causeway. Pure data and geometry here (no three.js), so it can be
- * tested and shared by the renderer, the physics hooks and the race logic.
+ * Gravel Point Rally Park, on Cinder Isle north of Cutter Field. No road goes
+ * there: you fly in to Cinder Strip and walk through the west gate. Pure data
+ * and geometry here (no three.js), so it can be tested and shared by the
+ * renderer, the physics hooks and the race logic.
  */
 
-/** The island (world rectangle). */
-export const ISLAND = { x0: 820, x1: 1380, z0: -650, z1: -220 };
+/** The park (world rectangle, fenced, inside the island). */
+export const ISLAND = { x0: 400, x1: 960, z0: -1690, z1: -1260 };
 export const ISLAND_C = { x: (ISLAND.x0 + ISLAND.x1) / 2, z: (ISLAND.z0 + ISLAND.z1) / 2 };
-/** The causeway from the Palmcrest shore to the island's west gate. */
-export const CAUSEWAY = { x0: 590, x1: ISLAND.x0 + 2, z: -250, w: 14 };
+/** The west gate, facing Cinder Strip. */
+export const GATE = { x: ISLAND.x0, z: ISLAND.z1 - 30, w: 14 };
 /** Paddock (gravel apron by the start line, where the race desk is). */
-export const PADDOCK = { x: 935, z: -246, w: 130, d: 34 };
+export const PADDOCK = { x: ISLAND.x0 + 115, z: ISLAND.z1 - 26, w: 130, d: 34 };
 export const TRACK_W = 13;
 
 export interface TrackPoint {
@@ -173,7 +174,6 @@ export function gridSlots(t: Track, n: number): { x: number; z: number; yaw: num
 }
 
 export const onIsland = (x: number, z: number, pad = 0): boolean => x >= ISLAND.x0 - pad && x <= ISLAND.x1 + pad && z >= ISLAND.z0 - pad && z <= ISLAND.z1 + pad;
-export const onCauseway = (x: number, z: number): boolean => x >= CAUSEWAY.x0 && x <= CAUSEWAY.x1 && Math.abs(z - CAUSEWAY.z) <= CAUSEWAY.w / 2;
 
 /** "1:04.37" */
 export function lapTime(t: number): string {

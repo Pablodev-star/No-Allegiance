@@ -1,4 +1,5 @@
 import type { P2 } from './geom';
+import { ISLANDS, type IslandId } from './islands';
 
 /**
  * Hand-authored skeleton of Solmera Bay: coastlines, districts and the road
@@ -9,12 +10,15 @@ import type { P2 } from './geom';
  * at real scale (interiors will be entered later without loading screens).
  */
 
-export const WORLD_SIZE = 1792;
+/** The whole world: the bay, the archipelago and open sea around them. */
+export const WORLD_SIZE = 5120;
 export const HALF = WORLD_SIZE / 2;
+/** The main island's old square (the city generator scatters within it). */
+export const CITY_HALF = 896;
 
 // ----------------------------------------------------------------- districts
 
-export type DistrictId = 'valley' | 'northgate' | 'airfield' | 'palmcrest' | 'route9' | 'oldtown' | 'harbor' | 'beach' | 'flats' | 'point' | 'keys';
+export type DistrictId = 'valley' | 'northgate' | 'airfield' | 'palmcrest' | 'route9' | 'oldtown' | 'harbor' | 'beach' | 'flats' | 'point' | 'keys' | IslandId;
 
 export interface District {
   id: DistrictId;
@@ -40,6 +44,8 @@ export const DISTRICT_LIST: District[] = [
   { id: 'palmcrest', name: 'Palmcrest', tagline: 'Lawns, pools and open wounds', color: '#6ce07a', label: { x: 140, z: -330 }, poly: P([[-100, -500], [900, -500], [900, -270], [440, -250], [380, -165], [-95, -170]]) },
   { id: 'oldtown', name: 'Old Town', tagline: 'Where the bay began', color: '#b18cff', label: { x: 150, z: 30 }, poly: P([[-95, -170], [380, -165], [440, -250], [440, 160], [440, 230], [-110, 250]]) },
   { id: 'flats', name: 'The Flats', tagline: 'Trailers, shrimp and hustle', color: '#c9a27a', label: { x: -560, z: 200 }, poly: P([[-900, -60], [-380, -60], [-345, 300], [-200, 320], [-240, 600], [-900, 600]]) },
+  // The archipelago (after the city's own districts, so lookups there never change).
+  ...ISLANDS.map((i) => ({ id: i.id, name: i.name, tagline: i.tagline, color: i.color, label: i.label, poly: P([[i.box.x0, i.box.z0], [i.box.x1, i.box.z0], [i.box.x1, i.box.z1], [i.box.x0, i.box.z1]]) })),
 ];
 
 export const DISTRICTS = Object.fromEntries(DISTRICT_LIST.map((d) => [d.id, d])) as Record<DistrictId, District>;
@@ -180,6 +186,8 @@ export const NODES: Record<string, [number, number]> = {
   FL5: [-452, 200],
   // Keys
   B2: [700, 548],
+  // End of Valley Road: the Westreach Causeway starts here.
+  WR0: [-790, -330],
 };
 
 export interface Way {
@@ -213,7 +221,7 @@ export const WAYS: Way[] = [
   { name: 'Heron Court', type: 'street', sidewalks: true, culDeSac: true, pts: ['C3', [-70, -428], [-96, -470]] },
   { name: 'Egret Court', type: 'street', sidewalks: true, culDeSac: true, pts: ['E2', [404, -470]] },
   { name: 'Ibis Court', type: 'street', sidewalks: true, culDeSac: true, pts: ['C1', [80, -300], [96, -350]] },
-  { name: 'Valley Road', type: 'rural', pts: ['H3', 'V1', 'V2', [-720, -262], [-790, -330]] },
+  { name: 'Valley Road', type: 'rural', pts: ['H3', 'V1', 'V2', [-720, -262], 'WR0'] },
   { name: 'Mill Road', type: 'rural', pts: ['V1', 'V5', [-470, -478]] },
   { name: 'Orchard Lane', type: 'rural', pts: ['V2', [-580, -120], 'FL2'] },
   { name: 'Barn Track', type: 'dirt', pts: ['V5', [-560, -430], [-612, -436]] },

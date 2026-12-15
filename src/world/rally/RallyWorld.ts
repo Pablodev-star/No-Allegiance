@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CityQuery, Collider } from '@/world/CityData';
 import { toon } from '@/render/Materials';
 import { MeshBuilder, hex, type RGB } from '@/render/MeshBuilder';
-import { CAUSEWAY, ISLAND, PADDOCK, TRACK_W, along, nearest, track, type Track } from './track';
+import { GATE, ISLAND, PADDOCK, TRACK_W, along, nearest, track, type Track } from './track';
 
 /** Deterministic noise for scenery placement. */
 const rnd = (n: number): number => {
@@ -19,7 +19,7 @@ export interface RallyPoints {
   pad: { x: number; z: number; r: number };
   /** Where you come back to after a race (paddock, facing the causeway). */
   park: { x: number; z: number; yaw: number };
-  /** The shore end of the causeway, for the map pin. */
+  /** Where you come in from the airstrip (for the map pin and the GPS). */
   shore: { x: number; z: number };
 }
 
@@ -40,13 +40,10 @@ export class RallyWorld {
 
   constructor(private q: CityQuery) {
     const tr = track();
-    q.addLand({ x0: ISLAND.x0, x1: ISLAND.x1, z0: ISLAND.z0, z1: ISLAND.z1 });
-    q.addLand({ x0: CAUSEWAY.x0 - 30, x1: CAUSEWAY.x1 + 1, z0: CAUSEWAY.z - CAUSEWAY.w / 2, z1: CAUSEWAY.z + CAUSEWAY.w / 2 });
     const solid = new MeshBuilder();
     const flat = new MeshBuilder();
-    this.ground(flat);
     this.stage(flat, solid, tr);
-    this.causeway(flat, solid);
+    this.gate(flat, solid);
     this.perimeter(solid);
     this.gantry(solid, tr);
     this.paddock(flat, solid, tr);
@@ -70,7 +67,7 @@ export class RallyWorld {
       desk: deskP,
       pad: { x: PADDOCK.x + 22, z: PADDOCK.z - 4, r: 5 },
       park: { x: PADDOCK.x - 45, z: PADDOCK.z - 2, yaw: -Math.PI / 2 },
-      shore: { x: CAUSEWAY.x0, z: CAUSEWAY.z },
+      shore: { x: GATE.x - 60, z: GATE.z },
     };
   }
 
@@ -87,21 +84,6 @@ export class RallyWorld {
     const rot = Math.atan2(-(bz - az), bx - ax);
     this.wall((ax + bx) / 2, (az + bz) / 2, len / 2, t / 2, rot, h);
     mb.rotatedBox((ax + bx) / 2, h / 2, (az + bz) / 2, len, h, t, rot, color);
-  }
-
-  private ground(mb: MeshBuilder): void {
-    const { x0, x1, z0, z1 } = ISLAND;
-    // Cliffs down to the sea, then a chequer of grass tones on top.
-    mb.box(x0, -2.2, z0, x1, -0.02, z1, { color: hex(0xb79a6a), top: false });
-    mb.box(x0 - 3, -2.4, z0 - 3, x1 + 3, -0.9, z1 + 3, { color: hex(0xe8d4a0), topColor: hex(0xe8d4a0) });
-    const T = 20;
-    const a = hex(0x7fbf4a);
-    const b = hex(0x6fae40);
-    for (let x = x0; x < x1; x += T)
-      for (let z = z0; z < z1; z += T) {
-        const k = rnd(x * 0.37 + z * 1.91);
-        mb.floor(x, z, Math.min(x1, x + T), Math.min(z1, z + T), 0, [0, 0, 1, 1], mix(a, b, k));
-      }
   }
 
   private stage(flat: MeshBuilder, solid: MeshBuilder, tr: Track): void {
@@ -172,48 +154,26 @@ export class RallyWorld {
     this.wall(x, z, 0.6, 0.6, 0, 0.85, true);
   }
 
-  private causeway(flat: MeshBuilder, solid: MeshBuilder): void {
-    const { x0, x1, z, w } = CAUSEWAY;
+  /** The west gate, where the path from Cinder Strip comes in. */
+  private gate(flat: MeshBuilder, solid: MeshBuilder): void {
+    const { x, z, w } = GATE;
     const half = w / 2;
-    solid.box(x0, -2.2, z - half - 1.2, x1, -0.05, z + half + 1.2, { color: hex(0x9c9a92), topColor: hex(0x8a8a86) });
-    flat.floor(x0, z - half, x1, z + half, 0.04, [0, 0, 1, 1], hex(0x55565c));
-    for (let x = x0 + 2; x < x1 - 2; x += 8) flat.floor(x, z - 0.15, x + 4, z + 0.15, 0.06, [0, 0, 1, 1], hex(0xf4f1ea));
-    // Railings.
+    flat.floor(x - 80, z - 6, x + 2, z + 6, 0.035, [0, 0, 1, 1], hex(0xc7b28a));
     for (const s of [-1, 1]) {
-      const zz = z + s * (half + 0.6);
-      this.segWall(solid, x0 + 4, zz, x1 - 1, zz, 1.0, 0.35, hex(0xd6d0c4));
-      for (let x = x0 + 4; x < x1; x += 12) solid.box(x - 0.2, 1, zz - 0.25, x + 0.2, 4.2, zz + 0.25, { color: hex(0x2f3540) });
-      for (let x = x0 + 4; x < x1; x += 12) solid.box(x - 0.5, 4.0, zz - 0.3, x + 0.5, 4.3, zz + 0.3, { color: hex(0xfff2b0) });
+      const zz = z + s * (half + 1.5);
+      solid.box(x - 0.4, 0, zz - 0.4, x + 0.4, 5.2, zz + 0.4, { color: hex(0x2f3540) });
+      this.wall(x, zz, 0.4, 0.4, 0, 5.2);
     }
-    // Access track from Harbor Road down to the causeway.
-    const ax = 520;
-    const az = -312;
-    const n = 14;
-    for (let k = 0; k < n; k++) {
-      const t0 = k / n;
-      const t1 = (k + 1) / n;
-      const p0 = { x: ax + (x0 - ax) * t0, z: az + (z - az) * t0 };
-      const p1 = { x: ax + (x0 - ax) * t1, z: az + (z - az) * t1 };
-      const dx = p1.x - p0.x;
-      const dz = p1.z - p0.z;
-      const l = Math.hypot(dx, dz) || 1;
-      const rx = (-dz / l) * 5;
-      const rz = (dx / l) * 5;
-      flat.quad({ x: p0.x - rx, y: 0.035, z: p0.z - rz }, { x: p0.x + rx, y: 0.035, z: p0.z + rz }, { x: p1.x + rx, y: 0.035, z: p1.z + rz }, { x: p1.x - rx, y: 0.035, z: p1.z - rz }, { x: 0, y: 1, z: 0 }, [0, 0, 0, 0, 0, 0, 0, 0], hex(0xb98a56));
-    }
-    // Welcome sign at the shore end.
-    solid.box(x0 - 6, 0, z - half - 4, x0 - 5.6, 5, z - half - 3.6, { color: hex(0x2f3540) });
-    solid.box(x0 - 6, 0, z + half + 3.6, x0 - 5.6, 5, z + half + 4, { color: hex(0x2f3540) });
-    solid.box(x0 - 6.1, 4.2, z - half - 4, x0 - 5.5, 6.2, z + half + 4, { color: hex(0xff8a3c) });
-    solid.box(x0 - 6.2, 4.6, z - 3, x0 - 6.1, 5.8, z + 3, { color: hex(0xf4f1ea) });
+    solid.box(x - 0.3, 4.4, z - half - 1.9, x + 0.3, 6.2, z + half + 1.9, { color: hex(0xff8a3c) });
+    solid.box(x - 0.4, 4.8, z - 4, x - 0.3, 5.8, z + 4, { color: hex(0xf4f1ea) });
   }
 
   private perimeter(mb: MeshBuilder): void {
     const { x0, x1, z0, z1 } = ISLAND;
     const c = hex(0xe9e4d8);
     const i = 2;
-    const gate0 = CAUSEWAY.z - CAUSEWAY.w / 2 - 1.5;
-    const gate1 = CAUSEWAY.z + CAUSEWAY.w / 2 + 1.5;
+    const gate0 = GATE.z - GATE.w / 2 - 1.5;
+    const gate1 = GATE.z + GATE.w / 2 + 1.5;
     this.segWall(mb, x0 + i, z0 + i, x1 - i, z0 + i, 1.1, 0.6, c);
     this.segWall(mb, x0 + i, z1 - i, x1 - i, z1 - i, 1.1, 0.6, c);
     this.segWall(mb, x1 - i, z0 + i, x1 - i, z1 - i, 1.1, 0.6, c);
@@ -254,7 +214,7 @@ export class RallyWorld {
     const { x, z, w, d } = PADDOCK;
     flat.floor(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 0.03, [0, 0, 1, 1], hex(0xc7b28a));
     // Link from the gate to the paddock and from the paddock onto the stage.
-    flat.floor(ISLAND.x0, CAUSEWAY.z - 6, x - w / 2 + 1, CAUSEWAY.z + 6, 0.035, [0, 0, 1, 1], hex(0xc7b28a));
+    flat.floor(ISLAND.x0, GATE.z - 6, x - w / 2 + 1, GATE.z + 6, 0.035, [0, 0, 1, 1], hex(0xc7b28a));
     // Pit garages along the back (north) edge.
     const pz = z + d / 2 - 6;
     const px0 = x - 20;
@@ -318,7 +278,7 @@ export class RallyWorld {
       const nr = nearest(tr, x, z);
       if (nr.d < TRACK_W / 2 + 12) continue;
       if (Math.abs(x - PADDOCK.x) < PADDOCK.w / 2 + 8 && Math.abs(z - PADDOCK.z) < PADDOCK.d / 2 + 8) continue;
-      if (x < x0 + 40 && Math.abs(z - CAUSEWAY.z) < 20) continue;
+      if (x < x0 + 40 && Math.abs(z - GATE.z) < 20) continue;
       n++;
       const s = 0.8 + rnd(k * 1.3) * 0.6;
       const pine = rnd(k * 2.9) < 0.6;

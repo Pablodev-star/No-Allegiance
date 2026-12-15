@@ -14,7 +14,9 @@ import {
   pathLength,
   yawFacing,
 } from './geom';
-import { WORLD_SIZE, HALF, DISTRICT_LIST, MAIN_COAST, KEYS_COAST, NODES, WAYS, ROAD_SPECS, type CoastPoint, type CoastKind, type DistrictId } from './layout';
+import { WORLD_SIZE, HALF, CITY_HALF, DISTRICT_LIST, MAIN_COAST, KEYS_COAST, NODES, WAYS, ROAD_SPECS, type CoastPoint, type CoastKind, type DistrictId, type Way } from './layout';
+import { ISLANDS } from './islands';
+import { buildArchipelago } from './archipelago';
 import type {
   CityData,
   CoastRing,
@@ -235,7 +237,7 @@ export function generateCity(seed = 1987): CityData {
   return new Generator(seed).run();
 }
 
-class Generator {
+export class Generator {
   rng: Rng;
   coasts: CoastRing[] = [];
   land!: Uint8Array;
@@ -261,8 +263,11 @@ class Generator {
   }
 
   run(): CityData {
+    // The main island first, exactly as it has always been generated (saves
+    // point into it by index); the archipelago is added afterwards.
+    const islands = ISLANDS.map((d, i) => buildRing(d.coast, 20 + i));
     this.coasts = [buildRing(MAIN_COAST, 3), buildRing(KEYS_COAST, 9)];
-    this.land = rasterize(this.coasts);
+    this.land = rasterize([...this.coasts, ...islands]);
     this.shore = shoreField(this.land);
     this.buildRoads();
     this.sites();
@@ -271,6 +276,7 @@ class Generator {
     this.streetFurniture();
     this.beaches();
     this.wilds();
+    buildArchipelago(this, islands);
     const L = this.lm as Landmarks;
     return {
       seed: this.seed,
@@ -430,8 +436,10 @@ class Generator {
   }
 
   // ------------------------------------------------------------------ roads
-  buildRoads(): void {
-    let id = 0;
+  buildRoads(ways: Way[] = WAYS, nodes: Record<string, [number, number]> = NODES): void {
+    let id = this.roads.length;
+    const first = this.roads.length;
+    const firstJ = this.junctions.length;
     const degree = new Map<string, { half: number; walk: number; n: number }>();
     const bump = (node: string | null, half: number, walk: number) => {
       if (!node) return;
@@ -441,9 +449,14 @@ class Generator {
       d.n++;
       degree.set(node, d);
     };
-    for (const w of WAYS) {
+    // Roads already built count towards their end nodes (a new way may join an old one).
+    for (const r of this.roads) {
+      bump(r.a, r.half, r.sidewalk);
+      bump(r.b, r.half, r.sidewalk);
+    }
+    for (const w of ways) {
       const spec = ROAD_SPECS[w.type];
-      const ctrl = w.pts.map((p) => (typeof p === 'string' ? { x: NODES[p][0], z: NODES[p][1] } : { x: p[0], z: p[1] }));
+      const ctrl = w.pts.map((p) => (typeof p === 'string' ? { x: nodes[p][0], z: nodes[p][1] } : { x: p[0], z: p[1] }));
       const { pts, idx } = smoothWithMarkers(ctrl, 5);
       const cuts: number[] = [0];
       w.pts.forEach((p, i) => {
@@ -469,13 +482,14 @@ class Generator {
       }
     }
     for (const [node, d] of degree) {
-      if (d.n < 2) continue;
-      const [x, z] = NODES[node];
+      if (d.n < 2 || this.junctions.some((j) => j.id === node)) continue;
+      const [x, z] = nodes[node];
       const round = node === 'H6';
       this.junctions.push({ id: node, x, z, r: round ? 22 : d.half + 1.5, walk: round ? 3.5 : d.walk, island: round ? 9 : 0 });
     }
     // Reserve the road corridors so nothing gets built on them.
-    for (const r of this.roads) {
+    const fresh = this.roads.slice(first);
+    for (const r of fresh) {
       for (let i = 0; i < r.pts.length - 1; i++) {
         const a = r.pts[i];
         const b = r.pts[i + 1];
@@ -484,9 +498,9 @@ class Generator {
         this.reserve({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, hw: len / 2 + 0.5, hd: r.half + r.sidewalk + 0.2, rot: Math.atan2(-(b.z - a.z), b.x - a.x) });
       }
     }
-    for (const j of this.junctions) this.reserve({ x: j.x, z: j.z, hw: j.r + j.walk, hd: j.r + j.walk, rot: 0 });
+    for (const j of this.junctions.slice(firstJ)) this.reserve({ x: j.x, z: j.z, hw: j.r + j.walk, hd: j.r + j.walk, rot: 0 });
     // Bridges: decks for collision, piles are drawn by the renderer.
-    for (const r of this.roads)
+    for (const r of fresh)
       for (let i = 0; i < r.pts.length - 1; i++) {
         if (!r.bridge[i] && !r.bridge[i + 1]) continue;
         const a = r.pts[i];
@@ -540,7 +554,7 @@ class Generator {
       for (let k = 0; k < 14; k++) this.Pw(rng.chance(0.5) ? 'cone' : 'barrel', rng.range(x0 + 10, x1 - 10), rng.range(z0 + 10, z1 - 10), rng.range(0, 6), 1, 0xff7a3d);
       this.S({ x: x0 + 30, z: z1 - 20, rot: 0 }, 0, 0, { kind: 'trailer', w: 3.2, d: 10, h: 3, wall: 0xf6f2ea, roofColor: 0xd6d0c4, accent: 0xe0a030, sign: { text: 'SITE OFFICE', bg: 0xe0a030, fg: 0x1f1f24 } });
     };
-    mk('Solmera International (future site)', -790, -760, -330, -575, 'FUTURE SITE: SOLMERA INTL AIRPORT');
+    mk('Northgate Business Park (future site)', -790, -760, -330, -575, 'FUTURE SITE: NORTHGATE BUSINESS PARK');
     mk('St. Agnes Medical Center (future site)', 200, -398, 368, -262, 'FUTURE SITE: ST AGNES HOSPITAL');
   }
 
@@ -914,8 +928,8 @@ class Generator {
   }
 
   // ------------------------------------------------------------------- lots
-  lots(): void {
-    const order = [...this.roads].sort((a, b) => ROAD_SPECS[b.type].half - ROAD_SPECS[a.type].half);
+  lots(roads: RoadSeg[] = this.roads): void {
+    const order = [...roads].sort((a, b) => ROAD_SPECS[b.type].half - ROAD_SPECS[a.type].half);
     for (const r of order) {
       if (r.type === 'dirt') continue;
       const L = pathLength(r.pts);
@@ -1015,6 +1029,16 @@ class Generator {
         return { w: rng.range(44, 54), D: rng.range(40, 48), setback: 2, gap: 2, inland: 5, build: (f, w, D) => this.mansion(f, w, D) };
       case 'point':
         return { w: rng.range(26, 32), D: 34, setback: 2, gap: 6, build: (f, w, D, t) => this.lotHouse(f, w, D, t) };
+      case 'aurelia': {
+        // A harbour town: shops and bars down by the water and on the avenue, houses up the hill.
+        const pt = sampleAt(r.pts, d);
+        if (pt.z > 200 && !big) return { w: rng.range(20, 26), D: rng.range(28, 34), setback: 1, gap: 0, build: (f, w, D, t) => this.lotHouse(f, w, D, t) };
+        const p = rng.next();
+        if (p < 0.55) return { w: rng.range(12, 18), D: rng.range(20, 24), setback: 0, gap: rng.chance(0.7) ? 0.3 : 3, build: (f, w, D, t) => this.lotShop(f, w, D, t, rng.chance(0.4) ? FOOD : rng.chance(0.5) ? HARBOR_SHOPS : TOWN_SHOPS, rng.int(1, 3)) };
+        if (p < 0.7) return { w: rng.range(14, 18), D: 22, setback: 0, gap: 1, build: (f, w, D, t) => this.lotShop(f, w, D, t, BARS, rng.int(1, 2)) };
+        if (p < 0.82) return { w: rng.range(46, 56), D: rng.range(40, 46), setback: 2, gap: 4, build: (f, w, D) => this.lotHotel(f, w, D) };
+        return { w: rng.range(18, 24), D: 28, setback: 1, gap: 0, build: (f, w, D, t) => this.lotHouse(f, w, D, t) };
+      }
       default:
         return null;
     }
@@ -1302,9 +1326,9 @@ class Generator {
   }
 
   // ------------------------------------------------------------ furniture
-  streetFurniture(): void {
-    const rng = new Rng(this.seed + 21);
-    for (const r of this.roads) {
+  streetFurniture(roads: RoadSeg[] = this.roads, salt = 21): void {
+    const rng = new Rng(this.seed + salt);
+    for (const r of roads) {
       const L = pathLength(r.pts);
       const district = districtAt(r.pts[0].x, r.pts[0].z);
       if (r.sidewalk > 0) {
@@ -1369,11 +1393,11 @@ class Generator {
   }
 
   // ---------------------------------------------------------------- beaches
-  beaches(): void {
-    const rng = new Rng(this.seed + 31);
+  beaches(rings: CoastRing[] = this.coasts, salt = 31): void {
+    const rng = new Rng(this.seed + salt);
     let towerAcc = 0;
     let volleyAcc = 0;
-    for (const ring of this.coasts) {
+    for (const ring of rings) {
       const fr = vertexFrames(ring.pts, true);
       for (let i = 0; i < ring.pts.length; i++) {
         const depth = ring.depth[i];
@@ -1431,16 +1455,15 @@ class Generator {
   }
 
   // ------------------------------------------------------------------ wilds
-  wilds(): void {
-    const rng = new Rng(this.seed + 41);
-    const tries = 26000;
+  wilds(b = { x0: -CITY_HALF, z0: -CITY_HALF, x1: CITY_HALF, z1: CITY_HALF }, tries = 26000, salt = 41): void {
+    const rng = new Rng(this.seed + salt);
     for (let n = 0; n < tries; n++) {
-      const x = rng.range(-HALF, HALF);
-      const z = rng.range(-HALF, HALF);
+      const x = rng.range(b.x0, b.x1);
+      const z = rng.range(b.z0, b.z1);
       const s = this.shoreAt(x, z);
       if (s > -6) continue;
       const district = districtAt(x, z);
-      if (district === 'northgate' || district === 'airfield') {
+      if (district === 'northgate' || district === 'airfield' || district === 'westreach') {
         if (!rng.chance(0.1)) continue;
       }
       const dens = fbm(x * 0.012, z * 0.012, 3, 77);
@@ -1468,6 +1491,23 @@ class Generator {
           break;
         case 'route9':
           kind = rng.pick(['tree', 'pine', 'bush', 'palmShort']);
+          break;
+        case 'mosswood':
+          kind = rng.pick(['pine', 'pine', 'treeTall', 'treeTall', 'tree', 'bush']);
+          break;
+        case 'cinder':
+          kind = rng.pick(['bush', 'rock', 'palmShort', 'rock', 'pine']);
+          break;
+        case 'coquina':
+        case 'gilded':
+        case 'fortbell':
+          kind = rng.pick(['palm', 'palm', 'palmShort', 'bushFlower', 'rock']);
+          break;
+        case 'pelican':
+          kind = rng.pick(['rock', 'rock', 'bush']);
+          break;
+        case 'aurelia':
+          kind = rng.pick(['palm', 'tree', 'treeFlower', 'bush', 'pine']);
           break;
         default:
           kind = rng.pick(['tree', 'treeFlower', 'bush', 'palm', 'pine']);

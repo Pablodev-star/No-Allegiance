@@ -9,7 +9,7 @@ import { RallyHud } from '@/ui/hud/RallyHud';
 import { RallyScreen } from '@/ui/screens/RallyScreen';
 import { RallyWorld } from './RallyWorld';
 import { RallyRace, type RallyLevel, type RallyMode, type RallyOptions, type RallyResult } from './RallyRace';
-import { PADDOCK, TRACK_W, lapTime, nearest, onCauseway, onIsland, track } from './track';
+import { PADDOCK, TRACK_W, lapTime, nearest, onIsland, track } from './track';
 
 export interface RallyHost {
   pos: THREE.Vector3;
@@ -50,7 +50,6 @@ export class RallyPark {
     this.hud = new RallyHud(app.layers.hud);
     const t = track();
     app.world.vehicles.surfaceHook = (x, z) => {
-      if (onCauseway(x, z)) return { grip: 1, drag: 0 };
       if (!onIsland(x, z)) return null;
       if (Math.abs(x - PADDOCK.x) < PADDOCK.w / 2 && Math.abs(z - PADDOCK.z) < PADDOCK.d / 2) return { grip: 0.95, drag: 0.1 };
       const nr = nearest(t, x, z);

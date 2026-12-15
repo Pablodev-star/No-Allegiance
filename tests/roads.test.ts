@@ -32,7 +32,7 @@ describe('road network', () => {
 
   it('routes a drive and a walk across town', () => {
     const a = city.roads[0].pts[2];
-    const b = city.roads[city.roads.length - 3].pts[1];
+    const b = city.roads.filter((r) => Math.abs(r.pts[0].x) < 896 && Math.abs(r.pts[0].z) < 896).at(-3)!.pts[1];
     const drive = net.routeDrive(a.x, a.z, b.x, b.z);
     expect(drive).not.toBeNull();
     expect(drive!.length).toBeGreaterThan(50);
