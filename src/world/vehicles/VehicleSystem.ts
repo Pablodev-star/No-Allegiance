@@ -128,7 +128,8 @@ export class VehicleSystem {
         return pickVehicle(rand, (v) => EVERYDAY(v) || v.cls === 'sports');
       case 'work':
         return pickVehicle(rand, (v) => ['pickup', 'van', 'boxtruck', 'suv', 'sedan', 'wagon', 'icecream'].includes(v.cls));
-      case 'home': {
+      case 'home':
+      case 'garage': {
         const h = this.city.structures[s.home];
         if (h?.kind === 'mansion') return pickVehicle(rand, (v) => ['luxury', 'sports', 'super', 'suv', 'limo', 'muscle'].includes(v.cls));
         return pickVehicle(rand, (v) => EVERYDAY(v) && v.cls !== 'taxi');

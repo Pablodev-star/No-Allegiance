@@ -51,6 +51,8 @@ export class Vehicle {
   /** Held by a mission: never cleared away for being far from the player. */
   mission = false;
   playerOwned = false;
+  /** Officially the player's (bought or garaged): kept forever, exactly where it was left. */
+  titled = false;
   /** Stable id of a player's car, so a trunk survives a reload. */
   uid = '';
   /** What the player left in the trunk. */

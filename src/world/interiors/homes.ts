@@ -29,7 +29,7 @@ export function homeDoor(s: Structure): DoorSpot {
   return { face: 'front', u: rng.range(-s.w / 2, s.w / 2) * 0.3, floor: 0 };
 }
 
-const WEALTH: Record<DistrictId, number> = {
+export const WEALTH: Record<DistrictId, number> = {
   keys: 1.9,
   palmcrest: 1.55,
   point: 1.35,

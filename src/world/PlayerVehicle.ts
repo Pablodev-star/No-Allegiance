@@ -716,7 +716,7 @@ export class PlayerVehicle {
 
   /** Keeps only the newest few cars; the one dropped is the oldest with the emptiest trunk. */
   private makeRoom(keep: Vehicle): void {
-    const owned = this.sys.vehicles.filter((o) => o.playerOwned && o !== keep);
+    const owned = this.sys.vehicles.filter((o) => o.playerOwned && !o.titled && o !== keep);
     while (owned.length >= MAX_OWNED) {
       owned.sort((a, b) => a.trunk.length - b.trunk.length);
       const old = owned.shift()!;
@@ -814,6 +814,7 @@ export class PlayerVehicle {
       v.fuel = sv.fuel * spec.fuel.cap;
       v.health = sv.health;
       v.playerOwned = true;
+      v.titled = sv.titled === true;
       v.uid = sv.uid || newUid();
       if (sv.tune) v.retune(sv.tune);
       // After an arrest the snapshot is authoritative: a car missing from it has an empty trunk.
@@ -852,6 +853,7 @@ export class PlayerVehicle {
         uid: v.uid || (v.uid = newUid()),
         trunk: v.trunk.map((s) => ({ ...s })),
         tune: { ...v.tune },
+        titled: v.titled,
       }));
   }
 

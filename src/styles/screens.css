@@ -2165,6 +2165,54 @@
   line-height: 1.4;
   opacity: 0.85;
 }
+.phone__home {
+  border-left-color: #5ad1ff;
+}
+.phone__garage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: var(--u);
+  padding: var(--u) 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  font-family: var(--font-display, inherit);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: var(--fs-xs);
+}
+.phone__car {
+  border-left-color: #ff6b9b;
+}
+.phone__car .phone__contact-name {
+  display: flex;
+  align-items: center;
+  gap: var(--u);
+}
+.phone__swatch {
+  width: calc(var(--u) * 2);
+  height: calc(var(--u) * 2);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  flex: none;
+}
+.phone__bars {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: calc(var(--u) * 0.5) var(--u);
+  font-size: var(--fs-xs);
+}
+.phone__bar {
+  height: calc(var(--u) * 1.2);
+  background: rgba(7, 6, 13, 0.7);
+}
+.phone__bar i {
+  display: block;
+  height: 100%;
+  background: #8ff07a;
+}
+.phone__bar.is-fuel i {
+  background: #ffd24a;
+}
 .phone__prop-actions {
   display: flex;
   flex-wrap: wrap;

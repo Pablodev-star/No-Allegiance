@@ -38,6 +38,8 @@ export interface SavedVehicle {
   trunk?: ItemStack[];
   /** Workshop upgrades. */
   tune?: Tune;
+  /** Officially yours (bought, or kept in your garage): never lost, never cleared. */
+  titled?: boolean;
 }
 
 export interface SessionData {
@@ -79,6 +81,8 @@ export interface SessionData {
   stash?: ItemStack[];
   /** Businesses owned: id → world minute income was last collected. */
   businesses: Record<string, number>;
+  /** Homes you own (structure indexes). */
+  homes: number[];
 }
 
 export interface SessionEvents {
@@ -138,6 +142,7 @@ export class GameSession {
       dead: [],
       respect: 0,
       businesses: {},
+      homes: [],
     });
   }
 
@@ -168,6 +173,7 @@ export class GameSession {
       },
       respect: Math.max(0, num(r.respect, 0)),
       stash: Array.isArray(r.stash) ? r.stash.filter((s) => s && ITEMS[s.id] && s.qty > 0).map((s) => ({ id: s.id, qty: Math.floor(s.qty) })) : undefined,
+      homes: Array.isArray(r.homes) ? [...new Set(r.homes.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 0))].slice(0, 32) as number[] : [],
       businesses: r.businesses && typeof r.businesses === 'object' ? Object.fromEntries(Object.entries(r.businesses).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {},
       tutorialsDone: Array.isArray(r.tutorialsDone) ? r.tutorialsDone.filter((x) => typeof x === 'string') : [],
       inventory: Array.isArray(r.inventory) ? r.inventory.filter((s) => s && ITEMS[s.id] && s.qty > 0).map((s) => ({ id: s.id, qty: Math.floor(s.qty) })) : base.inventory,
@@ -179,7 +185,9 @@ export class GameSession {
       vehicles: Array.isArray(r.vehicles)
         ? r.vehicles
             .filter((v) => v && typeof v.spec === 'string' && Number.isFinite(v.x) && Number.isFinite(v.z))
-            .slice(0, 4)
+            // Titled cars are kept however many there are (within reason); taken ones, a handful.
+            .filter((v, i, all) => v.titled === true || all.slice(0, i).filter((o) => o.titled !== true).length < 4)
+            .slice(0, 60)
             .map((v) => ({
               spec: v.spec,
               paint: { primary: num(v.paint?.primary, 0xffffff), secondary: num(v.paint?.secondary, 0x222222) },
@@ -193,6 +201,7 @@ export class GameSession {
               uid: typeof v.uid === 'string' ? v.uid.slice(0, 24) : undefined,
               tune: cleanTune(v.tune),
               trunk: VEHICLE_BY_ID[v.spec] ? cleanTrunk(v.trunk, trunkSlots(VEHICLE_BY_ID[v.spec])) : [],
+              titled: v.titled === true,
             }))
         : [],
       equipped: typeof r.equipped === 'string' ? r.equipped : 'fists',

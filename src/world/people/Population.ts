@@ -1,3 +1,4 @@
+import { forSaleSet } from '@/world/homes/realEstate';
 import * as THREE from 'three';
 import type { CityData, CityQuery } from '@/world/CityData';
 import type { StructureKind } from '@/world/map/types';
@@ -221,6 +222,10 @@ export class Population {
     city.parking.forEach((p, i) => {
       if (p.kind === 'home' && p.home >= 0) (homeSpots.get(p.home) ?? homeSpots.set(p.home, []).get(p.home)!).push(i);
     });
+    const garageSpots = new Map<number, number[]>();
+    city.parking.forEach((p, i) => {
+      if (p.kind === 'garage' && p.home >= 0) (garageSpots.get(p.home) ?? garageSpots.set(p.home, []).get(p.home)!).push(i);
+    });
     const workSpots = city.parking.map((p, i) => ({ p, i })).filter((o) => o.p.kind === 'work' || o.p.kind === 'lot');
     const usedSpots = new Set<number>();
     const nearestSpot = (x: number, z: number, maxD: number): number => {
@@ -250,9 +255,13 @@ export class Population {
       return best;
     };
     const place = (i: number, kind: Place['kind'], spot = -1): Place => ({ ...this.door(i), kind, indoor: true, spot, si: i });
+    // Homes on the market stand empty (nobody lives there, no car on the drive).
+    const forSale = forSaleSet(city);
     city.structures.forEach((s, hi) => {
       if (!HOMES.includes(s.kind)) return;
       const spots = homeSpots.get(hi) ?? [];
+      const empty = forSale.has(hi);
+      if (empty) for (const sp of [...spots, ...(garageSpots.get(hi) ?? [])]) this.vehicles.reserveSpot(sp);
       const n = s.kind === 'mansion' ? 2 : s.kind === 'townhouse' ? 2 : 1 + (rng.next() < 0.35 ? 1 : 0);
       const pool = city.pools.find((p) => Math.hypot(p.x - s.x, p.z - s.z) < 30);
       for (let k = 0; k < n; k++) {
@@ -283,6 +292,8 @@ export class Population {
           car,
           carLost: false,
         };
+        // An empty home still draws its numbers, so everyone else stays as they were.
+        if (empty) continue;
         this.residents.push(r);
         if (car >= 0) {
           this.byCar.set(car, r);
