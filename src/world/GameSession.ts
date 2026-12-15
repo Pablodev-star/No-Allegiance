@@ -75,6 +75,8 @@ export interface SessionData {
   dead: [number, number][];
   /** Shops held up: structure index → minute the till is full again. */
   robbed?: Record<number, number>;
+  /** Parking spaces whose car the player took: space index → world minute. The owner replaces it after a few days. */
+  taken?: Record<number, number>;
   /** Standing in the underworld: earned on missions, unlocks ranks. */
   respect: number;
   /** What was taken at booking (prison), until it's recovered. */
@@ -128,6 +130,14 @@ export const SESSION_VERSION = 1;
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 /** Live state of one playthrough. Serialises to/from plain JSON for saves. */
+/** A { index: number } record from a save, keeping only sane entries. */
+function numMap(raw: unknown): Record<number, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<number, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (/^\d+$/.test(k) && typeof v === 'number' && Number.isFinite(v)) out[Number(k)] = v;
+  return out;
+}
+
 export class GameSession {
   readonly events = new EventBus<SessionEvents>();
   data: SessionData;
@@ -156,6 +166,8 @@ export class GameSession {
       playTime: 0,
       missions: { active: null, objective: 0, completed: [] },
       tutorialsDone: [],
+      robbed: {},
+      taken: {},
       inventory: STARTING_INVENTORY.map((s) => ({ ...s })),
       flags: { p4kit: true },
       waypoint: null,
@@ -204,6 +216,8 @@ export class GameSession {
       respect: Math.max(0, num(r.respect, 0)),
       stash: Array.isArray(r.stash) ? r.stash.filter((s) => s && ITEMS[s.id] && s.qty > 0).map((s) => ({ id: s.id, qty: Math.floor(s.qty) })) : undefined,
       rally: parseRally(r.rally),
+      robbed: numMap(r.robbed),
+      taken: numMap(r.taken),
       homes: Array.isArray(r.homes) ? [...new Set(r.homes.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 0))].slice(0, 32) as number[] : [],
       businesses: r.businesses && typeof r.businesses === 'object' ? Object.fromEntries(Object.entries(r.businesses).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {},
       tutorialsDone: Array.isArray(r.tutorialsDone) ? r.tutorialsDone.filter((x) => typeof x === 'string') : [],

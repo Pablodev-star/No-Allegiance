@@ -45,6 +45,15 @@ describe('GameSession', () => {
     expect(back.data).toEqual(s.data);
   });
 
+  it('remembers taken cars and emptied tills across a load', () => {
+    const s = GameSession.create(defaultAppearance(), spawn);
+    s.data.taken = { 12: 300, 40: 900 };
+    s.data.robbed = { 7: 5000 };
+    const back = GameSession.fromJSON(JSON.parse(JSON.stringify({ ...s.toJSON(), taken: { ...s.data.taken, bad: 'x', 3: 'y' } })), spawn);
+    expect(back.data.taken).toEqual({ 12: 300, 40: 900 });
+    expect(back.data.robbed).toEqual({ 7: 5000 });
+  });
+
   it('sanitizes broken or hostile save data', () => {
     const s = GameSession.fromJSON(
       {

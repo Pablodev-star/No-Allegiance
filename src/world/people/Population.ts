@@ -468,6 +468,7 @@ export class Population {
     const near = (p: P2, r = VIEW_R) => Math.hypot(p.x - focus.x, p.z - focus.z) < r;
     for (const r of this.residents) {
       // Car whereabouts for spaces around the camera.
+      if (r.car >= 0 && !r.carLost && this.vehicles.isTaken(r.car)) r.carLost = true;
       if (r.car >= 0 && !r.carLost && !this.actors.get(r.id)?.car) {
         const spot = this.carSpotAt(r, minutes);
         for (const sp of [r.car, r.work?.spot ?? -1, r.leisure.spot]) {

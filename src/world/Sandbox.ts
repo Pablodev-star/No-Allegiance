@@ -149,6 +149,8 @@ export class Sandbox {
     private session: GameSession,
   ) {
     const d = session.data;
+    // Cars the player drove off with stay gone (shared with the save).
+    app.world.vehicles.taken = d.taken ??= {};
     this.pos.set(d.position.x, 0, d.position.z);
     this.heading = d.heading;
     this.yawTarget = d.cameraYaw;

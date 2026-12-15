@@ -702,6 +702,7 @@ export class PlayerVehicle {
 
   /** Marks a car as the player's, keeping only the most recent few. */
   private claim(v: Vehicle): void {
+    if (v.spot >= 0 && !v.playerOwned) this.sys.markTaken(v.spot);
     this.sys.release(v);
     this.sys.player = v;
     this.healthWarned = v.health < LOW_HEALTH;
