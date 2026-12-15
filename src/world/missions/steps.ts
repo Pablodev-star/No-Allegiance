@@ -313,11 +313,11 @@ class LoseStep extends Step {
   update(dt: number): StepResult {
     this.t += dt;
     const w = this.c.sb.wanted;
-    return this.t > 0.5 && w.stars === 0 && w.callIn === null ? 'done' : null;
+    return this.t > 0.5 && w.stars === 0 && !w.callPending ? 'done' : null;
   }
   override objective(): ObjectiveView {
     const w = this.c.sb.wanted;
-    return { text: this.def.text ?? 'Lose the police', extra: w.stars ? `${'★'.repeat(w.stars)} · get out of sight and lie low` : w.callIn !== null ? 'Someone is calling the police…' : undefined };
+    return { text: this.def.text ?? 'Lose the police', extra: w.stars ? `${'★'.repeat(w.stars)} · get out of sight and lie low` : w.callIn !== null ? 'Someone is calling the police…' : w.callPending ? 'Get away before anyone calls the police' : undefined };
   }
 }
 

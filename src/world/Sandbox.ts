@@ -189,7 +189,7 @@ export class Sandbox {
       refuel: (car) => this.refuel(car),
       lockpick: (v, done) => this.startLock(v, done),
       openTrunk: (v, done) => this.openTrunk(v, done),
-      crime: (kind, x, z, bonus) => this.crime(kind, x, z, undefined, bonus),
+      crime: (kind, x, z, bonus, victim) => this.crime(kind, x, z, victim, bonus),
       act: (k) => this.player.play(k),
     });
     // Crime, combat and the police.
@@ -237,7 +237,7 @@ export class Sandbox {
     this.robbery = new Robbery(app, session, this.interiors, this.burglary.panel, {
       pos: this.pos,
       armed: () => this.combat.showingGun,
-      crime: (kind, x, z) => this.crime(kind, x, z),
+      crime: (kind, x, z, victim) => this.crime(kind, x, z, victim),
     });
     this.interiors.events = {
       closed: (shop) => {

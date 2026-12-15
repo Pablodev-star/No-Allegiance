@@ -64,8 +64,8 @@ describe('shop and bank robbery', () => {
     for (const c of ['bank', 'jewelry', 'cars'] as const) expect(cats.has(c)).toBe(true);
   });
 
-  it('robberies are always reported and banks bring more heat', () => {
-    expect(CRIMES.robbery.certain).toBe(true);
+  it('banks are always reported (cameras) and bring more heat', () => {
+    expect(CRIMES.robbery.certain).toBeFalsy();
     expect(CRIMES.bankRobbery.certain).toBe(true);
     expect(CRIMES.bankRobbery.stars).toBeGreaterThan(CRIMES.robbery.stars);
     expect(CRIMES.burglary.stars).toBeGreaterThan(CRIMES.burglaryAttempt.stars);

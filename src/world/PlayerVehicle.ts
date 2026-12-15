@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Actor } from '@/world/people/Population';
 import type { App } from '@/App';
 import type { GameSession, SavedVehicle } from './GameSession';
 import type { Interactable } from './Sandbox';
@@ -25,7 +26,7 @@ export interface DriverHost {
   refuel(car: Vehicle): void;
   /** Runs the lock minigame for a locked car; `done` when it opens. */
   lockpick(v: Vehicle, done: () => void): void;
-  crime(kind: CrimeKind, x: number, z: number, bonus?: number): void;
+  crime(kind: CrimeKind, x: number, z: number, bonus?: number, victim?: Actor): void;
   /** Plays a one-shot move on the player's character. */
   act(kind: 'grab'): void;
   /** Opens the trunk screen for this car; `done` when it closes. */
@@ -530,10 +531,10 @@ export class PlayerVehicle {
     if (this.jacking) {
       v.controls.brake = 1;
       if (t > 0.3 && v.occupant === 'ai') {
-        this.app.world.population.ejectDriver(v, p);
+        const victim = this.app.world.population.ejectDriver(v, p);
         this.app.audio.play('grunt', { volume: 0.7 });
         this.app.audio.play('thud', { volume: 0.5 });
-        this.host.crime('carjack', v.body.x, v.body.z, vehicleTier(v.spec) >= 3 ? 1 : 0);
+        this.host.crime('carjack', v.body.x, v.body.z, vehicleTier(v.spec) >= 3 ? 1 : 0, victim);
       }
       if (t < 0.75) return;
       if (t < 0.75 + dt * 1.5) {
