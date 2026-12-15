@@ -1,3 +1,4 @@
+import type { Port, Ticket } from './airport/schedule';
 import { cleanTune, type Tune } from '@/data/tuning';
 import { EventBus } from '@/core/EventBus';
 import { sanitizeAppearance, type Appearance } from '@/data/appearance';
@@ -87,6 +88,8 @@ export interface SessionData {
   homes: number[];
   /** Rally park records. */
   rally: RallyRecords;
+  /** The boarding pass you hold (with the 'ticket' item). */
+  ticket?: Ticket | null;
 }
 
 export interface RallyRecords {
@@ -114,6 +117,14 @@ function parseRally(raw: unknown): RallyRecords {
     races: Number.isInteger(r.races) && (r.races as number) >= 0 ? (r.races as number) : 0,
     wins: Number.isInteger(r.wins) && (r.wins as number) >= 0 ? (r.wins as number) : 0,
   };
+}
+
+function parseTicket(raw: unknown): Ticket | undefined {
+  const t = raw as Partial<Ticket> | null | undefined;
+  if (!t || typeof t !== 'object') return undefined;
+  const port = (p: unknown): p is Port => p === 'intl' || p === 'aurelia';
+  if (typeof t.no !== 'string' || !port(t.from) || !port(t.to) || !Number.isFinite(t.dep) || !Number.isInteger(t.gate)) return undefined;
+  return { no: t.no.slice(0, 12), from: t.from, to: t.to, dep: t.dep as number, gate: Math.max(0, Math.min(5, t.gate as number)) };
 }
 
 export interface SessionEvents {
@@ -216,6 +227,7 @@ export class GameSession {
       respect: Math.max(0, num(r.respect, 0)),
       stash: Array.isArray(r.stash) ? r.stash.filter((s) => s && ITEMS[s.id] && s.qty > 0).map((s) => ({ id: s.id, qty: Math.floor(s.qty) })) : undefined,
       rally: parseRally(r.rally),
+      ticket: parseTicket(r.ticket),
       robbed: numMap(r.robbed),
       taken: numMap(r.taken),
       homes: Array.isArray(r.homes) ? [...new Set(r.homes.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 0))].slice(0, 32) as number[] : [],

@@ -41,6 +41,7 @@ export const ITEMS: Record<string, ItemDef> = {
   ledger: { id: 'ledger', name: "Halloran's Ledger", icon: 'journal', category: 'key', description: 'Names, dates, amounts. Enough to bury a councilman, a detective and half a courthouse.', stack: 1, rarity: 'story' },
   blockKey: { id: 'blockKey', name: 'Cell Block Key', icon: 'key', category: 'key', description: 'Lifted off a guard. Opens the cell block door.', stack: 1, rarity: 'story' },
   keycard: { id: 'keycard', name: 'Keycard', icon: 'key', category: 'key', description: 'A magnetic card with a photo of somebody who will be in trouble tomorrow.', stack: 1, rarity: 'story' },
+  ticket: { id: 'ticket', name: 'Boarding Pass', icon: 'ticket', category: 'key', description: 'Solmera Air, economy. Flight, gate and time are printed on it. Hand it over at the gate.', stack: 1, rarity: 'common' },
   motelKey: { id: 'motelKey', name: 'Motel Key #12', icon: 'key', category: 'key', description: 'Zest Motel, room 12. Paid for one week. By someone.', stack: 1, rarity: 'story' },
 };
 

@@ -280,6 +280,8 @@ export class CharacterModel {
   private act: { kind: CharAction; t: number; dur: number; dir: number } | null = null;
   /** Held pose layered over walking/idle. */
   pose: CharPose = 'none';
+  /** Hip height (for sitting down). */
+  private hipY = 0.9;
   /**
    * Calling someone, layered over everything else: taking the phone out,
    * thumbing in a number, then holding it to the ear.
@@ -348,6 +350,7 @@ export class CharacterModel {
     root.scale.setScalar(a.height);
 
     const hipY = 0.9 * B.leg;
+    this.hipY = hipY;
     // Legs.
     const mkLeg = (side: number) => {
       const g = new THREE.Group();
@@ -576,7 +579,7 @@ export class CharacterModel {
     r.head.rotation.x = 0;
     r.head.rotation.z = 0;
     if (r.root.rotation.x === 0) r.root.position.y = 0;
-    if (this.pose !== 'ride') r.legL.rotation.z = r.legR.rotation.z = 0;
+    if (this.pose !== 'ride' && this.pose !== 'sit') r.legL.rotation.z = r.legR.rotation.z = 0;
     this.applyPose();
     this.applyAction(dt);
     this.applyPhone();
@@ -684,6 +687,17 @@ export class CharacterModel {
         r.body.position.y = 0;
         r.head.rotation.y = 0;
         break;
+      case 'sit':
+        // On a seat about half a metre up: thighs forward, hands in the lap.
+        r.legL.rotation.x = r.legR.rotation.x = -1.45;
+        r.legL.rotation.z = 0.06;
+        r.legR.rotation.z = -0.06;
+        r.armL.rotation.x = r.armR.rotation.x = -0.5;
+        r.armL.rotation.z = -0.12;
+        r.armR.rotation.z = 0.12;
+        r.body.rotation.x = -0.05;
+        r.body.position.y = 0.5 - this.hipY;
+        break;
       case 'brace':
         r.armR.rotation.x = r.armL.rotation.x = -1.1;
         r.armR.rotation.z = 0.5;
@@ -780,7 +794,7 @@ export type CharAction = 'slap' | 'punch' | 'kick' | 'swing' | 'stab' | 'shoot' 
 /** Steps of a phone call: phone out, dialling, at the ear. */
 export type PhoneStage = 'none' | 'out' | 'dial' | 'ear';
 
-export type CharPose = 'none' | 'aim' | 'aim2' | 'hands' | 'cuffed' | 'brace' | 'dead' | 'ride';
+export type CharPose = 'none' | 'aim' | 'aim2' | 'hands' | 'cuffed' | 'brace' | 'dead' | 'ride' | 'sit';
 
 const ACTION_TIME: Record<CharAction, number> = {
   slap: 0.38,

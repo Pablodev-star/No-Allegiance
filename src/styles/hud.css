@@ -1555,3 +1555,57 @@ body.is-touch .hints {
 .is-racing .hud-objective {
   display: none;
 }
+
+/* Departure boards, read up close. */
+.fids {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * 6);
+  min-width: calc(var(--u) * 120);
+  padding: calc(var(--u) * 2) calc(var(--u) * 3);
+  background: rgba(9, 18, 30, 0.92);
+  border-top: calc(var(--u) * 0.8) solid #ffd24a;
+  clip-path: var(--corners-s);
+  color: #ffffff;
+  font-size: calc(var(--u) * 3);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, calc(var(--u) * -3));
+  transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+  pointer-events: none;
+}
+.fids.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+.fids__title {
+  color: #ffd24a;
+  letter-spacing: 0.08em;
+  margin-bottom: calc(var(--u) * 1.2);
+}
+.fids__row {
+  display: grid;
+  grid-template-columns: 5em 5.5em 1fr 3.5em 7em;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 0.6) 0;
+}
+.fids__row:nth-child(even) {
+  background: rgba(255, 255, 255, 0.05);
+}
+.fids__row.is-head {
+  opacity: 0.55;
+  font-size: calc(var(--u) * 2.4);
+}
+.fids__row span:first-child {
+  color: #ffd24a;
+}
+.fids__row.is-ok span:last-child {
+  color: #3fdc6a;
+}
+.fids__row.is-bad span:last-child {
+  color: #ff6060;
+}
+.fids__row.is-done span:last-child {
+  color: #7ad0ff;
+}
