@@ -1427,3 +1427,131 @@ body.is-touch .hints {
     opacity: 1;
   }
 }
+
+/* ------------------------------------------------------------ rally */
+.rally-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-display);
+}
+.rally-hud__panel {
+  position: absolute;
+  right: calc(var(--u) * 6);
+  top: calc(var(--u) * 30);
+  min-width: calc(var(--u) * 52);
+  display: grid;
+  gap: calc(var(--u) * 1.5);
+  padding: calc(var(--u) * 2.5) calc(var(--u) * 3.5);
+  background: rgba(7, 6, 13, 0.82);
+  box-shadow: inset calc(var(--u) * 1) 0 0 #ff8a3c;
+}
+.rally-hud__cells {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(var(--u) * 3);
+}
+.rally-hud__cell small,
+.rally-hud__rows small {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--paper-dim);
+  letter-spacing: 0.08em;
+}
+.rally-hud__big {
+  font-size: var(--fs-xl);
+  line-height: 1;
+  color: var(--paper);
+}
+.rally-hud__time {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xxl);
+  line-height: 0.9;
+  color: #ffd24a;
+  font-variant-numeric: tabular-nums;
+}
+.rally-hud__rows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(var(--u) * 3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-m);
+}
+.rally-hud__delta {
+  justify-self: start;
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-l);
+  background: #d94848;
+  color: #fff;
+}
+.rally-hud__delta.is-up {
+  background: #3fae5a;
+}
+.rally-hud__board {
+  position: absolute;
+  right: calc(var(--u) * 6);
+  top: calc(var(--u) * 86);
+  margin: 0;
+  padding: calc(var(--u) * 1.5) calc(var(--u) * 3) calc(var(--u) * 1.5) calc(var(--u) * 8);
+  min-width: calc(var(--u) * 52);
+  background: rgba(7, 6, 13, 0.7);
+  font-size: var(--fs-xs);
+  line-height: 1.7;
+}
+.rally-hud__board li.is-you {
+  color: #ffd24a;
+}
+.rally-hud__lights {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * 22);
+  transform: translateX(-50%);
+  display: flex;
+  gap: calc(var(--u) * 3);
+  padding: calc(var(--u) * 3);
+  background: rgba(7, 6, 13, 0.85);
+}
+.rally-hud__lights i {
+  width: calc(var(--u) * 9);
+  height: calc(var(--u) * 9);
+  background: #2a2633;
+  box-shadow: inset 0 0 0 calc(var(--u) * 0.75) #45404f;
+}
+.rally-hud__lights i.is-red {
+  background: #ff3b3b;
+  box-shadow: 0 0 calc(var(--u) * 4) #ff3b3b;
+}
+.rally-hud__lights i.is-green {
+  background: #4dff7a;
+  box-shadow: 0 0 calc(var(--u) * 4) #4dff7a;
+}
+.rally-hud__warn {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  transform: translateX(-50%);
+  padding: calc(var(--u) * 2) calc(var(--u) * 5);
+  background: #d94848;
+  color: #fff;
+  font-size: var(--fs-l);
+  animation: rally-blink 0.8s steps(2) infinite;
+}
+@keyframes rally-blink {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (max-width: 700px) {
+  .rally-hud__panel,
+  .rally-hud__board {
+    right: calc(var(--u) * 2);
+    top: calc(var(--u) * 18);
+  }
+  .rally-hud__board {
+    display: none;
+  }
+}
+.is-racing .hud-objective {
+  display: none;
+}

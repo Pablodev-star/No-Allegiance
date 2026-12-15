@@ -39,6 +39,9 @@ import { TaxiService } from './transit/TaxiService';
 import { AirSystem } from './air/AirSystem';
 import { FlightHud } from '@/ui/hud/FlightHud';
 import { TrunkScreen } from '@/ui/screens/TrunkScreen';
+import { PhoneScreen } from '@/ui/screens/PhoneScreen';
+import { Homes } from '@/world/homes/Homes';
+import { RallyPark } from '@/world/rally/RallyPark';
 import { BAG_SLOTS, canStore, confiscate, transfer, trunkSlots } from '@/data/trunk';
 import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
 import { weaponMesh } from '@/render/WeaponModels';
@@ -123,6 +126,8 @@ export class Sandbox {
   private lockReq: LockRequest | null = null;
   private lockReport = 0;
   readonly burglary: Burglary;
+  readonly homes: Homes;
+  readonly rally: RallyPark;
   readonly robbery: Robbery;
   private bustT = 0;
   /** Seconds the player has been out of trouble driving calmly. */
@@ -225,6 +230,7 @@ export class Sandbox {
       },
       face: (x, z) => (this.heading = Math.atan2(x - this.pos.x, z - this.pos.z)),
       act: (k) => this.player.play(k),
+      skip: (si) => this.homes?.protected(si) ?? false,
     });
     this.robbery = new Robbery(app, session, this.interiors, this.burglary.panel, {
       pos: this.pos,
@@ -280,6 +286,22 @@ export class Sandbox {
     this.bus = new BusService(app, session, app.world.transit, this.drive);
     this.taxi = new TaxiService(app, session, this.drive);
     this.garage = new Garage(app, session, this.drive, { lock: (open) => (this.dialogueOpen = open) });
+    this.homes = new Homes(app, session, this.burglary.homes, {
+      pos: this.pos,
+      car: () => (this.drive.inVehicle ? this.drive.car : null),
+      pickLock: (r) => this.pickLock(r),
+      crime: (kind, x, z) => this.crime(kind, x, z),
+      seat: (v) => this.drive.seat(v),
+      openGarage: (home) => app.screens.push(new PhoneScreen('garage', home), 'none'),
+      openHomesApp: () => app.screens.push(new PhoneScreen('homes'), 'none'),
+    }, this.group);
+    this.rally = new RallyPark(app, session, {
+      pos: this.pos,
+      car: () => (this.drive.inVehicle ? this.drive.car : null),
+      wanted: () => this.wanted.stars,
+      busy: () => !!this.missions?.active,
+      frozen: () => this.dialogueOpen || app.screens.top?.pausesGame === true,
+    }, this.group);
     this.air = new AirSystem(app, {
       pos: this.pos,
       get heading() {
@@ -665,6 +687,8 @@ export class Sandbox {
     this.destruction.update(dt);
     this.interiors.update(dt, app.world.minutes);
     this.burglary.update(dt);
+    this.homes.update(dt);
+    this.rally.update(dt);
     this.robbery.update(dt);
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
@@ -976,7 +1000,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && !this.air.flying && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.freeze) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables(), ...this.missions.interactables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables(), ...this.homes.interactables(), ...this.rally.interactables(), ...this.missions.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1269,6 +1293,15 @@ export class Sandbox {
     const spec = VEHICLE_BY_ID[id];
     if (!spec) return 'That one just sold.';
     if (s.data.money < e.price) return 'Not enough cash';
+    const paint = { primary: Number(p0), secondary: Number(p1) };
+    const home = this.homes.deliver(spec, paint, shop.s);
+    if (home) {
+      s.addMoney(-e.price);
+      const at = this.homes.spotOf(home.home);
+      s.setWaypoint({ x: at.x, z: at.z });
+      this.app.notify.toast({ kind: 'money', title: `-${formatMoney(e.price)}`, body: `${vehicleName(spec)} · delivered to your garage at ${this.homes.homeName(home.home)}`, icon: 'car', duration: 4 });
+      return null;
+    }
     const sys = this.app.world.vehicles;
     let spot: { x: number; z: number; yaw: number } | null = null;
     let best = Infinity;
@@ -1287,7 +1320,7 @@ export class Sandbox {
       spot = { x: at.x, z: at.z, yaw: shop.s.rot + Math.PI / 2 };
     }
     s.addMoney(-e.price);
-    this.drive.deliver(spec, { primary: Number(p0), secondary: Number(p1) }, spot.x, spot.z, spot.yaw);
+    this.drive.deliver(spec, paint, spot.x, spot.z, spot.yaw).titled = true;
     s.setWaypoint({ x: spot.x, z: spot.z });
     this.app.notify.toast({ kind: 'money', title: `-${formatMoney(e.price)}`, body: `${vehicleName(spec)} · parked on the lot, waypoint set`, icon: 'car' });
     return null;
@@ -1384,6 +1417,8 @@ export class Sandbox {
     this.destruction.dispose();
     this.interiors.dispose();
     this.burglary.dispose();
+    this.homes.dispose();
+    this.rally.dispose();
     this.lock.destroy();
     this.wheel.destroy();
     const pop = this.app.world.population;

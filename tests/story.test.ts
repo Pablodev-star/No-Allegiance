@@ -11,6 +11,7 @@ import { PLACE_NAMES, placeSpot } from '@/world/missions/places';
 import { StealthArea } from '@/world/missions/Stealth';
 import { PrisonLevel, VaultLevel, type LevelHost } from '@/world/missions/levels';
 import { rankOf } from '@/world/missions/MissionRunner';
+import { onCauseway, onIsland } from '@/world/rally/track';
 import { BUSINESSES, businessById, collectIncome, dailyIncome, payDay } from '@/data/businesses';
 
 // jsdom has no 2D canvas: character faces and markers draw into a stub.
@@ -89,7 +90,9 @@ describe('story data', () => {
     for (const n of PLACE_NAMES) {
       const p = placeSpot(city, n);
       expect(Number.isFinite(p.x) && Number.isFinite(p.z), n).toBe(true);
-      expect(Math.abs(p.x) < 896 && Math.abs(p.z) < 896, n).toBe(true);
+      // Gravel Point sits on its own island east of the city.
+      const inCity = Math.abs(p.x) < 896 && Math.abs(p.z) < 896;
+      expect(inCity || onIsland(p.x, p.z) || onCauseway(p.x, p.z), n).toBe(true);
     }
     for (const n of ['dez', 'truckStop', 'coldStorage', 'kiki', 'lighthouse', 'hideout', 'club', 'bankBack', 'ortegaYard', 'pizza', 'cutter']) {
       const p = placeSpot(city, n);

@@ -31,6 +31,8 @@ export interface BurglaryHost {
   /** Turns the player to face a point. */
   face(x: number, z: number): void;
   act(kind: 'grab'): void;
+  /** Homes that can't be broken into (for sale, or the player's own). */
+  skip?(si: number): boolean;
 }
 
 interface Job {
@@ -129,7 +131,7 @@ export class Burglary {
     const j = this.job;
     if (!j || j.phase === 'done') {
       const h = this.homes.doorNear(p.x, p.z, 2.2);
-      if (h && !this.homes.doorOpen(h)) {
+      if (h && !this.homes.doorOpen(h) && !this.host.skip?.(h.si)) {
         const it = this.breakIn;
         it.position.set(h.step.x, 0, h.step.z);
         const night = this.app.env.state.night > 0.4;

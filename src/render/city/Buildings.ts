@@ -1,4 +1,5 @@
 import { homeDoor } from '@/world/interiors/homes';
+import { GARAGE_DOOR_H, GARAGE_WALL, garageBays, garageWalls, isHomeGarage } from '@/world/homes/garageGeom';
 import * as THREE from 'three';
 import { Rng } from '@/core/math';
 import { hex, type RGB } from '../MeshBuilder';
@@ -205,6 +206,22 @@ export function buildStructure(s: Structure, kit: Kit, atlas: SignAtlas): void {
     }
 
     case 'garage': {
+      if (isHomeGarage(s)) {
+        // Hollow: floor, three walls, pillars between bays and a header over the doors (the roller doors are live meshes).
+        kit.cbox('plain', 0, 0, b.hw - 0.05, b.hd - 0.05, 0, 0.04, hex(0x5a5c62), { top: true });
+        for (const p of garageWalls(s)) kit.cbox(fin, p.x, p.z, p.hw, p.hd, 0, p.h, wall, { top: true });
+        kit.cbox(fin, 0, b.hd - GARAGE_WALL / 2, b.hw, GARAGE_WALL / 2, GARAGE_DOOR_H, s.h, wall, { top: true });
+        for (const bay of garageBays(s)) {
+          // Door frame, a strip light inside and a shelf on the back wall.
+          kit.cbox('plain', bay.u - bay.w / 2 - 0.02, b.hd - 0.02, 0.06, 0.06, 0, GARAGE_DOOR_H, trim, { top: true });
+          kit.cbox('plain', bay.u + bay.w / 2 + 0.02, b.hd - 0.02, 0.06, 0.06, 0, GARAGE_DOOR_H, trim, { top: true });
+          kit.cbox('lit', bay.u, 0, 0.08, 1.2, s.h - 0.14, s.h - 0.06, hex(0xfff3d0), { top: true, bottom: true });
+          kit.cbox('wood', bay.u, -b.hd + GARAGE_WALL + 0.25, bay.w * 0.35, 0.22, 1.1, 1.16, hex(0x8a6a4a), { top: true });
+          kit.cbox('plain', bay.u - bay.w * 0.2, -b.hd + GARAGE_WALL + 0.25, 0.25, 0.18, 1.16, 1.5, hex(0xd94848), { top: true });
+        }
+        kit.flat(b, s.h, lighten(roof, 0.35), darken(wall, 0.86), 0.3);
+        break;
+      }
       plinth(b);
       walls(b, 0.32, s.h);
       const doors = Math.max(1, Math.floor(s.w / 4.2));

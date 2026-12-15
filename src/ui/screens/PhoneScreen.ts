@@ -15,8 +15,12 @@ import { BUSINESSES, dailyIncome, payDay } from '@/data/businesses';
 import { MISSIONS, chapterName, type MissionDef } from '@/data/missions';
 import { RANKS, rankOf } from '@/world/missions/MissionRunner';
 import { placeSpot } from '@/world/missions/places';
+import type { Vehicle } from '@/world/vehicles/Vehicle';
+import { vehicleName } from '@/world/vehicles/catalog';
+import { resaleValue } from '@/world/homes/resale';
 
-type AppId = 'home' | 'messages' | 'contacts' | 'camera' | 'photos' | 'bank' | 'property' | 'weather' | 'jobs' | 'taxi' | 'settings';
+
+export type AppId = 'home' | 'messages' | 'contacts' | 'camera' | 'photos' | 'bank' | 'property' | 'homes' | 'garage' | 'weather' | 'jobs' | 'taxi' | 'settings';
 
 const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] = [
   { id: 'messages', label: 'Messages', icon: 'message', color: '#2ee6c9' },
@@ -26,6 +30,8 @@ const APPS: { id: AppId | 'map'; label: string; icon: string; color: string }[] 
   { id: 'photos', label: 'Photos', icon: 'photo', color: '#ffb347' },
   { id: 'bank', label: 'Bank', icon: 'bank', color: '#8ff07a' },
   { id: 'property', label: 'Property', icon: 'home', color: '#ff9b5a' },
+  { id: 'homes', label: 'Homes', icon: 'home', color: '#5ad1ff' },
+  { id: 'garage', label: 'Garage', icon: 'car', color: '#ff6b9b' },
   { id: 'weather', label: 'Weather', icon: 'sun', color: '#ffd24a' },
   { id: 'taxi', label: 'Taxi', icon: 'car', color: '#ffd24a' },
   { id: 'jobs', label: 'Jobs', icon: 'target', color: '#b18cff' },
@@ -60,7 +66,10 @@ export class PhoneScreen extends Screen {
   private taxiBox = h('div.phone__taxi');
   private taxiKey = '';
 
-  constructor() {
+  constructor(
+    private start: AppId = 'home',
+    private garageHome: number | null = null,
+  ) {
     super('screen--phone');
     this.transition = 'none';
     this.showsHud = true;
@@ -80,7 +89,7 @@ export class PhoneScreen extends Screen {
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root || (e.target as HTMLElement).classList.contains('phone__dim')) this.close();
     });
-    this.show('home');
+    this.show(this.start);
   }
 
   override onEnter(): void {
@@ -228,6 +237,14 @@ export class PhoneScreen extends Screen {
         content = list;
         break;
       }
+      case 'homes': {
+        content = this.homesApp();
+        break;
+      }
+      case 'garage': {
+        content = this.garageApp();
+        break;
+      }
       case 'weather': {
         const w = app.env.weather;
         const ICON: Record<WeatherType, string> = { clear: 'sun', cloudy: 'cloud', rain: 'rain', storm: 'storm', fog: 'fog' };
@@ -339,6 +356,166 @@ export class PhoneScreen extends Screen {
     this.root.classList.add('is-flash');
     const note = this.screenEl.querySelector('.phone__cam-note');
     if (note) note.textContent = `${s.data.photos.length} / 8 photos · saved`;
+  }
+
+  /** Real estate: the homes on the market around the bay, and the ones you own. */
+  private homesApp(): HTMLElement {
+    const app = this.app;
+    const s = app.session!;
+    const homes = app.sandbox?.homes;
+    const list = h('div.phone__list');
+    if (!homes) {
+      list.append(h('div.phone__empty', { text: 'No signal.' }));
+      return list;
+    }
+    list.append(h('div.phone__note', { text: 'Bay Realty. Own a place and walk in without a lockpick. The garage keeps your cars safe and registered to you.' }));
+    const sorted = [...homes.listings].sort((a, b) => Number(homes.owns(b.si)) - Number(homes.owns(a.si)) || a.price - b.price);
+    for (const l of sorted) {
+      const mine = homes.owns(l.si);
+      const kind = app.city.structures[l.si].kind === 'mansion' ? 'Gated mansion' : 'Family home';
+      const item = h(
+        'div.phone__prop.phone__listing',
+        { class: { 'is-owned': mine } },
+        h('div.phone__contact-name', { text: homes.homeName(l.si) }),
+        h('small', { text: `${kind} · ${l.bays}-car garage` }),
+        h('div.phone__tx', null, h('span', { text: mine ? 'Yours' : formatMoney(l.price) }), h('span', { text: mine ? `${homes.carsIn(l.si).filter(Boolean).length}/${l.bays} parked` : 'For sale' })),
+      );
+      const row = h('div.phone__prop-actions');
+      const pin = h('button.btn.btn--small', { attrs: { type: 'button' } }, icon('pin'), 'Show on map');
+      focusable(pin);
+      pin.addEventListener('click', () => {
+        const sp = homes.spotOf(l.si);
+        s.setWaypoint({ x: sp.x, z: sp.z });
+        app.audio.play('select');
+        app.notify.toast({ kind: 'info', title: homes.homeName(l.si), body: 'Waypoint set', icon: 'pin', duration: 2 });
+      });
+      row.append(pin);
+      if (mine) {
+        const gar = h('button.btn.btn--small', { attrs: { type: 'button' } }, icon('car'), 'Garage');
+        focusable(gar);
+        gar.addEventListener('click', () => {
+          this.garageHome = l.si;
+          app.audio.play('select');
+          this.show('garage');
+        });
+        row.append(gar);
+      } else {
+        const blocked = !!app.sandbox?.missions.active;
+        const buy = h('button.btn.btn--small.btn--primary', { attrs: { type: 'button', disabled: s.data.money < l.price || blocked } }, icon('money'), 'Buy');
+        focusable(buy);
+        buy.addEventListener('click', () => {
+          if (blocked) return;
+          const err = homes.buy(l);
+          if (err) {
+            app.audio.play('error');
+            app.notify.toast({ kind: 'warning', title: 'Bay Realty', body: err, icon: 'home', duration: 2 });
+            return;
+          }
+          if (app.canSave && app.settings.gameplay.autosave) app.saveGame('auto', false);
+          this.show('homes');
+        });
+        row.append(buy);
+      }
+      item.append(row);
+      list.append(item);
+    }
+    return list;
+  }
+
+  /** Your cars: what's in which garage, in what state; take one out or sell it. */
+  private garageApp(): HTMLElement {
+    const app = this.app;
+    const homes = app.sandbox?.homes;
+    const list = h('div.phone__list');
+    if (!homes) {
+      list.append(h('div.phone__empty', { text: 'No signal.' }));
+      return list;
+    }
+    const owned = homes.ownedListings();
+    const all = homes.titled();
+    if (!owned.length && !all.length) {
+      list.append(h('div.phone__empty', { text: 'You own no vehicles yet. Buy a home with a garage in the Homes app, then park a car inside it, or buy one at a dealer.' }));
+      return list;
+    }
+    const here = this.garageHome;
+    const groups: { title: string; home: number | null; cars: Vehicle[] }[] = [];
+    for (const l of owned) groups.push({ title: homes.homeName(l.si), home: l.si, cars: [] });
+    const away: Vehicle[] = [];
+    for (const v of all) {
+      const hm = homes.homeOf(v);
+      const g = groups.find((x) => x.home === hm && hm !== null);
+      if (g) g.cars.push(v);
+      else away.push(v);
+    }
+    if (away.length) groups.push({ title: 'Out on the street', home: null, cars: away });
+    groups.sort((a, b) => Number(b.home === here && here !== null) - Number(a.home === here && here !== null));
+    for (const g of groups) {
+      const bays = g.home !== null ? (owned.find((l) => l.si === g.home)?.bays ?? 0) : 0;
+      list.append(h('div.phone__garage-head', null, h('span', { text: g.title }), h('small', { text: g.home !== null ? `${g.cars.length}/${bays} bays` : `${g.cars.length}` })));
+      if (!g.cars.length) list.append(h('div.phone__note', { text: 'Empty. Drive a car in and leave it: it becomes yours.' }));
+      for (const v of g.cars) list.append(this.carCard(v, g.home));
+    }
+    return list;
+  }
+
+  private carCard(v: Vehicle, home: number | null): HTMLElement {
+    const app = this.app;
+    const homes = app.sandbox!.homes;
+    const sb = app.sandbox!;
+    const hp = Math.round(v.health);
+    const fuel = Math.round((v.fuel / v.spec.fuel.cap) * 100);
+    const cond = v.condition === 'ok' ? (hp > 80 ? 'Mint' : hp > 50 ? 'Scuffed' : hp > 25 ? 'Battered' : 'Barely running') : v.condition === 'sunk' ? 'Sunk' : 'Wrecked';
+    const value = resaleValue(v.spec, v.tune, v.health, v.condition);
+    const swatch = h('span.phone__swatch', { style: { background: `#${v.paint.primary.toString(16).padStart(6, '0')}` } });
+    const bar = (k: number, cls: string): HTMLElement => h(`div.phone__bar.${cls}`, null, h('i', { style: { width: `${Math.max(0, Math.min(100, k))}%` } }));
+    const card = h(
+      'div.phone__prop.phone__car',
+      null,
+      h('div.phone__contact-name', null, swatch, h('span', { text: vehicleName(v.spec) })),
+      h('small', { text: `${cond} · ${v.spec.cls === 'moto' ? 'Bike' : 'Car'}` }),
+      h('div.phone__bars', null, h('span', { text: 'Body' }), bar(hp, 'is-hp'), h('span', { text: 'Fuel' }), bar(fuel, 'is-fuel')),
+    );
+    const row = h('div.phone__prop-actions');
+    const near = Math.hypot(v.body.x - sb.position.x, v.body.z - sb.position.z) < 30;
+    const inCar = sb.drive.inVehicle;
+    if (v.condition === 'ok') {
+      const out = h('button.btn.btn--small.btn--primary', { attrs: { type: 'button', disabled: !near || inCar || v.occupant !== null } }, icon('car'), near ? 'Take out' : 'Too far');
+      focusable(out);
+      out.addEventListener('click', () => {
+        if (!near || sb.drive.inVehicle) return;
+        app.audio.play('select');
+        this.close();
+        homes.takeOut(v);
+      });
+      row.append(out);
+    }
+    const pin = h('button.btn.btn--small', { attrs: { type: 'button' } }, icon('pin'), 'Locate');
+    focusable(pin);
+    pin.addEventListener('click', () => {
+      app.session!.setWaypoint({ x: v.body.x, z: v.body.z });
+      app.audio.play('select');
+      app.notify.toast({ kind: 'info', title: vehicleName(v.spec), body: home !== null ? `In the garage at ${homes.homeName(home)}` : 'Waypoint set', icon: 'pin', duration: 2 });
+    });
+    row.append(pin);
+    const sell = h('button.btn.btn--small', { attrs: { type: 'button', disabled: v.occupant !== null } }, icon('money'), `Sell ${formatMoney(value)}`);
+    focusable(sell);
+    let armed = false;
+    sell.addEventListener('click', () => {
+      if (v.occupant !== null) return;
+      if (!armed) {
+        armed = true;
+        sell.lastChild!.textContent = `Confirm ${formatMoney(value)}`;
+        sell.classList.add('btn--primary');
+        app.audio.play('select');
+        return;
+      }
+      homes.sell(v);
+      if (app.canSave && app.settings.gameplay.autosave) app.saveGame('auto', false);
+      this.show('garage');
+    });
+    row.append(sell);
+    card.append(row);
+    return card;
   }
 
   private back(): void {

@@ -91,6 +91,18 @@ Moved on: cover, lock-on, car alarms, robbing pedestrians, garages, radio statio
 
 Moved on: branching allegiances between the three families, clothing stores, skills and achievements. These come in Phase 6.
 
+### Phase 5.5: Rally, homes and a longer story ✅
+
+- [x] Gravel Point Rally Park: island, causeway, gravel stage, paddock, grandstand
+- [x] Rally time trials and races against bots, race HUD, sector deltas, records and prizes
+- [x] Homes for sale, the Homes app, owned homes without minigames
+- [x] Closed home garages with roller doors; forcing a garage to steal the car inside
+- [x] Owned cars that keep their position and condition, delivery to your garage, the Garage app, selling cars
+- [x] Story expansion: new main missions and side jobs, Rook and Rosa, story rally races
+- [x] A clearer opening tutorial: the goal, stealing a car, driving, the wanted level
+- [x] Richer bar and café interiors
+- Later: a tow truck that takes your abandoned cars to the impound; customising your home
+
 ## Phase 6: Expansion and polish
 
 - Seamless interiors for the remaining buildings (shops, diners and bars got theirs in Phase 4, homes and banks in Phase 4.5)

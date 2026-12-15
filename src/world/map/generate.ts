@@ -1020,6 +1020,19 @@ class Generator {
     }
   }
 
+  /** Nothing grows inside a home garage or on its apron (cars have to get in and out). */
+  private clearApron(gb: OBB, from: number): void {
+    const c = Math.cos(gb.rot);
+    const n = Math.sin(gb.rot);
+    for (let i = this.props.length - 1; i >= from; i--) {
+      const pr = this.props[i];
+      const dx = pr.x - gb.x;
+      const dz = pr.z - gb.z;
+      const lz = dx * n + dz * c;
+      if (Math.abs(dx * c - dz * n) < gb.hw + 1.5 && lz > -gb.hd - 1.5 && lz < gb.hd + 9) this.props.splice(i, 1);
+    }
+  }
+
   lotHouse(f: Frame, w: number, D: number, toRoad: number, modest = false): void {
     const rng = this.rng;
     const dist = districtAt(f.x, f.z);
@@ -1035,11 +1048,21 @@ class Generator {
     this.S(f, hu, v, { kind: modest ? 'bungalow' : 'house', w: hw, d: hd, h: floors * 3.1, floors, roof, wall: rng.pick(HOUSE_WALLS), roofColor: rng.pick(HOUSE_ROOFS), trim: rng.pick(TRIMS.slice(0, 3)), accent: rng.pick(ACCENTS) });
     const houseIdx = this.structures.length - 1;
     // Driveway to the road, garage and car.
+    let garageBox: OBB | null = null;
+    const propsBefore = this.props.length;
     const du = hu + g * (hw / 2 + 2.2);
     const driveLen = D / 2 - (v - hd / 2) + toRoad;
     if (Math.abs(du) < w / 2 - 1.5) {
       this.pad('concrete', f, du, D / 2 + toRoad - driveLen / 2, 3.6, driveLen, 3);
-      if (!modest && rng.chance(0.45) && Math.abs(du + g * 1.4) + 3.2 < w / 2) this.S(f, du + g * 0.6, v - hd / 2 + 3.6, { kind: 'garage', w: 6, d: 7, h: 3, roof: 'flat', wall: 0xf0ede4, roofColor: 0x8a8f96 });
+      if (!modest && rng.chance(0.45) && Math.abs(du + g * 1.4) + 3.2 < w / 2) {
+        const gv = v - hd / 2 + 3.6;
+        this.S(f, du + g * 0.6, gv, { kind: 'garage', w: 6, d: 7, h: 3, roof: 'flat', wall: 0xf0ede4, roofColor: 0x8a8f96, home: houseIdx, bays: 1 });
+        const gp = toWorld(f, du + g * 0.6, gv);
+        garageBox = { x: gp.x, z: gp.z, hw: 3, hd: 3.5, rot: f.rot };
+        // A car may be shut inside (decided from the house's own seed: the city's random stream is untouched).
+        const hs = this.structures[houseIdx];
+        this.car(f, du + g * 0.6, gv - 0.2, -Math.PI / 2, 'garage', (hs.seed % 100) < 55, houseIdx, false);
+      }
       this.car(f, du, D / 2 - 4.5, Math.PI / 2, 'home', rng.chance(0.6), houseIdx);
       if (modest && rng.chance(0.25)) this.P('boatTrailer', f, du, v, Math.PI / 2, 1, rng.pick([0xf4f1ea, 0x3aa0a0, 0xd94848]));
     }
@@ -1055,6 +1078,7 @@ class Generator {
       const kind: PropKind = dist === 'flats' || dist === 'keys' || dist === 'point' ? rng.pick(['palm', 'palmShort', 'tree']) : rng.pick(['tree', 'tree', 'treeFlower', 'palm', 'pine']);
       this.P(kind, f, tu, tv, rng.range(0, 6), rng.range(0.8, 1.15));
     }
+    if (garageBox) this.clearApron(garageBox, propsBefore);
     // Back yard.
     const back = v - hd / 2 + D / 2;
     if (back > 9 && !modest && rng.chance(dist === 'palmcrest' ? 0.35 : 0.15)) {
@@ -1240,6 +1264,25 @@ class Generator {
     this.pad('concrete', f, 0, (dv + D / 2) / 2 + 2, 4.5, D / 2 - dv, 3);
     const mansion = this.structures.length - 2;
     for (let k = 0; k < 2; k++) this.car(f, (k ? 1 : -1) * 6, dv, 0, 'home', true, this.structures[mansion]?.kind === 'mansion' ? mansion : -1);
+    // A three-bay garage beside the house, doors to the drive. Built without drawing from the
+    // city's random stream, so the rest of the map stays where it was.
+    const ms = this.structures[mansion];
+    let garageBox: OBB | null = null;
+    if (ms?.kind === 'mansion' && w - mw >= 22) {
+      const side = ms.seed % 2 ? 1 : -1;
+      const gu = side * (mw / 2 + 6);
+      const gd = 7.2;
+      const gv = mv + md / 2 - gd / 2;
+      const gp = toWorld(f, gu, gv);
+      const gs: Structure = { kind: 'garage', x: gp.x, z: gp.z, rot: f.rot, w: 10, d: gd, h: 3.2, floors: 1, roof: 'flat', wall: ms.wall, roofColor: ms.roofColor, trim: 0xffffff, accent: ms.accent, district: ms.district, seed: (ms.seed * 7 + 13) % 1e9, solid: true, enterable: true, variant: 0, home: mansion, bays: 3 };
+      this.structures.push(gs);
+      garageBox = { x: gp.x, z: gp.z, hw: 5.6, hd: gd / 2 + 0.6, rot: f.rot };
+      this.reserve(garageBox);
+      // Apron from the doors to the circular drive.
+      this.pad('concrete', f, gu, (gv + gd / 2 + dv) / 2, 10, Math.max(2, dv - gv - gd / 2 + 2), 3);
+      for (let k = 0; k < 3; k++) this.car(f, gu + (k - 1) * 3.3, gv - 0.2, -Math.PI / 2, 'garage', ((ms.seed >> (k * 3)) % 10) < 6, mansion, false);
+    }
+    const propsBefore = this.props.length;
     // Pool + pool house behind.
     const pp = toWorld(f, mw / 4, -D / 2 + 5);
     this.pools.push({ x: pp.x, z: pp.z, rot: f.rot, w: 12, d: 5 });
@@ -1251,6 +1294,7 @@ class Generator {
     this.fences.push({ pts: [toWorld(f, 3.5, D / 2 - 0.5), toWorld(f, w / 2, D / 2 - 0.5)], kind: 'wall', color: 0xf0ede4 });
     this.fenceRect(f, 0, 0, w, D, 'hedge', ['front']);
     for (let k = 0; k < 8; k++) this.P(rng.chance(0.7) ? 'palm' : 'treeFlower', f, rng.chance(0.5) ? rng.range(-w / 2 + 2, -mw / 2 - 2) : rng.range(mw / 2 + 2, w / 2 - 2), rng.range(-D / 2 + 3, D / 2 - 3), rng.range(0, 6), rng.range(1, 1.3));
+    if (garageBox) this.clearApron(garageBox, propsBefore);
     if (rng.chance(0.4)) {
       this.pad('court', f, -w / 2 + 11, D / 2 - 18, 11, 22, 3);
       this.mark(f, -w / 2 + 11, D / 2 - 18, 10.5, 0.15);

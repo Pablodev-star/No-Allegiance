@@ -2,6 +2,25 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.5] — Phase 5.5: Rally, homes and a longer story
+
+### Added
+- Gravel Point Rally Park: an island east of Palmcrest, reached by a causeway off Harbor Road. It has a 2 km gravel stage with six sectors, tyre walls, a grandstand, pit garages, a control tower and a race desk. Drive your own car there, with its parts and paint, and stop on the start pad or talk to the desk.
+- Rally events: a solo time trial or a race against up to five bot drivers, with 1 to 5 laps and a Club or Pro class (entry fee and prize money). The new race HUD shows position, lap, lap clock, last and best laps, a live delta against your record at each sector, a leaderboard and start lights. Lap, race and sector records are saved. Press R to put the car back on the stage. Turning back, or cutting across the grass, doesn't count.
+- Homes for sale: some empty houses and a mansion in each district carry a FOR SALE sign. Buy them from the new Homes app on the phone. A home you own opens without a minigame: no loot, no stars.
+- Garages: houses and mansions now have a closed garage with a roller door. Cars can be parked outside or locked inside. To steal a car from someone else's garage you have to force the door first, with the lock minigame. Your own garage opens by itself as you drive up.
+- Owned cars: cars you buy are delivered into a free bay of one of your garages. Cars parked in your garages become yours for good. Your cars keep their exact position, damage and fuel wherever you leave them, even outside.
+- Garage app: see every car and bike you own, grouped by home, with their condition and fuel. Take one out, find it on the map, or sell it for about half its value, depending on its condition.
+- A longer story: new main missions (Dez's Lesson, Word on the Street, Dust Off, Pink Slip) and side jobs (Repo Season, Cold Chain, Club Night). Meet Rosa Quintero at the harbour tavern and Rook Varela, Halloran Development's rally driver. Find out how Nico raced at Gravel Point as the "Night Owl" and lost his car, and win it back in a pink-slip race. Story races can be against a target time or a named rival.
+- A clearer opening: the tutorial now tells you what your goal is, then teaches stealing a car (the lock minigame), driving, getting out and the wanted level. Dez teaches you to steal a car in a new first mission.
+
+### Changed
+- Bars, cafés and restaurants have more detailed interiors: beer taps, bottles, round stools, a jukebox, barrels, a full pool table, an espresso machine, pastry cases and plants.
+
+### Fixed
+- The "Picking up" tutorial step could never finish.
+- The prologue title card read "Prologue: Prologue".
+
 ## [0.5.0] — Phase 5: The story
 
 ### Added

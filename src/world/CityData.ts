@@ -9,6 +9,7 @@ import { DISTRICTS, HALF, type District } from './map/layout';
 import { MASK_CELL, MASK_RES, districtAt } from './map/generate';
 import { SpatialGrid, toLocal, obbBox, type OBB, type BBox } from './map/geom';
 import type { CityData, PropKind, Structure } from './map/types';
+import { GARAGE_DOOR_H, GARAGE_WALL, garageBays, garageWalls, garageWorld, isHomeGarage } from './homes/garageGeom';
 
 export { WORLD_SIZE, HALF, DISTRICTS, DISTRICT_LIST, ROAD_SPECS } from './map/layout';
 export type { DistrictId, District, RoadType } from './map/layout';
@@ -35,6 +36,8 @@ export interface Collider extends OBB {
   dead?: boolean;
   /** Turned off (e.g. a shop's solid box while its interior is open). */
   off?: boolean;
+  /** A home garage's roller door (off while it is open). */
+  garageBay?: number;
 }
 
 /** Small street furniture: cars hit it, people step round it without noticing. */
@@ -133,11 +136,29 @@ export class CityQuery {
   private colliders = new SpatialGrid<Collider>(16, HALF + 600);
   private decks = new SpatialGrid<OBB & { y: number; off?: boolean }>(16, HALF + 600);
   private tmp = new Set<Collider>();
+  /** Roller door colliders of every home garage, by garage. */
+  readonly garageDoors = new Map<Structure, Collider[]>();
 
   constructor(readonly city: CityData) {
     const add = (c: Collider) => this.colliders.insert(c, obbBox(c));
     for (const s of city.structures) {
       if (!s.solid) continue;
+      if (isHomeGarage(s)) {
+        // Hollow: walls and pillars, plus one door collider per bay (shut by default).
+        for (const p of garageWalls(s)) {
+          const w = garageWorld(s, p.x, p.z);
+          add({ x: w.x, z: w.z, hw: p.hw, hd: p.hd, rot: s.rot, h: p.h, structure: s });
+        }
+        const doors: Collider[] = [];
+        garageBays(s).forEach((b, i) => {
+          const w = garageWorld(s, b.u, s.d / 2 - GARAGE_WALL / 2);
+          const c: Collider = { x: w.x, z: w.z, hw: b.w / 2, hd: GARAGE_WALL / 2, rot: s.rot, h: GARAGE_DOOR_H, structure: s, garageBay: i };
+          add(c);
+          doors.push(c);
+        });
+        this.garageDoors.set(s, doors);
+        continue;
+      }
       add({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, rot: s.rot, h: structureHeight(s), y0: s.y, structure: s });
     }
     city.props.forEach((p, i) => {
@@ -166,7 +187,19 @@ export class CityQuery {
     }
   }
 
+  /** Extra land added at runtime (the rally island and its causeway). */
+  private landRects: { x0: number; x1: number; z0: number; z1: number }[] = [];
+
+  addLand(r: { x0: number; x1: number; z0: number; z1: number }): void {
+    this.landRects.push(r);
+  }
+
+  removeLand(): void {
+    this.landRects.length = 0;
+  }
+
   isLand(x: number, z: number): boolean {
+    for (const r of this.landRects) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true;
     if (x < -HALF || x >= HALF || z < -HALF || z >= HALF) return false;
     return this.city.land[toCell(z) * MASK_RES + toCell(x)] === 1;
   }

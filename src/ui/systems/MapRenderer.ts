@@ -1,3 +1,4 @@
+import { CAUSEWAY, ISLAND, TRACK_W, track } from '@/world/rally/track';
 import { HALF, WORLD_SIZE, MASK_RES, MASK_CELL, DISTRICT_LIST, type CityData, type GroundKind } from '@/world/CityData';
 import { obbCorners, type P2 } from '@/world/map/geom';
 import { beachFrames } from '@/render/city/Ground';
@@ -103,6 +104,16 @@ export class MapRenderer {
       ctx.fill();
     }
     ctx.restore();
+
+    // Gravel Point rally island and its causeway (partly beyond the city's edge).
+    ctx.fillStyle = C.land;
+    ctx.fillRect(P(ISLAND.x0), P(ISLAND.z0), (ISLAND.x1 - ISLAND.x0) * MAP_PX, (ISLAND.z1 - ISLAND.z0) * MAP_PX);
+    ctx.fillStyle = '#8a8a86';
+    ctx.fillRect(P(CAUSEWAY.x0), P(CAUSEWAY.z - CAUSEWAY.w / 2), (CAUSEWAY.x1 - CAUSEWAY.x0) * MAP_PX, CAUSEWAY.w * MAP_PX);
+    ctx.strokeStyle = '#b98a56';
+    ctx.lineWidth = TRACK_W * MAP_PX;
+    path(track().pts);
+    ctx.stroke();
 
     // Beaches.
     ctx.fillStyle = C.sand;

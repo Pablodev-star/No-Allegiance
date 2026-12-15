@@ -1,5 +1,6 @@
 import type { CityData, Structure, StructureKind } from '@/world/map/types';
 import type { PlaceRef } from '@/data/missions';
+import { CAUSEWAY, PADDOCK } from '@/world/rally/track';
 
 /**
  * Named places the story refers to. Each finds a building by kind and sign
@@ -56,6 +57,22 @@ const P: Record<string, PlaceDef> = {
   exportA: { kind: 'garage', near: { x: 147, z: -382 }, out: 4 },
   exportB: { kind: 'garage', near: { x: 65, z: 130 }, out: 4 },
   exportC: { kind: 'garage', near: { x: 630, z: 256 }, out: 4 },
+  // Dez's lesson: a beater on the street and a lap of the Flats.
+  lessonCar: { kind: 'workshop', sign: 'GARAGE', near: { x: -419, z: 394 }, out: 14, side: 9 },
+  // Word on the street.
+  rosa: { kind: 'bar', sign: 'TAVERN', near: { x: 421, z: -67 }, out: 3 },
+  marlin: { kind: 'motel', sign: 'OFFICE', near: { x: -179, z: -450 }, out: 3 },
+  docks: { near: { x: 505, z: -150 } },
+  // Repossessions.
+  repoA: { kind: 'house', near: { x: 190, z: -300 }, out: 5 },
+  repoB: { kind: 'house', near: { x: -60, z: -420 }, out: 5 },
+  repoLot: { kind: 'diner', sign: 'TRUCK STOP DINER', near: { x: -324, z: -414 }, out: 16, side: -10 },
+  // Gravel Point rally park.
+  rallyGate: { near: { x: CAUSEWAY.x0 + 6, z: CAUSEWAY.z } },
+  rallyPad: { near: { x: PADDOCK.x + 22, z: PADDOCK.z - 4 } },
+  kikiRally: { near: { x: PADDOCK.x - 26, z: PADDOCK.z + 4 } },
+  rookRally: { near: { x: PADDOCK.x - 6, z: PADDOCK.z + 8 } },
+  owlCar: { near: { x: PADDOCK.x + 6, z: PADDOCK.z + 4 } },
   // Race gates (snapped onto the nearest road lane at runtime).
   race1a: { near: { x: -240, z: 40 } },
   race1b: { near: { x: -240, z: -160 } },

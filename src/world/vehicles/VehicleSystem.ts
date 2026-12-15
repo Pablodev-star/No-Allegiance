@@ -128,7 +128,8 @@ export class VehicleSystem {
         return pickVehicle(rand, (v) => EVERYDAY(v) || v.cls === 'sports');
       case 'work':
         return pickVehicle(rand, (v) => ['pickup', 'van', 'boxtruck', 'suv', 'sedan', 'wagon', 'icecream'].includes(v.cls));
-      case 'home': {
+      case 'home':
+      case 'garage': {
         const h = this.city.structures[s.home];
         if (h?.kind === 'mansion') return pickVehicle(rand, (v) => ['luxury', 'sports', 'super', 'suv', 'limo', 'muscle'].includes(v.cls));
         return pickVehicle(rand, (v) => EVERYDAY(v) && v.cls !== 'taxi');
@@ -465,8 +466,13 @@ export class VehicleSystem {
     else this.silence();
   }
 
+  /** Overrides the ground grip somewhere (the rally stage): null = the usual. */
+  surfaceHook: ((x: number, z: number) => Surface | null) | null = null;
+
   private surface(v: Vehicle): Surface {
     const b = v.body;
+    const hooked = this.surfaceHook?.(b.x, b.z);
+    if (hooked) return { grip: hooked.grip * (1 - this.wet * 0.18), drag: hooked.drag };
     const d = Math.hypot(b.x - this.focus.x, b.z - this.focus.z);
     const wetGrip = 1 - this.wet * 0.18;
     if (d > 70) return { grip: wetGrip, drag: 0 };

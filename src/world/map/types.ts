@@ -130,6 +130,10 @@ export interface Structure {
   variant: number;
   /** Base height above the ground, for buildings standing on a deck. */
   y?: number;
+  /** A garage that belongs to a home: the structure index of that home (the garage is hollow, with roller doors). */
+  home?: number;
+  /** Car bays (roller doors) of a home garage. */
+  bays?: number;
 }
 
 export type PropKind =
@@ -239,7 +243,7 @@ export interface Pool {
   d: number;
 }
 
-export type ParkKind = 'lot' | 'home' | 'work' | 'fuel' | 'police' | 'dealer';
+export type ParkKind = 'lot' | 'home' | 'work' | 'fuel' | 'police' | 'dealer' | 'garage';
 
 /** A parking space; `home` is the structure index of the house it belongs to (or −1). */
 export interface ParkSpot {
