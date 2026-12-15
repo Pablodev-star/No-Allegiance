@@ -41,6 +41,8 @@ export const SPEAKERS: Record<string, Speaker> = {
     appearance: { skin: 2, hair: 3, hairColor: 2, eyes: 1, brows: 1, mouth: 0, top: 2, topColor: 3, hat: 2, facialHair: 0, glasses: 0 },
   },
   clerk: { id: 'clerk', name: 'Clerk', color: '#7ad0ff', pitch: 1.1 },
+  agent: { id: 'agent', name: 'Solmera Air', color: '#5ab8ff', pitch: 1.15, appearance: { top: 5, topColor: 3, hat: 0, glasses: 0 } },
+  gateAgent: { id: 'gateAgent', name: 'Gate Agent', color: '#5ab8ff', pitch: 1.0, appearance: { top: 5, topColor: 3, hat: 0 } },
   ...STORY_SPEAKERS,
 };
 

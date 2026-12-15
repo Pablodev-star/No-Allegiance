@@ -67,7 +67,7 @@ describe('residents', () => {
 
 describe('GPS', () => {
   const a = city.roads[0].pts[2];
-  const b = city.roads[city.roads.length - 3].pts[1];
+  const b = city.roads.filter((r) => Math.abs(r.pts[0].x) < 896 && Math.abs(r.pts[0].z) < 896).at(-3)!.pts[1];
 
   it('estimates walking slower than driving over a long trip', () => {
     const e = estimate(net, a, b);

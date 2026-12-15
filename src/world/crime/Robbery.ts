@@ -12,7 +12,7 @@ export interface RobberyHost {
   pos: { x: number; z: number };
   /** A gun is out and pointed. */
   armed(): boolean;
-  crime(kind: CrimeKind, x: number, z: number): void;
+  crime(kind: CrimeKind, x: number, z: number, victim?: Actor): void;
 }
 
 /** Cash in the till by kind of business: [min, max]. */
@@ -74,8 +74,8 @@ interface Job {
 
 /**
  * Holding up a shop: point a gun at the clerk and keep it there while they
- * empty the till. Always reported (the clerk hits the button under the
- * counter); a bank brings the guards and a heavier response, a gun shop clerk
+ * empty the till. The clerk (or a customer) calls the police once you're
+ * gone; a bank brings the guards and a heavier response, a gun shop clerk
  * may shoot back. Walk away early and you leave with what's in the bag.
  */
 export class Robbery {
@@ -113,7 +113,7 @@ export class Robbery {
     const total = Math.round(lo + Math.random() * (hi - lo));
     this.job = { shop, clerk, total, got: 0, p: 0, time: robTime(cat), cat };
     const p = this.host.pos;
-    this.host.crime(cat === 'bank' ? 'bankRobbery' : 'robbery', p.x, p.z);
+    this.host.crime(cat === 'bank' ? 'bankRobbery' : 'robbery', p.x, p.z, clerk);
     if (cat === 'bank') this.interiors.alarm(shop, false);
     // Some gun shop owners keep a shotgun under the counter.
     else if (cat === 'guns' && Math.random() < 0.5) setTimeout(() => this.job && this.interiors.fightBack(shop), 1800);
@@ -126,6 +126,8 @@ export class Robbery {
     const j = this.job;
     this.panel.update(dt);
     if (!j) return;
+    // Nobody calls the police with a gun in their face: the clerk waits until you're gone.
+    j.clerk.harmT = 0;
     const p = this.host.pos;
     const d = Math.hypot(j.clerk.pos.x - p.x, j.clerk.pos.z - p.z);
     const gone = this.interiors.clerkOf(j.shop) !== j.clerk || this.interiors.current !== j.shop;

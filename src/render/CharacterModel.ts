@@ -280,6 +280,15 @@ export class CharacterModel {
   private act: { kind: CharAction; t: number; dur: number; dir: number } | null = null;
   /** Held pose layered over walking/idle. */
   pose: CharPose = 'none';
+  /** Hip height (for sitting down). */
+  private hipY = 0.9;
+  /**
+   * Calling someone, layered over everything else: taking the phone out,
+   * thumbing in a number, then holding it to the ear.
+   */
+  phone: PhoneStage = 'none';
+  private phoneMesh: THREE.Group | null = null;
+  private phoneScreen: THREE.MeshBasicMaterial | null = null;
   /** 0..1, how far a rider tucks in (sport bikes, speed). */
   rideLean = 0;
   private fall = 0;
@@ -309,6 +318,7 @@ export class CharacterModel {
     this.root.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     this.materials.forEach((m) => m.dispose());
     this.textures.forEach((t) => t.dispose());
+    this.phoneScreen?.dispose();
     this.materials = [];
     this.textures = [];
     this.root.clear();
@@ -340,6 +350,7 @@ export class CharacterModel {
     root.scale.setScalar(a.height);
 
     const hipY = 0.9 * B.leg;
+    this.hipY = hipY;
     // Legs.
     const mkLeg = (side: number) => {
       const g = new THREE.Group();
@@ -396,6 +407,7 @@ export class CharacterModel {
     const armL = mkArm(1);
     const armR = mkArm(-1);
     this.hand = new THREE.Group();
+    this.phoneMesh = null;
     this.hand.position.set(0, -0.64, 0.03);
     this.hand.rotation.x = Math.PI / 2;
     armR.add(this.hand);
@@ -565,10 +577,44 @@ export class CharacterModel {
     r.body.rotation.z = 0;
     r.root.rotation.z = 0;
     r.head.rotation.x = 0;
+    r.head.rotation.z = 0;
     if (r.root.rotation.x === 0) r.root.position.y = 0;
-    if (this.pose !== 'ride') r.legL.rotation.z = r.legR.rotation.z = 0;
+    if (this.pose !== 'ride' && this.pose !== 'sit') r.legL.rotation.z = r.legR.rotation.z = 0;
     this.applyPose();
     this.applyAction(dt);
+    this.applyPhone();
+  }
+
+  private applyPhone(): void {
+    const on = this.phone !== 'none';
+    if (on && !this.phoneMesh) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.12, 0.016), this.mat('#1d1f26'));
+      this.phoneScreen = new THREE.MeshBasicMaterial({ color: 0x8fd8ff });
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.052, 0.098), this.phoneScreen);
+      screen.position.z = 0.009;
+      g.add(body, screen);
+      g.position.set(0, 0.02, 0.04);
+      g.rotation.x = -Math.PI / 2;
+      this.phoneMesh = g;
+      this.hand.add(g);
+    }
+    if (this.phoneMesh) this.phoneMesh.visible = on;
+    if (!on) return;
+    const r = this.rig;
+    if (this.phone === 'ear') {
+      // Hand up at the side of the head, head tilted into it.
+      r.armR.rotation.x = -2.55;
+      r.armR.rotation.z = 0.62;
+      r.head.rotation.z = 0.12;
+      if (this.phoneScreen) this.phoneScreen.color.setHex(0x2a3a48);
+    } else {
+      // Phone held in front of the chest, eyes on the screen.
+      r.armR.rotation.x = -1.05;
+      r.armR.rotation.z = 0.38;
+      r.head.rotation.x = 0.32;
+      if (this.phoneScreen) this.phoneScreen.color.setHex(this.phone === 'dial' && Math.floor(this.idleT * 6) % 2 ? 0xbfeaff : 0x8fd8ff);
+    }
   }
 
   /** Hip height above the feet (m), for seating the character. */
@@ -640,6 +686,17 @@ export class CharacterModel {
         r.body.rotation.x = 0.18 + this.rideLean * 0.35;
         r.body.position.y = 0;
         r.head.rotation.y = 0;
+        break;
+      case 'sit':
+        // On a seat about half a metre up: thighs forward, hands in the lap.
+        r.legL.rotation.x = r.legR.rotation.x = -1.45;
+        r.legL.rotation.z = 0.06;
+        r.legR.rotation.z = -0.06;
+        r.armL.rotation.x = r.armR.rotation.x = -0.5;
+        r.armL.rotation.z = -0.12;
+        r.armR.rotation.z = 0.12;
+        r.body.rotation.x = -0.05;
+        r.body.position.y = 0.5 - this.hipY;
         break;
       case 'brace':
         r.armR.rotation.x = r.armL.rotation.x = -1.1;
@@ -734,7 +791,10 @@ export class CharacterModel {
 
 export type CharAction = 'slap' | 'punch' | 'kick' | 'swing' | 'stab' | 'shoot' | 'throw' | 'hit' | 'dive' | 'thrown' | 'grab';
 /** Held poses: one-handed aim, two-handed aim, hands up, cuffed, guard. `dead` lies flat. */
-export type CharPose = 'none' | 'aim' | 'aim2' | 'hands' | 'cuffed' | 'brace' | 'dead' | 'ride';
+/** Steps of a phone call: phone out, dialling, at the ear. */
+export type PhoneStage = 'none' | 'out' | 'dial' | 'ear';
+
+export type CharPose = 'none' | 'aim' | 'aim2' | 'hands' | 'cuffed' | 'brace' | 'dead' | 'ride' | 'sit';
 
 const ACTION_TIME: Record<CharAction, number> = {
   slap: 0.38,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { judgeLock, lockDifficulty } from '@/ui/hud/LockMinigame';
-import { CRIMES, Wanted, escapeTime, starsForScore } from '@/world/crime/Wanted';
-import type { Population } from '@/world/people/Population';
+import { CALM_AFTER, CRIMES, PHONE_DIAL, PHONE_OUT, Wanted, escapeTime, starsForScore } from '@/world/crime/Wanted';
+import type { Actor, Population } from '@/world/people/Population';
 import { VEHICLES, VEHICLE_BY_ID, vehicleTier } from '@/world/vehicles/catalog';
 import { WEAPONS, AMMO, weaponForItem } from '@/data/weapons';
 import { ITEMS } from '@/data/items';
@@ -11,14 +11,21 @@ import { shopDialogue } from '@/data/dialogues';
 
 /** A population with a fixed crowd standing about. */
 function crowd(people: { x: number; z: number }[]): Population {
-  const actors = people.map((p) => ({ pos: { x: p.x, y: 0, z: p.z }, role: 'resident', mood: 'calm' }));
+  const actors = people.map((p) => person(p.x, p.z));
   return {
     people: function* () {
       yield* actors;
     },
     witnesses: () => 0,
+    witnessCars: () => [],
+    present: (a: { mood: string }) => a.mood !== 'dead',
     canSee: () => true,
   } as unknown as Population;
+}
+
+/** Someone standing at (x, z), able to use a phone. */
+function person(x: number, z: number): Actor {
+  return { r: 0.3, pos: { x, y: 0, z }, role: 'resident', mood: 'calm', harmT: 999, calling: false, driver: false, model: { phone: 'none' } } as unknown as Actor;
 }
 
 describe('lock minigame', () => {
@@ -51,17 +58,61 @@ describe('wanted level', () => {
     for (let s = 0; s < 100; s += 0.5) expect(starsForScore(s + 0.5)).toBeGreaterThanOrEqual(starsForScore(s));
   });
 
-  it('carjacking is always reported, after the 5–10 s it takes to call', () => {
+  it('a carjacked driver calls once you leave them alone, after taking out a phone', () => {
     const w = new Wanted(crowd([]));
-    w.report('carjack', 0, 0);
+    const victim = person(3, 0);
+    victim.harmT = 0;
+    w.report('carjack', 0, 0, { victim });
+    // Still being roughed up: no call.
+    w.update(20, 0, 0, false, true);
     expect(w.stars).toBe(0);
-    expect(w.callIn).toBeGreaterThanOrEqual(5);
-    expect(w.callIn).toBeLessThanOrEqual(10);
-    w.update(4.9, 0, 0, false, true);
-    expect(w.stars).toBe(0);
-    w.update(5.2, 0, 0, false, true);
+    expect(victim.calling).toBe(false);
+    victim.harmT = CALM_AFTER + 1;
+    w.update(0.1, 0, 0, false, true);
+    expect(victim.calling).toBe(true);
+    expect(victim.model.phone).toBe('out');
+    // Getting the phone out and dialling isn't "calling" yet.
+    expect(w.callIn).toBeNull();
+    expect(w.callPending).toBe(true);
+    w.update(PHONE_OUT, 0, 0, false, true);
+    expect(victim.model.phone).toBe('dial');
+    w.update(PHONE_DIAL, 0, 0, false, true);
+    expect(victim.model.phone).toBe('ear');
+    expect(w.callIn).toBeGreaterThan(0);
+    w.update(10, 0, 0, false, true);
     expect(w.stars).toBe(CRIMES.carjack.stars);
     expect(w.callIn).toBeNull();
+    expect(victim.calling).toBe(false);
+    expect(victim.model.phone).toBe('none');
+  });
+
+  it('killing the caller cuts the call off, and another witness tries', () => {
+    const pop = crowd([{ x: 5, z: 0 }, { x: 12, z: 0 }]);
+    const [near, far] = [...pop.people()];
+    const w = new Wanted(pop);
+    w.report('theft', 0, 0);
+    w.update(4, 0, 0, false, true);
+    expect(near.calling).toBe(true);
+    expect(far.calling).toBe(false);
+    near.mood = 'dead';
+    w.update(0.1, 0, 0, false, true);
+    expect(near.calling).toBe(false);
+    expect(far.calling).toBe(true);
+    // The new call starts from scratch.
+    w.update(4, 0, 0, false, true);
+    expect(w.stars).toBe(0);
+    far.mood = 'dead';
+    w.update(20, 0, 0, false, true);
+    expect(w.stars).toBe(0);
+    expect(w.callPending).toBe(false);
+  });
+
+  it('cameras and radios need no phone call', () => {
+    const w = new Wanted(crowd([]));
+    w.report('bankRobbery', 0, 0);
+    expect(w.callIn).toBeGreaterThanOrEqual(5);
+    w.update(10.1, 0, 0, false, true);
+    expect(w.stars).toBeGreaterThan(0);
   });
 
   it('a cop watching acts at once', () => {
@@ -109,7 +160,7 @@ describe('wanted level', () => {
 
   it('the police give up once you are out of sight and far away', () => {
     const w = new Wanted(crowd([]));
-    w.report('carjack', 0, 0);
+    w.report('carjack', 0, 0, { certain: true });
     w.update(10.1, 0, 0, false, true);
     expect(w.stars).toBe(1);
     // Close by, out of sight: not enough on its own.
@@ -121,7 +172,7 @@ describe('wanted level', () => {
 
   it('being seen keeps them on you', () => {
     const w = new Wanted(crowd([]));
-    w.report('carjack', 0, 0);
+    w.report('carjack', 0, 0, { certain: true });
     w.update(10.1, 0, 0, false, true);
     for (let t = 0; t < 120; t += 0.5) {
       w.spotted(500, 0, null);

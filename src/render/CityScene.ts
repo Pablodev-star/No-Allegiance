@@ -95,7 +95,18 @@ const DISTRICT_TINT: Record<DistrictId, [number, number, number]> = {
   flats: [1.24, 1.04, 0.64],
   point: [0.86, 0.96, 0.9],
   keys: [0.8, 1.12, 0.88],
+  westreach: [1.04, 1.06, 0.82],
+  aurelia: [1.02, 1.08, 0.8],
+  cinder: [1.12, 1.0, 0.7],
+  mosswood: [0.78, 1.1, 0.78],
+  fortbell: [1.1, 1.04, 0.76],
+  coquina: [0.92, 1.12, 0.86],
+  gilded: [0.84, 1.14, 0.84],
+  pelican: [1.0, 1.0, 0.86],
 };
+
+/** Half the side of the square of clouds kept around the camera. */
+const CLOUD_R = 960;
 
 const NO_SHADOW = new Set<PropKind>(['grassTuft', 'flowers', 'towel', 'runwayLight']);
 
@@ -120,6 +131,8 @@ export class CityScene {
   private gondolas: THREE.Object3D[] = [];
   private beacon!: THREE.Mesh;
   private clouds!: THREE.InstancedMesh;
+  /** Where the camera looks (clouds follow it around the bigger world). */
+  readonly focus = new THREE.Vector3();
   private cloudData: { x: number; z: number; s: number }[] = [];
   private atlas = new SignAtlas();
   private mats = new Map<string, THREE.Material>();
@@ -258,7 +271,8 @@ export class CityScene {
         uFogFar: { value: 900 },
       },
     });
-    const geo = new THREE.PlaneGeometry(5000, 5000);
+    // Well past the edge of the world, so the horizon is always sea.
+    const geo = new THREE.PlaneGeometry(HALF * 2 + 9000, HALF * 2 + 9000);
     geo.rotateX(-Math.PI / 2);
     const water = new THREE.Mesh(geo, this.waterMat);
     water.position.y = -1.1;
@@ -600,7 +614,7 @@ export class CityScene {
     this.clouds.userData.castShadow = true;
     this.clouds.layers.set(FX_LAYER);
     this.clouds.frustumCulled = false;
-    for (let i = 0; i < count; i++) this.cloudData.push({ x: rng.range(-HALF, HALF), z: rng.range(-HALF, HALF), s: rng.range(0.8, 1.8) });
+    for (let i = 0; i < count; i++) this.cloudData.push({ x: rng.range(-CLOUD_R, CLOUD_R), z: rng.range(-CLOUD_R, CLOUD_R), s: rng.range(0.8, 1.8) });
     this.group.add(this.clouds);
   }
 
@@ -658,10 +672,12 @@ export class CityScene {
       const cd = this.cloudData[i];
       cd.x += env.wind.x * dt;
       cd.z += env.wind.y * dt;
-      if (cd.x > HALF + 60) cd.x -= HALF * 2 + 120;
-      if (cd.x < -HALF - 60) cd.x += HALF * 2 + 120;
-      if (cd.z > HALF + 60) cd.z -= HALF * 2 + 120;
-      if (cd.z < -HALF - 60) cd.z += HALF * 2 + 120;
+      // A field of clouds that wraps around wherever the camera is.
+      const f = this.focus;
+      if (cd.x > f.x + CLOUD_R) cd.x -= CLOUD_R * 2;
+      if (cd.x < f.x - CLOUD_R) cd.x += CLOUD_R * 2;
+      if (cd.z > f.z + CLOUD_R) cd.z -= CLOUD_R * 2;
+      if (cd.z < f.z - CLOUD_R) cd.z += CLOUD_R * 2;
       m.makeScale(cd.s, 1, cd.s).setPosition(cd.x, 95, cd.z);
       this.clouds.setMatrixAt(i, m);
     }
@@ -684,10 +700,15 @@ function makeLandTint(city: CityData): THREE.DataTexture {
     for (let i = 0; i < R; i++) {
       const x = -HALF + (i + 0.5) * MASK_CELL;
       const z = -HALF + (j + 0.5) * MASK_CELL;
+      const k = (j * R + i) * 3;
+      // Open sea: nothing to tint (and most of the world is sea).
+      if (city.shore[j * R + i] > 40) {
+        rgb[k] = rgb[k + 1] = rgb[k + 2] = 1;
+        continue;
+      }
       const t = DISTRICT_TINT[districtAt(x, z)];
       const n = fbm(x / 70, z / 70, 3, 5);
       const patch = Math.round((n - 0.5) * 3) * 0.035;
-      const k = (j * R + i) * 3;
       rgb[k] = t[0] * (1 + patch);
       rgb[k + 1] = t[1] * (1 + patch * 0.6);
       rgb[k + 2] = t[2] * (1 + patch);

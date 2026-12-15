@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAUSEWAY, ISLAND, PADDOCK, TRACK_W, along, gridSlots, lapTime, nearest, onCauseway, onIsland, track } from '@/world/rally/track';
+import { GATE, ISLAND, PADDOCK, TRACK_W, along, gridSlots, lapTime, nearest, onIsland, track } from '@/world/rally/track';
+import { ISLAND_BY_ID } from '@/world/map/islands';
 import { GameSession } from '@/world/GameSession';
 import { defaultAppearance } from '@/data/appearance';
 import { generateCity, CityQuery } from '@/world/CityData';
@@ -60,15 +61,14 @@ describe('rally stage', () => {
     expect(d).toBeGreaterThan(4);
   });
 
-  it('is reached by a causeway from the Palmcrest shore', () => {
+  it('sits on Cinder Isle, all on real land, with no road to it', () => {
     const q = new CityQuery(generateCity());
-    expect(q.isLand(CAUSEWAY.x0, CAUSEWAY.z)).toBe(true);
-    expect(onCauseway((CAUSEWAY.x0 + CAUSEWAY.x1) / 2, CAUSEWAY.z)).toBe(true);
-    expect(CAUSEWAY.x1).toBeGreaterThanOrEqual(ISLAND.x0);
-    expect(q.isLand(1100, -400)).toBe(false);
-    q.addLand(ISLAND);
-    expect(q.isLand(1100, -400)).toBe(true);
-    q.removeLand();
+    for (let x = ISLAND.x0; x <= ISLAND.x1; x += 20) for (let z = ISLAND.z0; z <= ISLAND.z1; z += 20) expect(q.isLand(x, z), `${x},${z}`).toBe(true);
+    // The gate path and the strip are land too; the sea between the island and Cutter Field is not.
+    expect(q.isLand(GATE.x - 60, GATE.z)).toBe(true);
+    expect(q.isLand(600, -1000)).toBe(false);
+    const b = ISLAND_BY_ID.cinder.box;
+    expect(q.city.roads.some((r) => r.pts.some((p) => p.x > b.x0 && p.x < b.x1 && p.z > b.z0 && p.z < b.z1))).toBe(false);
   });
 
   it('formats lap times', () => {

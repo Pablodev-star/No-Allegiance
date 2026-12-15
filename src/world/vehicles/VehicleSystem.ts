@@ -51,6 +51,9 @@ const EVERYDAY = (s: VehicleSpec) => ['moto', 'compact', 'hatch', 'sedan', 'wago
  * sight; all of them drive through the same physics, collide, take damage,
  * burn, explode and sink.
  */
+/** Game minutes before a car the player took is replaced by its owner (three days). */
+const REPLACE_AFTER = 3 * 1440;
+
 export class VehicleSystem {
   readonly vehicles: Vehicle[] = [];
   readonly group = new THREE.Group();
@@ -105,14 +108,38 @@ export class VehicleSystem {
 
   // ---------------------------------------------------------------- records
 
+  /**
+   * Spaces whose car the player drove off with (space → world minute), from
+   * the save. The car stays gone through loads, deaths and arrests, until
+   * the owner gets a new one a few days later.
+   */
+  taken: Record<number, number> = {};
+
+  /** The space's car was taken by the player and hasn't been replaced yet. */
+  isTaken(i: number): boolean {
+    const t = this.taken[i];
+    if (t === undefined) return false;
+    if (this.now - t < REPLACE_AFTER) return true;
+    delete this.taken[i];
+    return false;
+  }
+
+  /** Remembers that the player took this space's car. */
+  markTaken(i: number): void {
+    if (i >= 0) this.taken[i] = this.now;
+  }
+
   private record(i: number): SpotRecord {
     let r = this.records.get(i);
-    if (r) return r;
+    if (r) {
+      if (r.present && !this.spotVehicle.has(i) && this.isTaken(i)) r.present = false;
+      return r;
+    }
     const s = this.city.parking[i];
     const rnd = new Rng(this.city.seed * 31 + i * 7919);
     const rand = () => rnd.next();
     const spec = this.specFor(s, rand);
-    r = { spec: spec.id, paint: pickPaint(spec, rand), fuel: 0.25 + rand() * 0.7, health: 100, lastHit: -Infinity, present: s.filled, owner: -1 };
+    r = { spec: spec.id, paint: pickPaint(spec, rand), fuel: 0.25 + rand() * 0.7, health: 100, lastHit: -Infinity, present: s.filled && !this.isTaken(i), owner: -1 };
     this.records.set(i, r);
     return r;
   }
@@ -147,7 +174,7 @@ export class VehicleSystem {
       r.spec = spec.id;
       r.paint = pickPaint(spec, () => this.rng.next());
     }
-    r.present = true;
+    r.present = !this.isTaken(i);
     return r;
   }
 
@@ -168,7 +195,7 @@ export class VehicleSystem {
       r.health = src.health;
       r.owner = src.owner;
     }
-    r.present = present;
+    r.present = present && !(i === from && this.isTaken(i));
   }
 
   spotHasCar(i: number): boolean {

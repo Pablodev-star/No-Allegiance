@@ -30,7 +30,15 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 - **Crime with consequences:** fights, guns and explosives, wanted stars that need a witness, police that escalate from a patrol car to a five-star manhunt, and walk-in shops with no loading screens.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 5, the story, is the current one** (now at 5.5).
+The project is built in six phases. **Phase 6, expansion and polish, is the current one** (now at 6a).
+
+## Phase 6a highlights
+
+- **An archipelago:** a 5 km world with seven new islands around the bay. Most of them are reached by air only.
+- **Solmera International:** a modelled terminal with check-in, security, gates and jetways, plus working flight boards.
+- **Real flights:** buy a ticket, pass security, board at your gate and fly to Port Aurelia. Pushback, taxi, take-off and landing all happen for real.
+- **Hijacking:** bring a weapon to the aircraft door and take the plane. Then shake off two fighters that go for your engines.
+- **Fixes:** hold-ups, endless stolen cars, sinking off the old map edge, and witnesses who now dial 911 on their phone.
 
 ## Phase 5.5 highlights
 
@@ -197,8 +205,8 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together.
 | 2 | The map | ✅ |
 | 3 | Driving and city simulation | ✅ |
 | 4 | Crime, combat and police | ✅ |
-| 5 | Story, missions, economy and progression (5.5: rally, homes) | ✅ **Current** |
-| 6 | Expansion, polish, controller support and optimisation | ⏳ |
+| 5 | Story, missions, economy and progression (5.5: rally, homes) | ✅ |
+| 6 | Expansion, polish, controller support and optimisation (6a: archipelago, airport) | ⏳ **Current** |
 
 Details are in **[ROADMAP.md](ROADMAP.md)**.
 

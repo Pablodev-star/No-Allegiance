@@ -135,6 +135,10 @@ export interface Actor {
   weapon: string | null;
   /** Interior they stand in (clerks): retired when it shuts. */
   site: number;
+  /** Seconds since the player last hurt or threatened them (no 911 call while it's happening). */
+  harmT: number;
+  /** On the phone to the police (they stop to make the call). */
+  calling: boolean;
 }
 
 /**
@@ -468,6 +472,7 @@ export class Population {
     const near = (p: P2, r = VIEW_R) => Math.hypot(p.x - focus.x, p.z - focus.z) < r;
     for (const r of this.residents) {
       // Car whereabouts for spaces around the camera.
+      if (r.car >= 0 && !r.carLost && this.vehicles.isTaken(r.car)) r.carLost = true;
       if (r.car >= 0 && !r.carLost && !this.actors.get(r.id)?.car) {
         const spot = this.carSpotAt(r, minutes);
         for (const sp of [r.car, r.work?.spot ?? -1, r.leisure.spot]) {
@@ -569,6 +574,8 @@ export class Population {
       ctl: null,
       weapon: null,
       site: -1,
+      harmT: 999,
+      calling: false,
     };
     model.root.position.copy(a.pos);
     this.actors.set(r.id, a);
@@ -621,6 +628,12 @@ export class Population {
 
   private step(a: Actor, dt: number, signalTime: number, minutes: number, focus: THREE.Vector3, player: THREE.Vector3 | null): void {
     const far = Math.hypot(a.pos.x - focus.x, a.pos.z - focus.z) > VIEW_R + 50;
+    // A calm witness stops where they are to make the call (a scared one keeps running).
+    if (a.calling && !a.driver && !a.ctl && a.mood === 'calm') {
+      a.speed = 0;
+      this.finish(a, dt, far);
+      return;
+    }
     // Driving.
     if (a.driver && a.car) {
       const v = a.car;
@@ -766,6 +779,7 @@ export class Population {
 
   /** Common tail: cars hitting them, ground, animation, leaving the view. */
   private finish(a: Actor, dt: number, far: boolean): void {
+    a.harmT += dt;
     if (a.mood !== 'dead') this.struck(a);
     if (!this.actors.has(a.r.id)) return;
     const m = a.model;
@@ -951,6 +965,21 @@ export class Population {
     for (const a of this.actors.values()) if (!a.driver && a.mood !== 'dead' && a.model.root.visible) yield a;
   }
 
+  /** Still in the world, alive (a witness who walked off or died can't call). */
+  present(a: Actor): boolean {
+    return this.actors.get(a.r.id) === a && a.mood !== 'dead';
+  }
+
+  /** AI-driven cars and bikes that can see (x, z): the people inside are witnesses too. */
+  witnessCars(x: number, z: number, r: number): Vehicle[] {
+    const out: Vehicle[] = [];
+    for (const v of this.vehicles.near(x, z, r * 0.8)) {
+      if (v.occupant !== 'ai') continue;
+      if (Math.hypot(v.body.x - x, v.body.z - z) < r * 0.8 && this.canSee(v.body.x, v.body.z, x, z)) out.push(v);
+    }
+    return out;
+  }
+
   /** Every actor including the dead (for bodies). */
   all(): IterableIterator<Actor> {
     return this.actors.values();
@@ -960,6 +989,7 @@ export class Population {
   hitPerson(a: Actor, damage: number, from: { x: number; z: number }, by: Attacker, push = 1.2): boolean {
     if (a.mood === 'dead' || damage <= 0) return false;
     a.hp -= damage;
+    if (by === 'player') a.harmT = 0;
     const dx = a.pos.x - from.x;
     const dz = a.pos.z - from.z;
     const d = Math.hypot(dx, dz) || 1;
@@ -1093,6 +1123,7 @@ export class Population {
     a.heading = Math.atan2(-dx, -dz);
     a.model.play('thrown', 1);
     a.hp -= 6;
+    a.harmT = 0;
     return a;
   }
 
@@ -1170,6 +1201,7 @@ export class Population {
       this.onSound?.('thud', a.pos, Math.min(1, rel / 15));
       const by: Attacker = v.occupant === 'player' ? 'player' : 'car';
       a.hp -= dmg;
+      if (by === 'player') a.harmT = 0;
       const killed = a.hp <= 0;
       if (killed) this.kill(a);
       else {

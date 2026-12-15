@@ -62,7 +62,8 @@ src/
 │   ├── police/Police.ts Police units by star level: routing, pursuit, roadblocks, officers on foot, arrests
 │   ├── interiors/       shops.ts (what each place sells, hours, shifts) and Interiors.ts (walk-in shops at runtime)
 │   ├── Destruction.ts   Knocked-down props and fences, their debris and their return
-│   ├── air/             Aircraft: catalogue and models (aircraft.ts), arcade flight (flight.ts), AirSystem (parked craft, boarding, police helicopter)
+│   ├── air/             Aircraft: catalogue and models (aircraft.ts), arcade flight (flight.ts), AirSystem (parked craft, boarding, police helicopter, passengers, engine damage)
+│   ├── airport/         Solmera International: plan.ts, schedule.ts (timetable), route.ts (ground and air autopilot), Airport.ts (terminal, tickets, security, flights), AirDefense.ts (fighters)
 │   ├── missions/        The story at runtime: MissionRunner, steps.ts, places.ts, Stealth.ts and the pocket levels (prison, vault)
 │   ├── PlayerVehicle.ts Entering, stealing, driving and leaving vehicles; crashes and explosions for the player
 │   ├── Gps.ts           Route planning, progress, call-outs and travel estimates
@@ -99,7 +100,9 @@ The map is plain data, built once from a fixed seed, so every run sees the same 
 2. **`generate.ts`** walks each district and fills it. Roads become lots on either side, and each district has its own recipe: shop rows and plazas in Old Town, motels and beach props on the Sunset Strip, docks and boats in Old Harbor, farms in Verde Valley, and so on. Landmarks (lighthouse, pier, marina, airfield, the Keys club) are placed with local frames (`x`, `z`, `rot`), so their parts can be written in local `u`/`v` coordinates.
 3. **`CityData`** keeps the result and answers queries for the sandbox: what is walkable, the ground height at a point (piers and decks are walkable above the water), collision against solid structures, and ray tests for the cut-away.
 
-Buildings stay low (24 m at most) and keep their real size, so later phases can add seamless interiors. Two plots are reserved for large sites that arrive later: the international airport in Northgate and St. Agnes Medical Center in Palmcrest.
+Buildings stay low (24 m at most) and keep their real size, so later phases can add seamless interiors. St. Agnes Medical Center has a reserved plot in Palmcrest for later.
+
+4. **`islands.ts`** and **`archipelago.ts`** add the islands after the city has been generated, in a second pass. The city's spots, buildings and props keep their indices, so old saves still match. Each island has a real coastline in the land mask, so the ground, beaches, collision and the world map work there the same way they do on the main island.
 
 ### Building the scene
 
@@ -183,10 +186,17 @@ Bikes are ordinary vehicles with `cls: 'moto'` and `track: 0`, so `wheels.ts` gi
 
 ### Rally
 
-- **`track.ts`** (pure) defines the island, the causeway and the stage: a Catmull-Rom loop sampled every 2 m, with `nearest`, `along`, grid slots and sectors.
+- **`track.ts`** (pure) defines the island (Cinder Isle), its west gate and the stage: a Catmull-Rom loop sampled every 2 m, with `nearest`, `along`, grid slots and sectors.
 - **`RallyWorld`** builds the island scenery, adds its land to `CityQuery` (`addLand`) and its colliders.
 - **`RallyRace`** runs a race: grid, countdown, progress with anti-cut, sector splits, laps, results, and the bot drivers (pure pursuit, corner speeds from curvature, recovery, rubber band).
 - **`RallyPark`** ties it together: the desk and pad open `RallyScreen`, a `surfaceHook` on `VehicleSystem` gives gravel, verge and grass their grip, fees and prizes are paid, records go to `session.data.rally`, and `RallyHud` draws the race. Story missions use `startStory` through the `rally` step.
+
+### Airport and flights
+
+- **`schedule.ts`** (pure) is the timetable: shuttle departures from both ports, scenery departures, flight statuses against the clock, ticket validity.
+- **`route.ts`** (pure) builds each flight as a list of legs (push, taxi, roll, climb, final, rollout) along sampled tracks with rounded corners. `Flight` moves along them with speed limits from braking distance and corner grip, holds short until the runway is clear, and waits behind aircraft that are in the way.
+- **`Airport`** runs the terminal: it spawns each departure's aircraft at its gate before boarding and runs the flight when the doors close. It also handles the desks (dialogues), the boarding pass, the security arches and barriers, the gate scan, jetway doors, staff and guards, the flight boards and the FIDS overlay, boarding as a passenger (`AirSystem.ride`) and getting off on arrival, and hijacking (`AirSystem.takeControl`).
+- **`AirDefense`** flies two fighters with the normal flight model and a simple pilot. They climb, join, escort, warn, then attack: bursts with tracers that hit engines (`AirSystem.hitEngine`), with a hit chance that drops as you jink, fly low or open the range. A damaged engine loses thrust, pulls the aircraft towards its side, smokes and burns.
 
 ### GPS
 

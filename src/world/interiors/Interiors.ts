@@ -64,6 +64,10 @@ interface Live {
   guards: Actor[];
   /** Seconds the guards stay on alert (0 = calm). */
   alarm: number;
+  /** Seconds the open shop has had nobody at the till. */
+  empty: number;
+  /** The clerk is a stand-in, not one of the crew. */
+  standIn: boolean;
 }
 
 export interface InteriorHost {
@@ -240,7 +244,7 @@ export class Interiors {
     this.setLive(shop, true);
     const pop = this.app.world.population;
     const regulars = pop.residents.filter((r) => r.leisure.si === shop.si || r.shop.si === shop.si);
-    const l: Live = { shop, layout, clerk: null, clerkOut: false, customers: [], regulars, open: true, think: 0, spotOf: new Map(), guards: [], alarm: 0 };
+    const l: Live = { shop, layout, clerk: null, clerkOut: false, customers: [], regulars, open: true, think: 0, spotOf: new Map(), guards: [], alarm: 0, empty: 0, standIn: false };
     this.live.set(shop, l);
     this.applyOpen(l, isOpenAt(shop.prof, this.app.world.minutes));
   }
@@ -304,7 +308,12 @@ export class Interiors {
     return st.kind === 'at' && st.stop.place.si === si && kinds.includes(st.stop.place.kind);
   }
 
-  /** The clerk whose shift it is stands at the till; off shift they walk out. */
+  /**
+   * The clerk whose shift it is stands at the till; off shift they walk out.
+   * If the crew can't make it (someone hurt them, or they're still out in the
+   * street), a stand-in takes the till after a moment: an open shop always
+   * has someone to buy from, or to hold up.
+   */
   private staff(l: Live, minutes: number): void {
     const pop = this.app.world.population;
     if (l.clerk && (pop.actorOf(l.clerk.r) !== l.clerk || !l.clerk.ctl)) {
@@ -312,41 +321,58 @@ export class Interiors {
       l.clerkOut = false;
     }
     if (l.clerk) {
-      if (!l.clerkOut && !this.atHere(l.clerk.r, minutes, ['work'], l.shop.si)) l.clerkOut = true;
+      l.empty = 0;
+      if (!l.clerkOut && !l.standIn && !this.atHere(l.clerk.r, minutes, ['work'], l.shop.si)) l.clerkOut = true;
+      if (!l.clerkOut && l.standIn && !l.open) l.clerkOut = true;
       return;
     }
     if (!l.open) return;
+    const c = l.layout.clerk;
+    const at = this.toWorld(l.shop.s, c.x, c.z);
     const crew = pop.crews.get(l.shop.si) ?? [];
     for (const r of crew) {
       if (!this.atHere(r, minutes, ['work'], l.shop.si) || pop.actorOf(r)) continue;
-      const c = l.layout.clerk;
-      const at = this.toWorld(l.shop.s, c.x, c.z);
       const a = pop.spawnResident(r, at.x, at.z, l.shop.s.rot + c.face);
       if (!a) continue;
-      l.clerk = a;
-      l.clerkOut = false;
-      let hp = a.hp;
-      a.ctl = (act, dt) => {
-        // Hurt: no longer a clerk, just someone being attacked.
-        if (act.hp < hp) {
-          this.walkOff(act, null);
-          pop.provoke(act, this.host.pos);
-          return;
-        }
-        hp = act.hp;
-        if (l.clerkOut) {
-          this.leave(act, l, dt);
-          return;
-        }
-        const p = this.host.pos;
-        const d = Math.hypot(p.x - act.pos.x, p.z - act.pos.z);
-        const face = d < 6 ? Math.atan2(p.x - act.pos.x, p.z - act.pos.z) : l.shop.s.rot + c.face;
-        act.heading = angleLerp(act.heading, face, Math.min(1, dt * 5));
-        act.speed = 0;
-        act.model.pose = d < 9 && this.host.armed() && this.current === l.shop ? 'hands' : 'none';
-      };
+      this.hire(l, a, false);
       return;
     }
+    // Nobody from the crew: a stand-in after a couple of checks (not in
+    // front of the player, who is usually outside when this happens).
+    l.empty += 1;
+    if (l.empty < 2 && this.current === l.shop) return;
+    const a = pop.spawnPerson(at.x, at.z, 'clerk', randomAppearance(), l.shop.s.seed * 7 + Math.floor(minutes));
+    a.heading = a.idleFace = l.shop.s.rot + c.face;
+    this.hire(l, a, true);
+  }
+
+  private hire(l: Live, a: Actor, standIn: boolean): void {
+    const pop = this.app.world.population;
+    const c = l.layout.clerk;
+    l.clerk = a;
+    l.clerkOut = false;
+    l.standIn = standIn;
+    l.empty = 0;
+    let hp = a.hp;
+    a.ctl = (act, dt) => {
+      // Hurt: no longer a clerk, just someone being attacked.
+      if (act.hp < hp) {
+        this.walkOff(act, null);
+        pop.provoke(act, this.host.pos);
+        return;
+      }
+      hp = act.hp;
+      if (l.clerkOut) {
+        this.leave(act, l, dt);
+        return;
+      }
+      const p = this.host.pos;
+      const d = Math.hypot(p.x - act.pos.x, p.z - act.pos.z);
+      const face = d < 6 ? Math.atan2(p.x - act.pos.x, p.z - act.pos.z) : l.shop.s.rot + c.face;
+      act.heading = angleLerp(act.heading, face, Math.min(1, dt * 5));
+      act.speed = 0;
+      act.model.pose = d < 9 && this.host.armed() && this.current === l.shop ? 'hands' : 'none';
+    };
   }
 
   // ---------------------------------------------------------------- guards

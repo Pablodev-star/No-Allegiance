@@ -19,6 +19,7 @@ import { weaponMesh } from '@/render/WeaponModels';
 import { FX_LAYER } from '@/render/PixelRenderer';
 import type { Spot } from './places';
 import { lapTime } from '@/world/rally/track';
+import { clockText, isOpenAt } from '@/world/interiors/shops';
 import { PrisonLevel, VaultLevel, type LevelHost, type PocketLevel } from './levels';
 
 export type StepResult = 'done' | { fail: string } | null;
@@ -312,11 +313,11 @@ class LoseStep extends Step {
   update(dt: number): StepResult {
     this.t += dt;
     const w = this.c.sb.wanted;
-    return this.t > 0.5 && w.stars === 0 && w.callIn === null ? 'done' : null;
+    return this.t > 0.5 && w.stars === 0 && !w.callPending ? 'done' : null;
   }
   override objective(): ObjectiveView {
     const w = this.c.sb.wanted;
-    return { text: this.def.text ?? 'Lose the police', extra: w.stars ? `${'★'.repeat(w.stars)} · get out of sight and lie low` : w.callIn !== null ? 'Someone is calling the police…' : undefined };
+    return { text: this.def.text ?? 'Lose the police', extra: w.stars ? `${'★'.repeat(w.stars)} · get out of sight and lie low` : w.callIn !== null ? 'Someone is calling the police…' : w.callPending ? 'Get away before anyone calls the police' : undefined };
   }
 }
 
@@ -326,29 +327,58 @@ class RobStep extends Step {
   private done = false;
   private off: (() => void) | null = null;
   private at: { x: number; z: number } | undefined;
+  private why = '';
+  private scan = 0;
   override start(): void {
     const d = this.def as Extract<StepDef, { kind: 'rob' }>;
-    const p = this.c.sb.position;
+    this.pick();
+    this.off = this.c.app.bus.on('crime:robbed', (e) => {
+      const ev = e as { cat: string; got: number };
+      if (ev.cat === d.cat && ev.got > 0) this.done = true;
+    });
+  }
+  /**
+   * Points at the nearest store of the kind that is open now and has cash in
+   * the till. A closed store's door is locked and an emptied till pays
+   * nothing, so sending the player to either would block the mission.
+   */
+  private pick(): void {
+    const d = this.def as Extract<StepDef, { kind: 'rob' }>;
+    const sb = this.c.sb;
+    const p = sb.position;
+    const minutes = this.c.app.world.minutes;
     let best = Infinity;
-    for (const sh of this.c.sb.interiors.shops) {
+    let open = 0;
+    let soonest = Infinity;
+    this.at = undefined;
+    for (const sh of sb.interiors.shops) {
       if (sh.prof.category !== d.cat) continue;
-      const o = this.c.sb.interiors.doorOutside(sh);
+      if (!isOpenAt(sh.prof, minutes)) {
+        soonest = Math.min(soonest, sh.prof.open);
+        continue;
+      }
+      open++;
+      if (!sb.robbery.canRob(sh)) continue;
+      const o = sb.interiors.doorOutside(sh);
       const dd = dist(o, p);
       if (dd < best) {
         best = dd;
         this.at = o;
       }
     }
-    this.off = this.c.app.bus.on('crime:robbed', (e) => {
-      const ev = e as { cat: string; got: number };
-      if (ev.cat === d.cat && ev.got > 0) this.done = true;
-    });
+    this.why = this.at ? '' : open ? 'Every till nearby was emptied recently. Try again tomorrow.' : `The stores are closed. They open at ${clockText(soonest)}.`;
   }
-  update(): StepResult {
+  update(dt: number): StepResult {
+    this.scan -= dt;
+    if (this.scan <= 0 && !this.c.sb.robbery.active) {
+      this.scan = 3;
+      this.pick();
+    }
     return this.done ? 'done' : null;
   }
   override objective(): ObjectiveView {
-    return { text: this.def.text ?? 'Rob the store', target: this.at, extra: this.c.sb.robbery.active ? 'Keep the gun on the clerk' : 'Walk in, draw a gun, hold the interact key at the counter' };
+    const extra = this.c.sb.robbery.active ? 'Keep the gun on the clerk' : this.why || 'Walk in, draw a gun, hold the interact key at the counter';
+    return { text: this.def.text ?? 'Rob the store', target: this.at, extra };
   }
   override dispose(): void {
     this.off?.();
@@ -612,7 +642,7 @@ class ChaseStep extends Step {
   }
 }
 
-/** A race (or a timed run) at the Gravel Point rally park, in your own car. */
+/** A race (or a timed run) at the Gravel Point rally park, in any car you bring or find there. */
 class RallyStep extends Step {
   private state: 'drive' | 'racing' | 'won' | 'lost' = 'drive';
   private why = '';
@@ -646,7 +676,7 @@ class RallyStep extends Step {
     const park = this.c.sb.rally;
     if (this.state === 'drive') {
       const inCar = this.c.sb.drive.driving;
-      return { text: inCar ? 'Drive onto the start pad at Gravel Point and stop' : 'Get a car and drive to the Gravel Point start pad', target: park.pad };
+      return { text: inCar ? 'Drive onto the start pad at Gravel Point and stop' : 'Get a car (there are some by Cinder Strip) and drive to the Gravel Point start pad', target: park.pad };
     }
     return { text: this.def.text ?? (d.target ? `Beat ${lapTime(d.target)}` : 'Win the race') };
   }

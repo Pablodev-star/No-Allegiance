@@ -41,6 +41,14 @@ export const WEALTH: Record<DistrictId, number> = {
   airfield: 0.9,
   northgate: 0.9,
   flats: 0.6,
+  westreach: 1,
+  aurelia: 1.2,
+  cinder: 0.8,
+  mosswood: 0.9,
+  fortbell: 1,
+  coquina: 1.4,
+  gilded: 2,
+  pelican: 0.8,
 };
 
 /** 0 = trailer … 4 = mansion: how much is inside and how good the locks are. */

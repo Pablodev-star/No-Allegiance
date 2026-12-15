@@ -25,7 +25,7 @@ export interface AirHost {
   readonly wanted: Wanted;
 }
 
-type Role = 'parked' | 'player' | 'police' | 'flyover';
+export type Role = 'parked' | 'player' | 'police' | 'flyover' | 'airline' | 'fighter';
 
 /** One aircraft in the world. */
 export class Craft {
@@ -42,6 +42,16 @@ export class Craft {
   goal = new THREE.Vector3();
   life = 0;
   readonly boardIt: Interactable;
+  /** Moved by someone else (an airline's autopilot): no physics here. */
+  driven = false;
+  /** AI pilot (fighters): gives the stick input each frame. */
+  pilot: ((c: Craft, dt: number) => FlightInput) | null = null;
+  /** Health of each jet engine (0 = gone), for aircraft that can lose them. */
+  engines: number[] | null = null;
+  /** On fire (seconds burning; -1 = not). */
+  fire = -1;
+  /** Called once when it crashes. */
+  onCrash: (() => void) | null = null;
 
   constructor(
     readonly spec: AircraftSpec,
@@ -184,6 +194,52 @@ export class AirSystem {
     return c;
   }
 
+  /** Puts an aircraft in the world (airliners, fighters). */
+  addCraft(c: Craft): void {
+    this.add(c);
+  }
+
+  /** Takes one away for good. */
+  removeCraft(c: Craft): void {
+    if (c === this.mine) this.forceOut();
+    this.remove(c);
+  }
+
+  /** The player sits in it as a passenger: hidden, carried along, no controls. */
+  ride(c: Craft): void {
+    if (this.phase !== 'foot') return;
+    this.mine = c;
+    this.phase = 'flying';
+    this.host.setVisible(false);
+  }
+
+  /** Stepping off at the end of a flight (or out of a jetway). */
+  disembark(x: number, z: number, heading: number): void {
+    if (!this.mine) return;
+    this.mine = null;
+    this.phase = 'foot';
+    this.host.pos.set(x, 0, z);
+    this.host.heading = heading;
+    this.host.setVisible(true);
+  }
+
+  /** The aircraft the player is in becomes theirs to fly. */
+  takeControl(c: Craft): void {
+    this.mine = c;
+    this.phase = 'flying';
+    c.role = 'player';
+    c.driven = false;
+    c.stolen = true;
+    c.st.engineOn = true;
+    this.gearSaid = c.st.gearDown;
+    this.host.setVisible(false);
+  }
+
+  /** Riding along, not flying. */
+  get passenger(): boolean {
+    return !!this.mine && this.mine.role === 'airline' && this.phase === 'flying';
+  }
+
   private add(c: Craft): void {
     this.crafts.push(c);
     this.group.add(c.view.root);
@@ -267,7 +323,7 @@ export class AirSystem {
     const c = this.mine;
     if (!c) return;
     c.view.openDoor('all', false);
-    if (c.wreckT < 0) {
+    if (c.wreckT < 0 && c.role !== 'airline') {
       c.st.engineOn = false;
       c.role = 'parked';
     }
@@ -279,6 +335,10 @@ export class AirSystem {
   onPress(game: string[]): boolean {
     const c = this.mine;
     if (!c || this.phase !== 'flying') return false;
+    if (c.role === 'airline') {
+      if (game.includes('interact')) this.app.notify.toast({ kind: 'info', title: 'Seat belt sign is on', body: 'Stay in your seat until the aircraft is at the gate.', icon: 'plane', duration: 3 });
+      return true;
+    }
     if (game.includes('interact')) {
       this.leave();
       return true;
@@ -365,8 +425,10 @@ export class AirSystem {
     for (const c of [...this.crafts]) {
       const s = c.st;
       let input: FlightInput = { throttle: 0, roll: 0, pitch: 0, lift: 0, brake: true };
-      if (c === mine && this.phase === 'flying' && !blocked) input = this.playerInput(c);
+      if (c === mine && this.phase === 'flying' && !blocked && !c.driven) input = this.playerInput(c);
+      else if (c.pilot && c.wreckT < 0) input = c.pilot(c, dt);
       else if (c.role === 'police' || c.role === 'flyover') input = this.aiInput(c, dt);
+      if (c.engines && c.wreckT < 0 && !c.driven) this.engineTrouble(c, input, dt);
       if (c.wreckT >= 0) {
         c.wreckT += dt;
         if (c.wreckT > 90 && c !== mine && Math.hypot(s.x - focus.x, s.z - focus.z) > 160) {
@@ -376,6 +438,8 @@ export class AirSystem {
           if (p) this.spawnParked(p);
           continue;
         }
+      } else if (c.driven) {
+        // Flown by the airline: the autopilot has already placed it.
       } else {
         const before = s.ground;
         const ev = stepFlight(c.spec, s, input, dt, this.env);
@@ -402,7 +466,7 @@ export class AirSystem {
         roll: s.roll + bob,
         heave,
         rpm: s.rpm,
-        throttle: c.spec.vtol ? Math.abs(input.lift) * 0.5 + 0.5 : s.throttle,
+        throttle: c.spec.vtol ? Math.abs(input.lift) * 0.5 + 0.5 : c.engines ? s.throttle * this.thrustLeft(c) : s.throttle,
         gearK: s.gearK,
         roll_speed: s.ground && !s.afloat ? s.speed : 0,
         stick: c.stick,
@@ -413,8 +477,9 @@ export class AirSystem {
       // Smoke from a hurt airframe.
       if (c.wreckT < 0 && s.health < 55 && Math.random() < dt * (60 - s.health) * 0.3) app.world.vehicles.fx.emit('darkSmoke', s.x, s.y + c.spec.height * 0.6, s.z, -Math.sin(s.yaw) * 2, 1, -Math.cos(s.yaw) * 2, 1.2);
       if (c.wreckT >= 0 && c.wreckT < 40 && Math.random() < dt * 8) app.world.vehicles.fx.emit('darkSmoke', s.x + (Math.random() - 0.5) * 3, s.y + 1.5, s.z + (Math.random() - 0.5) * 3, 0, 2.5, 0, 2);
+      if (c.engines && c.wreckT < 0) this.engineSmoke(c, dt);
       // Show only what's near enough to see.
-      c.view.root.visible = Math.hypot(s.x - focus.x, s.z - focus.z) < 650 || c.role === 'flyover';
+      c.view.root.visible = Math.hypot(s.x - focus.x, s.z - focus.z) < (c.spec.length > 30 ? 1100 : 650) || c.role === 'flyover';
       this.sound(c, listener, input);
     }
 
@@ -484,8 +549,84 @@ export class AirSystem {
     }
   }
 
+  /** Share of thrust the engines still give (1 = all fine). */
+  thrustLeft(c: Craft): number {
+    const e = c.engines;
+    if (!e || !e.length) return 1;
+    return e.reduce((a, h) => a + (h > 0 ? Math.min(1, 0.35 + h / 150) : 0), 0) / e.length;
+  }
+
+  /**
+   * Hit engines: less thrust, a pull towards the dead side, and once one is
+   * burning the airframe weakens and the controls go soft until it comes down.
+   */
+  private engineTrouble(c: Craft, input: FlightInput, dt: number): void {
+    const s = c.st;
+    const e = c.engines!;
+    const left = this.thrustLeft(c);
+    if (s.throttle > left) s.throttle = left;
+    if (left <= 0.01) s.engineOn = false;
+    // Asymmetric thrust swings the nose towards the dead engine.
+    let pull = 0;
+    c.spec.jets.forEach((j, i) => {
+      const dead = (e[i] ?? 100) <= 0 ? 1 : 0;
+      pull += dead * Math.sign(j.x);
+    });
+    if (!s.ground && pull) input.roll = clamp(input.roll + pull * 0.45, -1, 1);
+    if (c.fire >= 0) {
+      c.fire += dt;
+      const wob = Math.sin(c.fire * 2.3) * 0.5 + Math.sin(c.fire * 5.1 + 1) * 0.3;
+      const lose = Math.min(1, c.fire / 30);
+      input.roll = clamp(input.roll * (1 - lose * 0.7) + wob * lose, -1, 1);
+      input.pitch = clamp(input.pitch * (1 - lose * 0.6) - lose * 0.5, -1, 1);
+      s.health = Math.max(0, s.health - dt * (e.filter((h) => h <= 0).length >= e.length ? 2.6 : 1.1));
+      if (s.health <= 0 && !s.crashed) {
+        s.crashed = true;
+        this.wreck(c);
+      }
+    }
+  }
+
+  /** Smoke from a hurt engine, flames from a dead one. */
+  private engineSmoke(c: Craft, dt: number): void {
+    const s = c.st;
+    const fx = this.app.world.vehicles.fx;
+    const cy = Math.cos(s.yaw);
+    const sy = Math.sin(s.yaw);
+    c.spec.jets.forEach((j, i) => {
+      const h = c.engines![i] ?? 100;
+      if (h >= 70) return;
+      const lz = j.z - j.len * 0.5;
+      const x = s.x + j.x * cy + lz * sy;
+      const z = s.z - j.x * sy + lz * cy;
+      const y = s.y + j.y + j.x * Math.sin(s.roll) * 0.3;
+      const back = -s.speed * 0.25;
+      if (Math.random() < dt * (h <= 0 ? 26 : 10)) fx.emit('darkSmoke', x, y, z, sy * back, 0.6, cy * back, h <= 0 ? 2.2 : 1.3);
+      if (h <= 0 && Math.random() < dt * 30) fx.emit('fire', x, y, z, sy * back * 0.5, 0.4, cy * back * 0.5, 1.6);
+    });
+  }
+
+  /** A cannon round strikes an engine (or the airframe). */
+  hitEngine(c: Craft, i: number, dmg: number): void {
+    if (!c.engines) c.engines = c.spec.jets.map(() => 100);
+    const e = c.engines;
+    if (i < 0 || i >= e.length) {
+      c.st.health = Math.max(1, c.st.health - dmg * 0.2);
+      return;
+    }
+    const was = e[i];
+    e[i] = Math.max(0, e[i] - dmg);
+    if (was > 0 && e[i] <= 0) {
+      this.app.audio.play('explosion', { volume: 0.6 });
+      this.host.shake(0.6);
+      if (c.fire < 0) c.fire = 0;
+    }
+  }
+
   /** Burns, explodes and (if it's yours) takes you with it. */
   private wreck(c: Craft): void {
+    c.onCrash?.();
+    c.onCrash = null;
     const s = c.st;
     s.crashed = true;
     s.engineOn = false;

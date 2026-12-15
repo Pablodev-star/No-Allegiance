@@ -665,7 +665,7 @@ export const STORY_DIALOGUES: Record<string, DialogueDef> = {
     start: 'a',
     lines: {
       a: line('kiki', "Hey. It's Kiki. Don't talk, listen. I'm not saying any more about Nico on a phone or in this city.", 'b'),
-      b: line('kiki', 'Gravel Point. The rally park on the island east of Palmcrest. Take Harbor Road, then the dirt track, then the causeway. Bring a car you like.', 'c'),
+      b: line('kiki', 'Gravel Point. The rally park on Cinder Isle, north of Cutter Field. No road, no ferry: borrow a plane, land on Cinder Strip. There are always cars by the shack.', 'c'),
       c: line('kiki', "And {first}? Nico used to race there. Under a different name. That's all for now.", null),
     },
   },

@@ -37,6 +37,8 @@ import { BusService } from './transit/BusService';
 import { Garage } from '@/world/garage/Garage';
 import { TaxiService } from './transit/TaxiService';
 import { AirSystem } from './air/AirSystem';
+import { Airport } from './airport/Airport';
+import { AirDefense } from './airport/AirDefense';
 import { FlightHud } from '@/ui/hud/FlightHud';
 import { TrunkScreen } from '@/ui/screens/TrunkScreen';
 import { PhoneScreen } from '@/ui/screens/PhoneScreen';
@@ -108,6 +110,8 @@ export class Sandbox {
   readonly bus: BusService;
   readonly taxi: TaxiService;
   readonly air: AirSystem;
+  readonly airport: Airport;
+  private defense: AirDefense;
   private flightHud: FlightHud;
   readonly garage: Garage;
   readonly gps: Gps;
@@ -149,6 +153,8 @@ export class Sandbox {
     private session: GameSession,
   ) {
     const d = session.data;
+    // Cars the player drove off with stay gone (shared with the save).
+    app.world.vehicles.taken = d.taken ??= {};
     this.pos.set(d.position.x, 0, d.position.z);
     this.heading = d.heading;
     this.yawTarget = d.cameraYaw;
@@ -187,7 +193,7 @@ export class Sandbox {
       refuel: (car) => this.refuel(car),
       lockpick: (v, done) => this.startLock(v, done),
       openTrunk: (v, done) => this.openTrunk(v, done),
-      crime: (kind, x, z, bonus) => this.crime(kind, x, z, undefined, bonus),
+      crime: (kind, x, z, bonus, victim) => this.crime(kind, x, z, victim, bonus),
       act: (k) => this.player.play(k),
     });
     // Crime, combat and the police.
@@ -235,7 +241,7 @@ export class Sandbox {
     this.robbery = new Robbery(app, session, this.interiors, this.burglary.panel, {
       pos: this.pos,
       armed: () => this.combat.showingGun,
-      crime: (kind, x, z) => this.crime(kind, x, z),
+      crime: (kind, x, z, victim) => this.crime(kind, x, z, victim),
     });
     this.interiors.events = {
       closed: (shop) => {
@@ -319,6 +325,24 @@ export class Sandbox {
       wanted: this.wanted,
     });
     this.air.hiddenFrom = () => this.isHidden();
+    this.defense = new AirDefense(app, this.air, () => this.air.phase === 'flying' && !!this.air.mine && !this.air.mine.st.ground);
+    this.airport = new Airport(app, {
+      pos: this.pos,
+      get heading() {
+        return self.heading;
+      },
+      set heading(v: number) {
+        self.heading = v;
+      },
+      session,
+      air: this.air,
+      wanted: this.wanted,
+      carriesWeapon: () => session.data.inventory.some((st) => st.id !== 'fists' && st.qty > 0 && ITEMS[st.id]?.category === 'weapon'),
+      canAct: () => this.canAct(),
+      openDialogue: (d, done) => this.openDialogue(d, done),
+      bust: () => this.busted(),
+      hijacked: (c) => this.defense.start(c),
+    });
     this.flightHud = new FlightHud(app.layers.hud);
     this.lock = new LockMinigame(app.layers.hud, app.audio);
     this.wheel = new WeaponWheel(app.layers.hud);
@@ -676,7 +700,9 @@ export class Sandbox {
     if (!moving && this.combat.aimYaw !== null) this.heading = angleLerp(this.heading, this.combat.aimYaw, damp(20, dt));
     this.drive.update(dt);
     this.air.update(dt, app.rig.target, this.dialogueOpen || app.screens.top?.pausesGame === true || this.downTimer > 0 || this.bustT > 0);
-    this.flightHud.update(this.air.phase === 'flying' ? this.air.mine : null, this.air.altitude);
+    this.airport.update(dt);
+    this.defense.update(dt);
+    this.flightHud.update(this.air.phase === 'flying' && !this.air.passenger ? this.air.mine : null, this.air.altitude);
     this.bus.update(dt, app.rig.target, s.data.clock % 1440);
     this.taxi.update(dt, app.rig.target);
     this.garage.update(dt, app.rig.target);
@@ -947,6 +973,8 @@ export class Sandbox {
     this.bustT = 4;
     if (this.drive.inVehicle) this.drive.forceOut();
     this.air.forceOut();
+    this.airport.reset();
+    this.defense.stop();
     this.player.root.visible = true;
     this.player.pose = 'cuffed';
     this.lock.cancel();
@@ -1000,7 +1028,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && !this.air.flying && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.freeze) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables(), ...this.homes.interactables(), ...this.rally.interactables(), ...this.missions.interactables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.airport.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables(), ...this.homes.interactables(), ...this.rally.interactables(), ...this.missions.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1377,6 +1405,8 @@ export class Sandbox {
     const s = this.session;
     if (this.drive.inVehicle) this.drive.forceOut();
     this.air.forceOut();
+    this.airport.reset();
+    this.defense.stop();
     // Nearest fire station (paramedics), or the starting point.
     let best = this.app.city.spawn;
     let bd = Infinity;
@@ -1427,6 +1457,8 @@ export class Sandbox {
     pop.player = null;
     this.bus.dispose();
     this.taxi.dispose();
+    this.airport.dispose();
+    this.defense.dispose();
     this.air.dispose();
     this.flightHud.destroy();
     this.garage.dispose();

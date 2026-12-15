@@ -1,6 +1,6 @@
 import type { CityData, Structure, StructureKind } from '@/world/map/types';
 import type { PlaceRef } from '@/data/missions';
-import { CAUSEWAY, PADDOCK } from '@/world/rally/track';
+import { GATE, PADDOCK } from '@/world/rally/track';
 
 /**
  * Named places the story refers to. Each finds a building by kind and sign
@@ -68,7 +68,7 @@ const P: Record<string, PlaceDef> = {
   repoB: { kind: 'house', near: { x: -60, z: -420 }, out: 5 },
   repoLot: { kind: 'diner', sign: 'TRUCK STOP DINER', near: { x: -324, z: -414 }, out: 16, side: -10 },
   // Gravel Point rally park.
-  rallyGate: { near: { x: CAUSEWAY.x0 + 6, z: CAUSEWAY.z } },
+  rallyGate: { near: { x: GATE.x + 6, z: GATE.z } },
   rallyPad: { near: { x: PADDOCK.x + 22, z: PADDOCK.z - 4 } },
   kikiRally: { near: { x: PADDOCK.x - 26, z: PADDOCK.z + 4 } },
   rookRally: { near: { x: PADDOCK.x - 6, z: PADDOCK.z + 8 } },
