@@ -124,6 +124,8 @@ export interface Ticket {
   to: Port;
   dep: number;
   gate: number;
+  /** Scanned at the gate (the pass itself has been taken). */
+  scanned?: boolean;
 }
 
 export const gateName = (port: Port, gate: number): string => (port === 'intl' ? `A${gate + 1}` : 'R1');

@@ -124,7 +124,7 @@ function parseTicket(raw: unknown): Ticket | undefined {
   if (!t || typeof t !== 'object') return undefined;
   const port = (p: unknown): p is Port => p === 'intl' || p === 'aurelia';
   if (typeof t.no !== 'string' || !port(t.from) || !port(t.to) || !Number.isFinite(t.dep) || !Number.isInteger(t.gate)) return undefined;
-  return { no: t.no.slice(0, 12), from: t.from, to: t.to, dep: t.dep as number, gate: Math.max(0, Math.min(5, t.gate as number)) };
+  return { no: t.no.slice(0, 12), from: t.from, to: t.to, dep: t.dep as number, gate: Math.max(0, Math.min(5, t.gate as number)), ...(t.scanned === true ? { scanned: true } : {}) };
 }
 
 export interface SessionEvents {

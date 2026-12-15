@@ -45,6 +45,16 @@ describe('GameSession', () => {
     expect(back.data).toEqual(s.data);
   });
 
+  it('keeps a boarding pass, scanned or not, across a load', () => {
+    const s = GameSession.create(defaultAppearance(), spawn);
+    s.data.ticket = { no: 'SA 209', from: 'intl', to: 'aurelia', dep: 1100, gate: 2, scanned: true };
+    const back = GameSession.fromJSON(JSON.parse(JSON.stringify(s.toJSON())), spawn);
+    expect(back.data.ticket).toEqual(s.data.ticket);
+    s.data.ticket = { no: 'SA 210', from: 'intl', to: 'aurelia', dep: 1220, gate: 2 };
+    const again = GameSession.fromJSON(JSON.parse(JSON.stringify(s.toJSON())), spawn);
+    expect(again.data.ticket?.scanned).toBeUndefined();
+  });
+
   it('remembers taken cars and emptied tills across a load', () => {
     const s = GameSession.create(defaultAppearance(), spawn);
     s.data.taken = { 12: 300, 40: 900 };

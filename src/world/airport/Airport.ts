@@ -557,7 +557,9 @@ export class Airport {
       return;
     }
     h.session.removeItem('ticket');
-    this.scanned = t;
+    // Kept in the save too, so a reload between the gate and the door still boards.
+    h.session.data.ticket = { ...t, scanned: true };
+    this.scanned = h.session.data.ticket;
     this.app.audio.play('tick');
     this.app.notify.toast({ kind: 'success', title: 'Pass scanned', body: port === 'intl' ? `Gate ${gateName(port, gate)}: down the jetway and on board.` : 'Walk out to the aircraft and up the stairs.', icon: 'ticket' });
   }
@@ -805,6 +807,7 @@ export class Airport {
     this.updateSecurity(dt);
     // Ticket gone stale.
     const tk = this.host.session.data.ticket;
+    if (tk?.scanned && !this.scanned && !this.aboard) this.scanned = tk;
     if (tk && !this.aboard && !ticketValid(tk, this.now) && (!this.scanned || this.now > tk.dep)) {
       this.host.session.data.ticket = null;
       if (this.host.session.hasItem('ticket')) this.host.session.removeItem('ticket');
@@ -863,6 +866,7 @@ export class Airport {
   reset(): void {
     this.alarm = 0;
     this.alarmLevel = 0;
+    if (this.host.session.data.ticket?.scanned) this.host.session.data.ticket = null;
     this.scanned = null;
     this.aboard = null;
     this.landedT = -1;

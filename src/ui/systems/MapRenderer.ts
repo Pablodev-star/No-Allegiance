@@ -84,7 +84,7 @@ export class MapRenderer {
         c.width = c.height = TILE * MAP_PX;
         this.draw(c.getContext('2d')!, -HALF + i * TILE, -HALF + j * TILE, TILE, MAP_PX);
       }
-      t = { c, used: 0 };
+      t = { c, used: this.frame };
       this.tiles.set(key, t);
       // Forget the least recently used tiles.
       const drawn = [...this.tiles.entries()].filter(([, v]) => v.c);
