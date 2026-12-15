@@ -272,7 +272,7 @@ export class MissionRunner implements MissionCtx {
     const newChapter = m.type === 'main' && (!last || last.chapter !== m.chapter);
     const ch = CHAPTERS.find((c) => c.n === m.chapter);
     if (newChapter && ch) {
-      app.notify.banner('chapter', `${chapterName(m.chapter)}: ${ch.title}`, ch.tagline);
+      app.notify.banner('chapter', chapterName(m.chapter) === ch.title ? ch.title : `${chapterName(m.chapter)}: ${ch.title}`, ch.tagline);
       setTimeout(() => this.def === m && app.notify.banner('mission-start', m.title, m.type === 'main' ? chapterName(m.chapter) : 'Side job'), 3600);
     } else app.notify.banner('mission-start', m.title, m.type === 'main' ? chapterName(m.chapter) : 'Side job');
     app.audio.play('success', { volume: 0.5 });

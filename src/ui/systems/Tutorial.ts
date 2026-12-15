@@ -49,6 +49,10 @@ export class TutorialManager {
   start(session: GameSession): void {
     this.stop();
     this.session = session;
+    // Saves from before the opening was expanded: don't send a returning
+    // player back to "find Dez", and don't repeat steps they've plainly done.
+    const d = session.data;
+    if (d.missions.completed.includes('p1') && !d.tutorialsDone.includes('goal')) d.tutorialsDone.push('goal');
     for (const t of TUTORIALS) this.seenOffs.push(this.app.bus.on(t.completeOn, () => this.seen.add(t.completeOn)));
     this.pending = setTimeout(() => this.next(), 2400);
   }

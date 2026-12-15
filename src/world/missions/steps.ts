@@ -506,6 +506,7 @@ class CollectStep extends Step {
           this.c.app.notify.toast({ kind: 'item', title: ITEMS[d.item]?.name ?? d.label, body: 'Added to inventory', icon: ITEMS[d.item]?.icon });
         }
         this.c.app.audio.play('pickup');
+        this.c.app.bus.emit('item:pickup', d.item ?? d.label);
       },
     };
   }

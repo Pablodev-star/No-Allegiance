@@ -30,7 +30,14 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 - **Crime with consequences:** fights, guns and explosives, wanted stars that need a witness, police that escalate from a patrol car to a five-star manhunt, and walk-in shops with no loading screens.
 - **Commercial-grade UI:** every menu is built for keyboard and controller, animated, readable and accessible.
 
-The project is built in six phases. **Phase 5, the story, is the current one.**
+The project is built in six phases. **Phase 5, the story, is the current one** (now at 5.5).
+
+## Phase 5.5 highlights
+
+- **Rally:** take your own car to Gravel Point Rally Park and race bots or the clock, with sector deltas, records and prize money.
+- **Homes and garages:** buy houses and mansions from a phone app, park your cars in their garages, and sell cars by condition. Your cars stay exactly where you leave them.
+- **Closed garages:** force a garage door with the lock minigame to steal the car inside.
+- **A longer story:** new main missions and side jobs, two new characters, a pink-slip race for Nico's car, and a clearer tutorial.
 
 ## Phase 5 highlights
 
@@ -190,7 +197,7 @@ See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for how it fits together.
 | 2 | The map | ✅ |
 | 3 | Driving and city simulation | ✅ |
 | 4 | Crime, combat and police | ✅ |
-| 5 | Story, missions, economy and progression | ✅ **Current** |
+| 5 | Story, missions, economy and progression (5.5: rally, homes) | ✅ **Current** |
 | 6 | Expansion, polish, controller support and optimisation | ⏳ |
 
 Details are in **[ROADMAP.md](ROADMAP.md)**.

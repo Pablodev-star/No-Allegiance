@@ -225,21 +225,79 @@ export function buildInterior(s: Structure, cat: ShopCategory): InteriorLayout {
       tables(cat === 'cafe');
       // Pass-through to the kitchen behind the counter.
       B.box(cx, 0, -hd + 1.25, cw, 0.95, 0.5, STEEL);
+      if (cat === 'cafe') {
+        // Espresso machine and a glass pastry case on the counter.
+        const ex = cx + side * (cw / 2 - 0.45);
+        B.box(ex, 1.06, cz - 0.1, 0.55, 0.38, 0.4, 0xc8ccd0);
+        B.box(ex, 1.44, cz - 0.1, 0.5, 0.04, 0.36, 0x2a2a30);
+        for (const dx of [-0.12, 0.12]) B.cyl(ex + dx, 1.06, cz + 0.16, 0.04, 0.04, 0.1, 0xf6f2ea, 6);
+        const px = cx - side * 0.2;
+        B.box(px, 1.06, cz + 0.05, 1.0, 0.04, 0.6, 0xe8e0d0);
+        for (let i = 0; i < 4; i++) B.cyl(px - 0.36 + i * 0.24, 1.1, cz + 0.05, 0.08, 0.07, 0.07, rng.pick([0xc9884a, 0xe8c070, 0x8a5a3a, 0xf2a0b0]), 8);
+        B.box(px, 1.1, cz + 0.33, 1.0, 0.3, 0.02, 0xbfe6ff);
+      } else {
+        // Napkin holders and sauce bottles on the counter.
+        for (let i = 0; i < 3; i++) B.cyl(cx - cw / 2 + 0.6 + i * 0.25, 1.06, cz + 0.2, 0.035, 0.03, 0.16, [0xd94848, 0xf2c14a, 0x6b3a1a][i], 6);
+      }
+      // Potted plants by the door and a menu board on the back counter.
+      for (const px of [doorX - 1.3, doorX + 1.3]) {
+        if (Math.abs(px) > hw - 0.5) continue;
+        B.cyl(px, 0.05, hd - 0.55, 0.22, 0.17, 0.4, 0xb8643a, 8);
+        B.cyl(px, 0.45, hd - 0.55, 0.32, 0.08, 0.7, 0x3f8a4a, 7);
+      }
+      B.box(cx, 1.1, -hd + 0.5, Math.min(cw, 1.8), 0.02, 0.05, 0x1f1f26);
       break;
     case 'bar': {
+      // Round stools with a brass foot rail along the bar.
       for (let i = 0; i < Math.floor(cw / 0.8); i++) {
         const x = cx - cw / 2 + 0.4 + i * 0.8;
-        B.box(x, 0, cz + 0.85, 0.12, 0.75, 0.12, STEEL);
-        B.box(x, 0.75, cz + 0.85, 0.42, 0.08, 0.42, 0xb02a2a);
+        B.cyl(x, 0, cz + 0.85, 0.05, 0.05, 0.72, STEEL, 6);
+        B.cyl(x, 0.05, cz + 0.85, 0.18, 0.18, 0.03, STEEL, 8);
+        B.cyl(x, 0.72, cz + 0.85, 0.21, 0.21, 0.08, 0xb02a2a, 10);
         spots.push({ x, z: cz + 1.2, face: Math.PI });
       }
+      B.box(cx, 0.16, cz + 0.42, cw, 0.05, 0.05, 0xd8a640);
+      // Beer taps, a glass rack and a bowl of limes on the bar top.
+      for (let i = 0; i < 4; i++) {
+        const tx = cx - 0.45 + i * 0.3;
+        B.cyl(tx, 1.06, cz - 0.15, 0.03, 0.03, 0.28, 0xd8a640, 6);
+        B.box(tx, 1.3, cz - 0.1, 0.05, 0.12, 0.05, [0xf2c14a, 0x1f1f26, 0xd94848, 0x3f9b62][i]);
+      }
+      for (let i = 0; i < 5; i++) B.cyl(cx + side * (cw / 2 - 0.3) - side * i * 0.12, 1.06, cz + 0.15, 0.04, 0.035, 0.12, 0xcfe8f0, 6);
+      B.cyl(cx - side * (cw / 2 - 0.35), 1.06, cz + 0.1, 0.12, 0.08, 0.08, 0xe8e0d0, 8);
+      for (let i = 0; i < 3; i++) B.cyl(cx - side * (cw / 2 - 0.35) + (i - 1) * 0.06, 1.12, cz + 0.1, 0.035, 0.035, 0.05, 0x7ac043, 6);
+      // A second row of bottles on the back bar.
+      for (let i = 0; i < 9; i++) B.cyl(cx - cw / 2 + 0.25 + (i * (cw - 0.5)) / 8, 0.72, -hd + 0.86, 0.045, 0.035, 0.3, rng.pick([0x3f7a3a, 0x8a4a1a, 0xd8c8a0, 0x2a4a8a, 0xb02a2a]), 6);
       tables(true);
-      // A pool table if there's room.
+      // A pool table if there's room: cloth, rails, pockets, balls and cues.
       if (x1 - x0 > 5) {
         const px = (x0 + x1) / 2;
-        B.box(px, 0, z1 - 0.6, 1.4, 0.78, 2.4, DARK_WOOD);
-        B.box(px, 0.78, z1 - 0.6, 1.2, 0.04, 2.2, 0x2f8f4f);
+        const pz = z1 - 0.6;
+        for (const [lx, lz] of [[-0.55, -1.05], [0.55, -1.05], [-0.55, 1.05], [0.55, 1.05]]) B.box(px + lx, 0, pz + lz, 0.16, 0.6, 0.16, DARK_WOOD);
+        B.box(px, 0.6, pz, 1.4, 0.18, 2.4, DARK_WOOD);
+        B.box(px, 0.78, pz, 1.2, 0.04, 2.2, 0x2f8f4f);
+        for (const [lx, lz] of [[-0.6, -1.1], [0.6, -1.1], [-0.6, 0], [0.6, 0], [-0.6, 1.1], [0.6, 1.1]]) B.cyl(px + lx, 0.79, pz + lz, 0.07, 0.07, 0.04, 0x15151a, 8);
+        const balls = [0xf6f2ea, 0xf2c14a, 0x2f6fb5, 0xd94848, 0x5b3fa0, 0xff7a3d, 0x1f1f26, 0x3f9b62];
+        for (let i = 0; i < balls.length; i++) B.box(px - 0.3 + (i % 4) * 0.12 + rng.next() * 0.3, 0.82, pz - 0.5 + Math.floor(i / 4) * 0.5 + rng.next() * 0.4, 0.06, 0.06, 0.06, balls[i]);
+        B.box(px + 0.85, 0, pz + 1.3, 0.05, 1.05, 0.05, WOOD, 0.15);
+        B.box(px + 0.95, 0, pz + 1.3, 0.05, 1.05, 0.05, WOOD, -0.15);
       }
+      // Jukebox against the back wall, across from the bar.
+      const jx = -side * (hw - 0.75);
+      if (Math.abs(jx - cx) > cw / 2 + 1) {
+        B.box(jx, 0, -hd + 0.5, 0.9, 1.05, 0.5, 0x8a2a4a);
+        B.box(jx, 0.25, -hd + 0.76, 0.7, 0.45, 0.02, 0xffd24a);
+        B.box(jx, 0.8, -hd + 0.76, 0.6, 0.2, 0.02, 0x7ad0ff);
+        solid(jx, -hd + 0.5, 1.0, 0.6, 1.1);
+      }
+      // Barrels in the front corner, away from the door.
+      const bx = doorX > 0 ? -hw + 0.7 : hw - 0.7;
+      for (const dz of [0, 0.75]) {
+        B.cyl(bx, 0.05, hd - 0.75 - dz, 0.32, 0.32, 0.85, 0x7a4a28, 10);
+        B.cyl(bx, 0.25, hd - 0.75 - dz, 0.335, 0.335, 0.05, 0x3a3a40, 10);
+        B.cyl(bx, 0.65, hd - 0.75 - dz, 0.335, 0.335, 0.05, 0x3a3a40, 10);
+      }
+      solid(bx, hd - 1.12, 0.8, 1.5, 0.9);
       break;
     }
     case 'jewelry': {

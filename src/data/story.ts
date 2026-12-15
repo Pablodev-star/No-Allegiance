@@ -95,7 +95,7 @@ export const STORY_DIALOGUES: Record<string, DialogueDef> = {
       c: line('letter', "Don't come looking. I mean it this time. — N.", 'd'),
       d: {
         speaker: 'letter',
-        text: 'Four months, no letters. The number on his last one is disconnected.',
+        text: 'Four months, no letters. The number on his last one is disconnected. Dez Okafor, a garage in the Flats. That is where this starts.',
         choices: [
           { text: '"Don\'t come looking." Sure, Nico.', next: null, tone: 'funny' },
           { text: 'Find Dez. Then find him.', next: null, tone: 'tough' },
@@ -119,7 +119,8 @@ export const STORY_DIALOGUES: Record<string, DialogueDef> = {
       where: line('dez', "That's the question everyone's asking. Some of them nicely. Last I saw your brother was March, in that chair, drinking my coffee and saying he had one more run to fly.", 'c'),
       owe: line('dez', "I do. He pulled me out of a car on fire on Route 9. That's the kind of debt you don't pay back, you just keep paying. Last I saw him was March, in that chair.", 'c'),
       c: line('dez', 'Then nothing. His plane is still in its hangar at Cutter Field. His apartment was cleaned out by somebody who wasn\'t a moving company.', 'd'),
-      d: line('dez', "Listen. Asking questions in this town costs money. You have, what, forty dollars? There's a cot in the back. Sleep. Tomorrow, you work for me, and we start asking.", null),
+      d: line('dez', "Listen. Asking questions in this town costs money. You have, what, forty dollars? So here's the deal: you work for me, you earn, and we ask around together.", 'e'),
+      e: line('dez', "Lesson one is the job itself: taking cars. Talk to me again when you're ready and I'll show you. There's a cot in the back when you need it.", null),
     },
   },
   p2_brief: {

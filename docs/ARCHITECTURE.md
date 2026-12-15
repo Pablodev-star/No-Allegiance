@@ -174,6 +174,20 @@ Bikes are ordinary vehicles with `cls: 'moto'` and `track: 0`, so `wheels.ts` gi
 - **Pocket levels.** The prison and the vault are built out at sea, away from the city, from `StealthArea` (`Stealth.ts`): walls with door gaps, doors, hiding spots, guards with patrols, vision cones and a suspicion meter, and sweeping cameras. While a level is active the sandbox moves the player with the level's own collision.
 - **Economy.** `src/data/businesses.ts` holds the properties and the daily payout rule; `MissionRunner` pays out, and the phone's Property app buys. Respect and ranks come from finished missions.
 
+### Homes and garages
+
+- **`realEstate.ts`** (pure) picks which empty homes are for sale and prices them; **`resale.ts`** prices a used car by its condition.
+- **`garageGeom.ts`** gives each house and mansion garage its box, door and bays. `Buildings` builds the garage hollow, and `CityData` adds a collider for each door.
+- **`Homes`** (`src/world/homes/`) owns the roller doors, which are built near the player and opened, forced or closed. It also handles the FOR SALE signs, the front-door prompts, buying, delivering a bought car into a free bay, and titles for cars parked in your bays. It feeds the phone's Homes and Garage apps. `Burglary.skip` keeps homes for sale and owned homes out of burglary.
+- Owned and titled vehicles are saved by `GameSession` with their position and state, and never despawn.
+
+### Rally
+
+- **`track.ts`** (pure) defines the island, the causeway and the stage: a Catmull-Rom loop sampled every 2 m, with `nearest`, `along`, grid slots and sectors.
+- **`RallyWorld`** builds the island scenery, adds its land to `CityQuery` (`addLand`) and its colliders.
+- **`RallyRace`** runs a race: grid, countdown, progress with anti-cut, sector splits, laps, results, and the bot drivers (pure pursuit, corner speeds from curvature, recovery, rubber band).
+- **`RallyPark`** ties it together: the desk and pad open `RallyScreen`, a `surfaceHook` on `VehicleSystem` gives gravel, verge and grass their grip, fees and prizes are paid, records go to `session.data.rally`, and `RallyHud` draws the race. Story missions use `startStory` through the `rally` step.
+
 ### GPS
 
 `Gps.plan` routes to the waypoint by car or on foot and builds cues from the turns. `update` tracks progress along the route, recalculates after the player strays, and calls out turns at fixed distances. The HUD shows the next turn, distance, time, arrival time and lights left; the map shows both estimates.

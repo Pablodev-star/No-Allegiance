@@ -132,7 +132,7 @@ export const MISSIONS: MissionDef[] = [
       { kind: 'talk', text: 'Talk to Dez', npc: 'dez', dialogue: 'p1_dez' },
     ],
     passText: "Dez's back room is yours for now",
-    outro: { from: 'Dez', text: "Get some sleep, kid. When you're ready to earn, come find me." },
+    outro: { from: 'Dez', text: "I'm right here in the garage. Talk to me when you're ready for your first lesson." },
   },
   {
     id: 'p1b',
