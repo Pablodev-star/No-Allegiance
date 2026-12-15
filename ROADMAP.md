@@ -78,7 +78,7 @@ Moved on: cover, lock-on, car alarms, robbing pedestrians, garages, radio statio
 - [x] Workshops: repair, paint, engine, exhaust, wheels, brakes, performance changes, pops and flames
 - [x] Buildings that blocked roads moved; bots honk; loading a save clears world changes
 
-## Phase 5: The story ✅ (current)
+## Phase 5: The story ✅
 
 - [x] A new six-chapter story with main missions and side jobs, free roam between them
 - [x] Mission framework: data-driven steps, checkpoints, fail and retry, phone calls, chapter cards
@@ -93,7 +93,7 @@ Moved on: branching allegiances between the three families, clothing stores, ski
 
 ### Phase 5.5: Rally, homes and a longer story ✅
 
-- [x] Gravel Point Rally Park: island, causeway, gravel stage, paddock, grandstand
+- [x] Gravel Point Rally Park: island, gravel stage, paddock, grandstand (moved to Cinder Isle in 6a)
 - [x] Rally time trials and races against bots, race HUD, sector deltas, records and prizes
 - [x] Homes for sale, the Homes app, owned homes without minigames
 - [x] Closed home garages with roller doors; forcing a garage to steal the car inside
@@ -103,10 +103,24 @@ Moved on: branching allegiances between the three families, clothing stores, ski
 - [x] Richer bar and café interiors
 - Later: a tow truck that takes your abandoned cars to the impound; customising your home
 
-## Phase 6: Expansion and polish
+## Phase 6: Expansion and polish (current)
+
+### Phase 6a: The archipelago and Solmera International ✅
+
+- [x] Fixes: hold-ups and walking into shops, endless stolen cars, sinking and invisible walls off the old map edge
+- [x] 911 callers take out their phone and dial; victims can't call mid-beating; killing a caller cuts the call
+- [x] A 5 km world with seven islands, real coastlines and a tiled world map
+- [x] The rally park moved to Cinder Isle, reached by air
+- [x] Solmera International: runway, apron, jetways and a terminal with a modelled interior
+- [x] Timetable, flight boards, ticket desk, boarding pass, security lanes with metal detectors, gate scan
+- [x] Real shuttle flights to Port Aurelia: pushback, taxi, runway hold, take-off, approach, landing, taxi-in
+- [x] Hijacking, with two fighters that escort and then shoot out your engines
+- Later: flights to the other destinations, aircraft interiors, a pushback tug, more on each island
+
+### Still to come
 
 - Seamless interiors for the remaining buildings (shops, diners and bars got theirs in Phase 4, homes and banks in Phase 4.5)
-- Large sites on their reserved plots: Solmera International Airport and St. Agnes Medical Center
+- St. Agnes Medical Center on its reserved plot
 - Boarding and driving the moored boats
 - Branching allegiances, clothing stores, skills and achievements
 - Deeper robberies, races and stealth (the story's missions pick these up as they are)

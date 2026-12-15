@@ -167,6 +167,8 @@ function cinder(g: Generator): void {
   rect(g, 'gravel', 315, -1330, 400, -1282, 3);
   g.S({ x: 360, z: -1345, rot: 0 }, 0, 0, { kind: 'shack', w: 8, d: 6, h: 3, wall: 0xe8d4a0, roofColor: 0x5a5f6b, accent: 0xff8a3c, sign: { text: 'CINDER STRIP', bg: 0xff8a3c, fg: 0x1f1f24 } });
   g.S({ x: 380, z: -1360, rot: 0 }, 0, 0, { kind: 'tank', w: 4, d: 4, h: 3.5, wall: 0xf0ede4, enterable: false });
+  // Cars left by the strip for whoever flies in (no road reaches the island).
+  g.parking({ x: 372, z: -1298, rot: 0 }, 0, 0, 28, 13, 0.45);
 }
 
 function mosswood(g: Generator): void {

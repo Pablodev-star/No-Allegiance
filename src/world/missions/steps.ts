@@ -642,7 +642,7 @@ class ChaseStep extends Step {
   }
 }
 
-/** A race (or a timed run) at the Gravel Point rally park, in your own car. */
+/** A race (or a timed run) at the Gravel Point rally park, in any car you bring or find there. */
 class RallyStep extends Step {
   private state: 'drive' | 'racing' | 'won' | 'lost' = 'drive';
   private why = '';
@@ -676,7 +676,7 @@ class RallyStep extends Step {
     const park = this.c.sb.rally;
     if (this.state === 'drive') {
       const inCar = this.c.sb.drive.driving;
-      return { text: inCar ? 'Drive onto the start pad at Gravel Point and stop' : 'Get a car and drive to the Gravel Point start pad', target: park.pad };
+      return { text: inCar ? 'Drive onto the start pad at Gravel Point and stop' : 'Get a car (there are some by Cinder Strip) and drive to the Gravel Point start pad', target: park.pad };
     }
     return { text: this.def.text ?? (d.target ? `Beat ${lapTime(d.target)}` : 'Win the race') };
   }

@@ -2,6 +2,30 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] — Phase 6a: The archipelago and Solmera International
+
+### Added
+- A bigger world: the map is now 5 km across, with more sea around the bay and seven new islands of different sizes, all smaller than the main island. Westreach is joined to Verde Valley by a bridge. Port Aurelia, Cinder Isle, Mosswood, Fort Bell Cay, Coquina Cay, Gilded Cay and Pelican Rock can only be reached by air. Each has something of its own: a lighthouse, a ranger station, a grass strip and more.
+- Solmera International Airport on Westreach, well away from Cutter Field. It has a 880 m runway, taxiways, an apron with six jetways, and a terminal with a modelled interior you walk into: check-in hall, info desk, café, duty free, security lanes, departure lounges, gate desks and jetways.
+- Flights: Solmera Air flies a shuttle between Solmera International and Port Aurelia's regional airport every two hours each way. Other airlines' departures fill the boards but are scenery for now: they show as fully booked and their planes leave without you.
+- Working flight boards in the hall and at every gate: times, destinations, gates and statuses (check-in, boarding, final call, gate closed, departed, cancelled) that follow the game clock.
+- Buying a ticket: the check-in agents sell a boarding pass ($140) for the next shuttle. It goes into your inventory and expires once its gate closes.
+- Security: the lane barriers only open with a valid boarding pass. Walk through an arch carrying a weapon and it beeps: two stars, guards come for you, and more stars if you keep going airside or into a jetway.
+- Boarding: the gate agent scans your pass at your gate and the door opens. Walk down the jetway, which has its own interior, and board at the aircraft door.
+- Real flights: the airliner pushes back, taxis, holds short while the runway is busy, takes off, flies to the other island, lands, taxis to its stand and lets you off. Nothing is skipped: the aircraft really travels, and other airliners use the same runways and taxiways at the same time.
+- Hijacking: reach the aircraft door with a weapon and you can board or hijack. Hijacking gives five stars at once; the plane is pushed back and then it's yours to fly. Two fighters take off from Cutter Field, join up one on each side, warn you over the radio and then shoot at your engines. A hit engine smokes, catches fire and loses thrust, and with both engines gone the airliner is very hard to control. Fly low and jink to make them miss; stay under 40 m for long enough, or last until they run out of fuel, and they give up. A hijacked airliner is yours to fly but it doesn't go into your garage.
+- Cinder Strip, a grass strip on Cinder Isle, with a few cars parked by its shack so you can drive to the rally park once you land.
+
+### Changed
+- Gravel Point Rally Park moved to Cinder Isle, north of Cutter Field. The causeway is gone, so fly there. Story texts were updated to match.
+- The world map is drawn in tiles on demand, so the larger map stays quick to open and zoom.
+
+### Fixed
+- Hold-ups: an open shop now always has someone at the till, so you can rob it with a gun or walk in with your fists. This was blocking a mission.
+- Stolen cars no longer reappear in the space they were taken from, which gave an endless supply of the same car.
+- Far-off areas no longer let cars sink or run into invisible walls: islands are real land in the map, with beaches, collision and ground height.
+- 911 calls: a witness now takes out a phone, dials and puts it to their ear before the call starts (on a bike you can see it; in a car you can't). Someone you are beating or robbing can't call until you leave them alone, and killing a caller cuts the call off.
+
 ## [0.5.5] — Phase 5.5: Rally, homes and a longer story
 
 ### Added

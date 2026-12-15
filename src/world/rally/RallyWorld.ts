@@ -17,7 +17,7 @@ export interface RallyPoints {
   desk: { x: number; z: number };
   /** Drive onto this pad and stop to open the race menu. */
   pad: { x: number; z: number; r: number };
-  /** Where you come back to after a race (paddock, facing the causeway). */
+  /** Where you come back to after a race (paddock, facing the west gate). */
   park: { x: number; z: number; yaw: number };
   /** Where you come in from the airstrip (for the map pin and the GPS). */
   shore: { x: number; z: number };
