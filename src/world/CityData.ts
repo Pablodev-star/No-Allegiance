@@ -187,7 +187,19 @@ export class CityQuery {
     }
   }
 
+  /** Extra land added at runtime (the rally island and its causeway). */
+  private landRects: { x0: number; x1: number; z0: number; z1: number }[] = [];
+
+  addLand(r: { x0: number; x1: number; z0: number; z1: number }): void {
+    this.landRects.push(r);
+  }
+
+  removeLand(): void {
+    this.landRects.length = 0;
+  }
+
   isLand(x: number, z: number): boolean {
+    for (const r of this.landRects) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true;
     if (x < -HALF || x >= HALF || z < -HALF || z >= HALF) return false;
     return this.city.land[toCell(z) * MASK_RES + toCell(x)] === 1;
   }

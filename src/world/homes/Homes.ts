@@ -381,7 +381,7 @@ export class Homes {
   private toggleFront(h: Home): void {
     if (this.homes.doorOpen(h)) {
       this.homes.setDoor(h, false);
-      this.app.audio.play('doorClose' as never, { volume: 0.7 });
+      this.app.audio.play('doorClose', { volume: 0.7 });
       return;
     }
     const layout = this.homes.open(h);

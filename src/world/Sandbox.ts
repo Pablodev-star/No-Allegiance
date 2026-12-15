@@ -41,6 +41,7 @@ import { FlightHud } from '@/ui/hud/FlightHud';
 import { TrunkScreen } from '@/ui/screens/TrunkScreen';
 import { PhoneScreen } from '@/ui/screens/PhoneScreen';
 import { Homes } from '@/world/homes/Homes';
+import { RallyPark } from '@/world/rally/RallyPark';
 import { BAG_SLOTS, canStore, confiscate, transfer, trunkSlots } from '@/data/trunk';
 import { dealerStock, vehiclePrice, vehicleStats, weaponStats } from '@/data/shopStats';
 import { weaponMesh } from '@/render/WeaponModels';
@@ -126,6 +127,7 @@ export class Sandbox {
   private lockReport = 0;
   readonly burglary: Burglary;
   readonly homes: Homes;
+  readonly rally: RallyPark;
   readonly robbery: Robbery;
   private bustT = 0;
   /** Seconds the player has been out of trouble driving calmly. */
@@ -292,6 +294,13 @@ export class Sandbox {
       seat: (v) => this.drive.seat(v),
       openGarage: (home) => app.screens.push(new PhoneScreen('garage', home), 'none'),
       openHomesApp: () => app.screens.push(new PhoneScreen('homes'), 'none'),
+    }, this.group);
+    this.rally = new RallyPark(app, session, {
+      pos: this.pos,
+      car: () => (this.drive.inVehicle ? this.drive.car : null),
+      wanted: () => this.wanted.stars,
+      busy: () => !!this.missions?.active,
+      frozen: () => this.dialogueOpen || app.screens.top?.pausesGame === true,
     }, this.group);
     this.air = new AirSystem(app, {
       pos: this.pos,
@@ -679,6 +688,7 @@ export class Sandbox {
     this.interiors.update(dt, app.world.minutes);
     this.burglary.update(dt);
     this.homes.update(dt);
+    this.rally.update(dt);
     this.robbery.update(dt);
     // Follow the walking surface (piers and docks stand above the ground).
     const car = this.drive.car;
@@ -990,7 +1000,7 @@ export class Sandbox {
     let best: Interactable | null = null;
     let bestD = Infinity;
     if (!this.dialogueOpen && !this.drive.inVehicle && !this.air.flying && this.downTimer <= 0 && this.bustT <= 0 && !this.lock.active && !this.freeze) {
-      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables(), ...this.homes.interactables(), ...this.missions.interactables()]) {
+      for (const it of [...this.interactables, ...this.drive.interactables(), ...this.bus.interactables(), ...this.taxi.interactables(), ...this.air.interactables(), ...this.garage.interactables(), ...this.shopInteractables(), ...this.burglary.interactables(), ...this.homes.interactables(), ...this.rally.interactables(), ...this.missions.interactables()]) {
         if (!it.enabled()) continue;
         const d = Math.hypot(it.position.x - this.pos.x, it.position.z - this.pos.z);
         if (d < it.radius && d < bestD) {
@@ -1408,6 +1418,7 @@ export class Sandbox {
     this.interiors.dispose();
     this.burglary.dispose();
     this.homes.dispose();
+    this.rally.dispose();
     this.lock.destroy();
     this.wheel.destroy();
     const pop = this.app.world.population;

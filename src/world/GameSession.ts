@@ -83,6 +83,35 @@ export interface SessionData {
   businesses: Record<string, number>;
   /** Homes you own (structure indexes). */
   homes: number[];
+  /** Rally park records. */
+  rally: RallyRecords;
+}
+
+export interface RallyRecords {
+  /** Best single lap (seconds) and the car it was set in. */
+  bestLap: number | null;
+  bestLapCar: string;
+  /** Best total time by number of laps. */
+  bestRace: Record<string, number>;
+  /** Best sector splits of the best lap (for the live delta). */
+  splits: number[];
+  races: number;
+  wins: number;
+}
+
+export const emptyRally = (): RallyRecords => ({ bestLap: null, bestLapCar: '', bestRace: {}, splits: [], races: 0, wins: 0 });
+
+function parseRally(raw: unknown): RallyRecords {
+  const r = (raw ?? {}) as Partial<RallyRecords>;
+  const pos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  return {
+    bestLap: pos(r.bestLap) ? r.bestLap : null,
+    bestLapCar: typeof r.bestLapCar === 'string' ? r.bestLapCar.slice(0, 32) : '',
+    bestRace: r.bestRace && typeof r.bestRace === 'object' ? Object.fromEntries(Object.entries(r.bestRace).filter(([k, v]) => /^[1-9]$/.test(k) && pos(v))) : {},
+    splits: Array.isArray(r.splits) && r.splits.every(pos) ? r.splits.slice(0, 12) : [],
+    races: Number.isInteger(r.races) && (r.races as number) >= 0 ? (r.races as number) : 0,
+    wins: Number.isInteger(r.wins) && (r.wins as number) >= 0 ? (r.wins as number) : 0,
+  };
 }
 
 export interface SessionEvents {
@@ -143,6 +172,7 @@ export class GameSession {
       respect: 0,
       businesses: {},
       homes: [],
+      rally: emptyRally(),
     });
   }
 
@@ -173,6 +203,7 @@ export class GameSession {
       },
       respect: Math.max(0, num(r.respect, 0)),
       stash: Array.isArray(r.stash) ? r.stash.filter((s) => s && ITEMS[s.id] && s.qty > 0).map((s) => ({ id: s.id, qty: Math.floor(s.qty) })) : undefined,
+      rally: parseRally(r.rally),
       homes: Array.isArray(r.homes) ? [...new Set(r.homes.filter((n: unknown) => Number.isInteger(n) && (n as number) >= 0))].slice(0, 32) as number[] : [],
       businesses: r.businesses && typeof r.businesses === 'object' ? Object.fromEntries(Object.entries(r.businesses).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : {},
       tutorialsDone: Array.isArray(r.tutorialsDone) ? r.tutorialsDone.filter((x) => typeof x === 'string') : [],
