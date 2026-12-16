@@ -1127,6 +1127,44 @@ export class Population {
     return a;
   }
 
+  /**
+   * A round reached the person at the wheel. Returns whether they died (the car
+   * then drives on by itself until it crashes) and who they were.
+   */
+  shootDriver(v: Vehicle, dmg: number, _from: { x: number; z: number }, by: Attacker): { killed: boolean; actor: Actor | null } | null {
+    if (v.driverDead) return null;
+    let a: Actor | null = null;
+    for (const x of this.actors.values()) if (x.car === v && x.driver) a = x;
+    let killed: boolean;
+    if (a) {
+      a.hp -= dmg;
+      killed = a.hp <= 0;
+    } else {
+      v.driverHp -= dmg;
+      killed = v.driverHp <= 0;
+    }
+    if (!killed) {
+      v.controls.throttle = 1;
+      return { killed: false, actor: a };
+    }
+    v.driverDead = true;
+    this.vehicles.drivers.delete(v);
+    v.horn = false;
+    if (a) {
+      a.driver = null;
+      a.car = null;
+      a.model.root.visible = true;
+      a.pos.set(v.body.x, v.body.y, v.body.z);
+      a.vx = v.body.vx * 0.5;
+      a.vz = v.body.vz * 0.5;
+      this.kill(a);
+      this.hooks.hurt?.(a, by, true);
+    }
+    // The nearby street reacts to the shooting.
+    this.alarm(v.body.x, v.body.z, 30, true, a ?? undefined);
+    return { killed: true, actor: a };
+  }
+
   // ----------------------------------------------------------- cars
 
   /** Jump clear of a car about to hit them, to whichever side is nearer. */

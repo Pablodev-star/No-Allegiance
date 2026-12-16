@@ -8,6 +8,7 @@ import { VEHICLE_BY_ID, vehicleName, vehicleTier, type VehicleSpec } from './veh
 import type { CrimeKind } from './crime/Wanted';
 import type { VehicleSystem } from './vehicles/VehicleSystem';
 import type { HitResult } from './vehicles/Vehicle';
+import { hasGlass, type WindowId } from './vehicles/damage';
 import { clamp } from '@/core/math';
 import { trunkSlots } from '@/data/trunk';
 
@@ -31,6 +32,10 @@ export interface DriverHost {
   act(kind: 'grab'): void;
   /** Opens the trunk screen for this car; `done` when it closes. */
   openTrunk(v: Vehicle, done: () => void): void;
+  /** Where the cursor points on the ground (for leaning out to shoot). */
+  aimAt?(): { x: number; z: number } | null;
+  /** Weapon in hand is a one-handed gun (usable from a window). */
+  canDriveby?(): boolean;
 }
 
 /** Most a car can be moving and still be carjacked (m/s). */
@@ -162,6 +167,17 @@ export class PlayerVehicle {
   /** The bike the player is on, getting on or getting off. */
   get bike(): Vehicle | null {
     return this.phase !== 'foot' && this.car?.spec.cls === 'moto' ? this.car : null;
+  }
+
+  /** Drive-by mode: the player leans out of the window and can shoot while driving. */
+  drivebyOn = false;
+  /** Which side the player leans out of (+1 left, −1 right). */
+  drivebySide: 1 | -1 = 1;
+  private leanK = 0;
+
+  /** The car the player shoots from, in drive-by mode. */
+  get drivebyCar(): Vehicle | null {
+    return this.drivebyOn && this.phase === 'drive' ? this.car : null;
   }
 
   get driving(): boolean {
@@ -377,6 +393,7 @@ export class PlayerVehicle {
       return;
     }
     this.phase = 'exit';
+    this.drivebyOn = false;
     this.t = 0;
     this.door = v.spec.doors.findIndex((d) => d.side > 0);
     if (this.door < 0) this.door = 0;
@@ -670,9 +687,47 @@ export class PlayerVehicle {
       this.hintTimer = 6;
       this.app.notify.toast({ kind: 'error', title: 'Your car is on fire!', body: 'Get out before it blows.', icon: 'car' });
     }
-    this.host.pos.set(v.body.x, 0, v.body.z);
-    this.host.heading = v.body.yaw;
+    this.updateDriveby(dt, v, blocked);
     this.session.data.stats.driven += v.speed * dt;
+  }
+
+  /** Toggle and pose for the lean-out-of-the-window shooting mode. */
+  private updateDriveby(dt: number, v: Vehicle, blocked: boolean): void {
+    const can = v.spec.cls !== 'moto' && v.spec.cls !== 'bus' && !v.isTrailer && v.condition === 'ok' && hasGlass(v.spec);
+    if (!blocked && this.app.input.pressed('driveby')) {
+      if (this.drivebyOn) this.drivebyOn = false;
+      else if (can) {
+        if (this.host.canDriveby && !this.host.canDriveby()) {
+          this.app.notify.toast({ kind: 'info', title: 'Drive-by', body: 'Only one-handed guns (pistol, revolver, SMG) work from a window.', silent: true, duration: 2.5 });
+        } else {
+          this.drivebyOn = true;
+          this.app.audio.play('doorOpen', { volume: 0.4 });
+        }
+      }
+    }
+    if (!can) this.drivebyOn = false;
+    const b = v.body;
+    if (!this.drivebyOn) {
+      this.leanK = Math.max(0, this.leanK - dt * 5);
+      if (this.leanK <= 0) this.host.setVisible(false);
+      this.host.pos.set(b.x, 0, b.z);
+      this.host.heading = b.yaw;
+      return;
+    }
+    const aim = this.host.aimAt?.() ?? null;
+    if (aim) {
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      const lx = (aim.x - b.x) * c - (aim.z - b.z) * s;
+      this.drivebySide = lx >= 0 ? 1 : -1;
+    }
+    this.leanK = Math.min(1, this.leanK + dt * 5);
+    // The torso sits in the window frame, on the side the cursor is on.
+    const seatZ = Math.max(-b.hd * 0.3, v.spec.body.zA - 0.7);
+    local(v, this.drivebySide * (b.hw - 0.12) * this.leanK, seatZ, this.host.pos);
+    this.host.pos.y = b.y - 0.55;
+    this.host.setVisible(true);
+    this.host.heading = aim ? Math.atan2(aim.x - this.host.pos.x, aim.z - this.host.pos.z) : b.yaw + (this.drivebySide > 0 ? Math.PI / 2 : -Math.PI / 2);
   }
 
   /** Straight into the driver's seat (a mission restarting with you at the wheel). */
@@ -815,6 +870,10 @@ export class PlayerVehicle {
       const v = new Vehicle(spec, sv.paint, sv.x, sv.z, sv.yaw, 0);
       v.fuel = sv.fuel * spec.fuel.cap;
       v.health = sv.health;
+      if (sv.flat && sv.flat.length === v.damage.flat.length) v.damage.flat = [...sv.flat];
+      for (const id of sv.windows ?? []) v.damage.windows[id as WindowId] = true;
+      v.refreshHandling();
+      v.view?.applyDamage(v.damage.flat, v.damage.windows);
       v.playerOwned = true;
       v.titled = sv.titled === true;
       v.uid = sv.uid || newUid();
@@ -850,6 +909,8 @@ export class PlayerVehicle {
         yaw: v.body.yaw,
         fuel: v.fuelFraction,
         health: v.health,
+        flat: v.damage.flat.some(Boolean) ? [...v.damage.flat] : undefined,
+        windows: Object.keys(v.damage.windows).filter((k) => v.damage.windows[k as WindowId]),
         condition: v.condition,
         driving: v === this.car && this.phase === 'drive',
         uid: v.uid || (v.uid = newUid()),

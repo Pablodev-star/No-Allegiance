@@ -18,6 +18,7 @@ export const GAME_ACTIONS = [
   'engine',
   'headlights',
   'siren',
+  'driveby',
   'cameraLeft',
   'cameraRight',
   'zoomIn',
@@ -62,6 +63,7 @@ export const DEFAULT_BINDINGS: Record<GameAction, Binding> = {
   engine: ['KeyX', null],
   headlights: ['KeyL', null],
   siren: ['KeyG', null],
+  driveby: ['KeyB', null],
   cameraLeft: ['KeyQ', null],
   cameraRight: ['KeyR', null],
   zoomIn: ['WheelUp', 'Equal'],
@@ -90,6 +92,7 @@ export const ACTION_LABELS: Record<GameAction, string> = {
   engine: 'Engine On / Off',
   headlights: 'Headlights',
   siren: 'Siren / Hazards',
+  driveby: 'Drive-by (lean out and shoot)',
   cameraLeft: 'Rotate Camera Left',
   cameraRight: 'Rotate Camera Right',
   zoomIn: 'Zoom In',
@@ -105,7 +108,7 @@ export const ACTION_LABELS: Record<GameAction, string> = {
 export const ACTION_GROUPS: { title: string; actions: GameAction[] }[] = [
   { title: 'On Foot', actions: ['moveUp', 'moveDown', 'moveLeft', 'moveRight', 'sprint', 'walk', 'interact'] },
   { title: 'Combat', actions: ['attack', 'weaponWheel', 'reload'] },
-  { title: 'Vehicle', actions: ['handbrake', 'horn', 'engine', 'headlights', 'siren'] },
+  { title: 'Vehicle', actions: ['handbrake', 'horn', 'engine', 'headlights', 'siren', 'driveby'] },
   { title: 'Camera', actions: ['cameraLeft', 'cameraRight', 'zoomIn', 'zoomOut'] },
   { title: 'Menus', actions: ['pause', 'map', 'inventory', 'phone', 'journal', 'skip'] },
 ];

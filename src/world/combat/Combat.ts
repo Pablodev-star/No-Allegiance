@@ -9,6 +9,9 @@ import type { Actor } from '@/world/people/Population';
 import type { Vehicle } from '@/world/vehicles/Vehicle';
 import type { CrimeKind } from '@/world/crime/Wanted';
 import { clamp } from '@/core/math';
+import type { AirSystem, Craft } from '@/world/air/AirSystem';
+import { engineSlots } from '@/world/air/AirSystem';
+import { hitZone, randomZone, rayBox, type Zone } from '@/world/vehicles/damage';
 
 export interface CombatHost {
   readonly pos: THREE.Vector3;
@@ -16,6 +19,12 @@ export interface CombatHost {
   readonly model: CharacterModel;
   /** Can the player attack right now (on foot, not in a menu or cutscene). */
   canAct(): boolean;
+  /** The car the player is leaning out of (drive-by mode), if any. */
+  driveby?(): Vehicle | null;
+  /** The car the player is driving, if any (police shoot at it). */
+  playerCar?(): Vehicle | null;
+  /** Aircraft in the world (so the player can shoot them). */
+  air?: AirSystem;
   crime(kind: CrimeKind, x: number, z: number, victim?: Actor): void;
   hurtPlayer(n: number, cause: string): void;
   shake(k: number): void;
@@ -123,7 +132,8 @@ export class Combat {
     this.cd -= dt;
     this.emptyWarn -= dt;
     this.updateAim();
-    const act = this.host.canAct();
+    const own = this.host.driveby?.() ?? null;
+    const act = this.host.canAct() || (own !== null && this.oneHanded && !this.app.screens.top?.pausesGame);
     // Reload.
     if (this.reloadT > 0) {
       this.reloadT -= dt;
@@ -158,6 +168,17 @@ export class Combat {
         p.fn();
       }
     }
+  }
+
+  /** Where the cursor points on the ground. */
+  get cursor(): { x: number; z: number } {
+    return this.aimPoint;
+  }
+
+  /** Is the weapon in hand a one-handed gun (usable from a car window)? */
+  get oneHanded(): boolean {
+    const w = this.weapon;
+    return w.kind === 'gun' && !w.twoHanded;
   }
 
   /** Cursor on the ground (or straight ahead with a gamepad). */
@@ -268,12 +289,89 @@ export class Combat {
     app.audio.play(snd, { volume: 0.9, pitch: 0.95 + Math.random() * 0.1 });
     this.host.shake(w.id === 'sniper' || w.id === 'shotgun' ? 0.35 : 0.12);
     this.muzzleFlash(muzzle);
-    const target = this.assistTarget(w, pos, yaw);
+    const air = this.aircraftTarget(w, pos);
+    const target = air ? null : this.assistTarget(w, pos, yaw);
     const pellets = w.pellets ?? 1;
-    for (let i = 0; i < pellets; i++) this.shot(w, muzzle, yaw, target, true);
+    if (air) this.shootAircraft(w, muzzle, air, pellets);
+    else for (let i = 0; i < pellets; i++) this.shot(w, muzzle, yaw, target, true);
     this.host.crime('shots', pos.x, pos.z);
     app.world.population.alarm(pos.x, pos.z, w.noise * 0.6, true);
     if ((s.data.clips[w.id] ?? 0) <= 0 && this.count(w.ammo!) > 0) this.pendingHits.push({ t: w.rate + 0.1, fn: () => this.startReload() });
+  }
+
+  /**
+   * Aim-up: the cursor is on top of an aircraft in the picture, so the bullet
+   * flies up to it instead of along the ground. The part nearest the cursor
+   * (rotor, tail, an engine, the body) is the one that gets hit.
+   */
+  private aircraftTarget(w: WeaponDef, pos: THREE.Vector3): { c: Craft; zone: Parameters<AirSystem['hitCraft']>[1]; at: THREE.Vector3 } | null {
+    const air = this.host.air;
+    if (!air) return null;
+    const app = this.app;
+    const m = app.input.mouse;
+    const kb = app.input.device === 'keyboard';
+    const cw = app.renderer.cssWidth;
+    const ch = app.renderer.cssHeight;
+    let best: { c: Craft; zone: Parameters<AirSystem['hitCraft']>[1]; at: THREE.Vector3 } | null = null;
+    let bs = Infinity;
+    const sp = { x: 0, y: 0, visible: false };
+    const sp2 = { x: 0, y: 0, visible: false };
+    for (const c of air.crafts) {
+      if (c.wreckT >= 0 || c.driven || c === air.mine) continue;
+      const s = c.st;
+      const dist = Math.hypot(s.x - pos.x, s.z - pos.z);
+      if (dist > w.range * 1.5 || (s.ground && dist > w.range)) continue;
+      const cy = Math.cos(s.yaw);
+      const sy = Math.sin(s.yaw);
+      const h = c.spec.height;
+      const world = (lx: number, ly: number, lz: number) => new THREE.Vector3(s.x + lx * cy + lz * sy, s.y + ly, s.z - lx * sy + lz * cy);
+      const cands: { zone: Parameters<AirSystem['hitCraft']>[1]; p: THREE.Vector3; r: number }[] = [{ zone: { kind: 'body' }, p: world(0, h * 0.45, 0), r: Math.max(1.4, c.spec.length * 0.2) }];
+      if (c.spec.vtol) {
+        cands.push({ zone: { kind: 'rotor' }, p: world(0, h * 0.97, 0), r: Math.max(1.4, c.spec.span * 0.3) });
+        cands.push({ zone: { kind: 'tail' }, p: world(0, h * 0.6, -c.spec.length * 0.42), r: 1.1 });
+      } else engineSlots(c).forEach((e, i) => cands.push({ zone: { kind: 'engine', i }, p: world(e.x, e.y, e.z), r: Math.max(1, (e as { r?: number }).r ?? 0.8) * 1.4 }));
+      for (const cd of cands) {
+        let score: number;
+        if (kb) {
+          app.rig.worldToScreen(cd.p, cw, ch, sp);
+          app.rig.worldToScreen(cd.p.clone().add(new THREE.Vector3(cd.r, 0, 0)), cw, ch, sp2);
+          const px = Math.max(16, Math.hypot(sp2.x - sp.x, sp2.y - sp.y)) + 10;
+          const d = Math.hypot(m.x - sp.x, m.y - sp.y);
+          if (d > px) continue;
+          score = d / px;
+        } else {
+          // Pad: whatever is within the aim cone horizontally.
+          const a = Math.atan2(cd.p.x - pos.x, cd.p.z - pos.z) - this.host.heading;
+          const off = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+          if (off > 0.22) continue;
+          score = off + dist * 0.002;
+        }
+        if (score < bs) {
+          bs = score;
+          best = { c, zone: cd.zone, at: cd.p };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** Bullets flying up to an aircraft: they hit the chosen part most of the time. */
+  private shootAircraft(w: WeaponDef, from: THREE.Vector3, t: { c: Craft; zone: Parameters<AirSystem['hitCraft']>[1]; at: THREE.Vector3 }, pellets: number): void {
+    const air = this.host.air!;
+    const fx = this.app.world.vehicles.fx;
+    const d = Math.hypot(t.at.x - from.x, t.at.z - from.z);
+    const chance = clamp(0.9 - d / (w.range * 2), 0.35, 0.9) * (pellets > 1 ? 0.55 : 1);
+    let downed = false;
+    for (let i = 0; i < pellets; i++) {
+      const hit = Math.random() < chance;
+      const j = hit ? 0.2 : 3 + Math.random() * 3;
+      const at = new THREE.Vector3(t.at.x + (Math.random() - 0.5) * j, t.at.y + (Math.random() - 0.5) * j, t.at.z + (Math.random() - 0.5) * j);
+      this.tracer(from, at);
+      if (!hit) continue;
+      downed = air.hitCraft(t.c, t.zone, w.damage * (w.damage >= 100 ? 1 : 0.9)) || downed;
+      fx.burst('spark', at.x, at.y, at.z, 3, 2, 1);
+    }
+    if (t.c.role === 'police') this.host.crime(downed ? 'killCop' : 'assaultCop', t.c.st.x, t.c.st.z);
   }
 
   private muzzle(yaw: number, w: WeaponDef): THREE.Vector3 {
@@ -305,7 +403,8 @@ export class Combat {
       }
     };
     for (const a of app.world.population.people()) consider(a.pos.x, a.pos.z, 0.3, a, 0);
-    for (const v of app.world.vehicles.near(pos.x, pos.z, w.range)) if (v.condition !== 'exploded' && !v.isTrailer) consider(v.body.x, v.body.z, v.body.hw, v, 1.5);
+    const own = this.host.driveby?.() ?? null;
+    for (const v of app.world.vehicles.near(pos.x, pos.z, w.range)) if (v.condition !== 'exploded' && !v.isTrailer && v !== own) consider(v.body.x, v.body.z, v.body.hw, v, 1.5);
     return best;
   }
 
@@ -321,7 +420,23 @@ export class Combat {
     let tz = 0;
     let ty = from.y;
     let hit = false;
-    if (playerTarget) {
+    const pcar = playerTarget ? this.host.playerCar?.() ?? null : null;
+    if (playerTarget && pcar) {
+      const b = pcar.body;
+      const d = Math.hypot(b.x - from.x, b.z - from.z);
+      const chance = clamp(0.62 - d / (w.range * 1.5), 0.08, 0.6) * (w.pellets ? 0.5 : 1);
+      tx = b.x;
+      tz = b.z;
+      ty = b.y + 0.9;
+      if (Math.random() < chance && app.world.population.canSee(from.x, from.z, b.x, b.z)) {
+        hit = true;
+        this.hitVehicle(pcar, w, 1, from, false, tx, ty, tz);
+      } else {
+        dir = Math.atan2(tx - from.x, tz - from.z) + (Math.random() - 0.5) * 0.3;
+        tx = from.x + Math.sin(dir) * w.range;
+        tz = from.z + Math.cos(dir) * w.range;
+      }
+    } else if (playerTarget) {
       const p = this.host.pos;
       const d = Math.hypot(p.x - from.x, p.z - from.z);
       // NPC marksmanship: honest, but they do hit sometimes.
@@ -353,7 +468,7 @@ export class Combat {
           const a = target as Actor;
           if (byPlayer) this.hitActor(a, w.damage * fall, from, w.id === 'shotgun' ? 1.5 : w.id === 'sniper' ? 3 : 0.9);
           else app.world.population.hitPerson(a, w.damage * fall * 0.7, from, 'police', 0.8);
-        } else this.hitVehicle(target as Vehicle, w.damage * fall, tx, ty, tz);
+        } else this.hitVehicle(target as Vehicle, w, fall, from, byPlayer, tx, ty, tz);
       }
     }
     if (!hit && !playerTarget) {
@@ -382,22 +497,86 @@ export class Combat {
     this.tracer(from, new THREE.Vector3(tx, ty, tz));
   }
 
-  private hitVehicle(v: Vehicle, dmg: number, x: number, y: number, z: number): void {
+  /** Cursor ray through the screen, in a vehicle's frame (null with a gamepad). */
+  private cursorRayLocal(v: Vehicle): { o: [number, number, number]; d: [number, number, number] } | null {
     const app = this.app;
+    if (app.input.device !== 'keyboard') return null;
+    const m = app.input.mouse;
     const b = v.body;
-    const dx = x - b.x;
-    const dz = z - b.z;
+    const hi = app.rig.screenToGround(m.x, m.y, app.renderer.cssWidth, app.renderer.cssHeight, b.y + 4, new THREE.Vector3());
+    const lo = app.rig.screenToGround(m.x, m.y, app.renderer.cssWidth, app.renderer.cssHeight, b.y, new THREE.Vector3());
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
-    const lx = dx * c - dz * s;
-    const lz = dx * s + dz * c;
-    const d = Math.hypot(lx, lz) || 1;
-    const res = v.hit({ normal: 2.4 + dmg / 5, tangent: 0, lx, lz, nlx: -lx / d, nlz: -lz / d }, app.world.minutes);
-    app.world.vehicles.fx.burst('spark', x, y, z, 5, 3, 1.5);
-    app.audio.play('ricochet', { volume: 0.35, pitch: 1.4 });
-    if (res.outcome === 'exploded') app.world.vehicles.explode(v);
+    const loc = (p: THREE.Vector3): [number, number, number] => [(p.x - b.x) * c - (p.z - b.z) * s, p.y - b.y, (p.x - b.x) * s + (p.z - b.z) * c];
+    const o = loc(hi);
+    const e = loc(lo);
+    return { o, d: [e[0] - o[0], e[1] - o[1], e[2] - o[2]] };
+  }
+
+  /** Which part of the vehicle a bullet from `from` reaches (cursor ray for the player). */
+  private vehicleZone(v: Vehicle, from: { x: number; z: number; y?: number }, byPlayer: boolean): Zone {
+    const b = v.body;
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const top = v.spec.body.roofY + 0.1;
+    if (byPlayer) {
+      const ray = this.cursorRayLocal(v);
+      const hit = ray ? rayBox(ray.o[0], ray.o[1], ray.o[2], ray.d[0], ray.d[1], ray.d[2], b.hw, b.hd, top) : null;
+      if (hit) return hitZone(v.spec, b.wheels, hit.lx, hit.ly, hit.lz, hit);
+    }
+    // No cursor: a bullet from where the shooter stands, at a random height.
+    const ox = (from.x - b.x) * c - (from.z - b.z) * s;
+    const oz = (from.x - b.x) * s + (from.z - b.z) * c;
+    const oy = Math.random() * top;
+    const jx = (Math.random() - 0.5) * b.hw * 1.4;
+    const jz = (Math.random() - 0.5) * b.hd * 1.2;
+    const hit = rayBox(ox, oy, oz, jx - ox, 0, jz - oz, b.hw, b.hd, top);
+    if (hit) return hitZone(v.spec, b.wheels, hit.lx, hit.ly, hit.lz, hit);
+    return randomZone(v.spec, b.wheels.length);
+  }
+
+  private hitVehicle(v: Vehicle, w: WeaponDef, fall: number, from: { x: number; z: number }, byPlayer: boolean, x: number, y: number, z: number): void {
+    const app = this.app;
+    const sys = app.world.vehicles;
+    const b = v.body;
+    const dmg = w.damage * fall;
+    const zone = this.vehicleZone(v, from, byPlayer);
+    const res = v.shoot(zone, dmg, app.world.minutes, w.damage >= 100);
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const wpos = (lx: number, ly: number, lz: number): [number, number, number] => [b.x + lx * c + lz * s, b.y + ly, b.z - lx * s + lz * c];
+    if (res.tire !== undefined && res.tire >= 0) {
+      const wh = b.wheels[res.tire];
+      const [px, py, pz] = wpos(wh.x, wh.r * 0.8, wh.z);
+      sys.fx.burst('steam', px, py, pz, 8, 2.5, 1);
+      sys.fx.burst('spark', px, py, pz, 4, 3, 1);
+      app.audio.play('tirePop', { volume: 0.7 });
+      v.view?.setFlat(res.tire, true);
+    } else if (res.window) {
+      const [px, py, pz] = wpos(res.window === 'fl' || res.window === 'rl' ? b.hw : res.window === 'fr' || res.window === 'rr' ? -b.hw : 0, v.spec.body.beltY + 0.25, res.window === 'wind' ? v.spec.body.zA - 0.2 : res.window === 'rear' ? v.spec.body.zC : res.window === 'fl' || res.window === 'fr' ? v.spec.body.zA - 0.7 : v.spec.body.zC + 0.4);
+      sys.fx.burst('debris', px, py, pz, 14, 4, 3, 0.35);
+      sys.fx.burst('spark', px, py, pz, 6, 3, 2);
+      app.audio.play('glass', { volume: 0.8, pitch: 0.9 + Math.random() * 0.25 });
+      v.view?.breakWindow(res.window);
+    } else {
+      sys.fx.burst('spark', x, y, z, 5, 3, 1.5);
+      app.audio.play('ricochet', { volume: 0.35, pitch: 1.4 });
+    }
+    if (res.hit?.outcome === 'exploded') sys.explode(v);
+    // Round through broken glass reaches whoever is behind it.
+    if (res.driverHit) {
+      if (v.occupant === 'player') {
+        this.host.hurtPlayer(dmg * (0.4 + Math.random() * 0.3), 'shot');
+      } else if (v.occupant === 'ai' && byPlayer) {
+        const r = app.world.population.shootDriver(v, dmg, from, 'player');
+        if (r) {
+          const cop = v.spec.siren === 'police';
+          this.host.crime(r.killed ? (cop ? 'killCop' : 'kill') : cop ? 'assaultCop' : 'assault', b.x, b.z, r.actor ?? undefined);
+        }
+      } else if (v.occupant === 'ai') app.world.population.shootDriver(v, dmg, from, 'police');
+    }
     // People inside get out of there.
-    if (v.occupant === 'ai' && Math.random() < 0.4) v.controls.throttle = 1;
+    if (v.occupant === 'ai' && !v.driverDead && Math.random() < 0.4) v.controls.throttle = 1;
   }
 
   // ----------------------------------------------------------- reloading
@@ -508,23 +687,61 @@ export class Combat {
     }
   }
 
+  /**
+   * The show of a big explosion: layered fireball, a ground shockwave, a smoke
+   * column, flying embers, sound and the eye's reaction (glare, adaptation).
+   * `scale` is about 1 for a car, 0.4 for a grenade, 2+ for a plane or tanker.
+   */
+  spectacle(x: number, y: number, z: number, scale: number): void {
+    const app = this.app;
+    const fx = app.world.vehicles.fx;
+    const k = clamp(scale, 0.3, 3.5);
+    fx.emit('flash', x, y + 1.2, z, 0, 0, 0, 2.4 * k);
+    fx.burst('fire', x, y + 0.6, z, Math.round(70 * k), 9 * k, 5, 2 * k);
+    fx.burst('fire', x, y + 1.6, z, Math.round(36 * k), 4 * k, 9, 1.8 * k);
+    fx.burst('spark', x, y + 1, z, Math.round(60 * k), 18 * k, 10);
+    fx.burst('debris', x, y + 0.8, z, Math.round(34 * k), 13 * k, 12);
+    // Shockwave: a fast ring of dust racing outwards along the ground.
+    const ring = Math.round(26 + 14 * k);
+    for (let i = 0; i < ring; i++) {
+      const a = (i / ring) * Math.PI * 2;
+      fx.emit('dust', x, y + 0.25, z, Math.cos(a) * 14 * k, 0.4, Math.sin(a) * 14 * k, 1.8 * k);
+    }
+    // Secondary bursts: the fire keeps boiling and the smoke column climbs.
+    for (let i = 1; i <= 5; i++) {
+      this.pendingHits.push({
+        t: i * 0.14,
+        fn: () => {
+          fx.burst('fire', x, y + 1 + i * 0.8 * k, z, Math.round(18 * k), 3.2 * k, 6, 1.5 * k);
+          fx.burst('darkSmoke', x, y + 1.5 + i * 1.3 * k, z, Math.round(10 * k), 2.2 * k, 4, 2.2 * k);
+        },
+      });
+    }
+    this.pendingHits.push({ t: 0.5, fn: () => fx.burst('darkSmoke', x, y + 3 * k, z, Math.round(30 * k), 3 * k, 6, 3 * k) });
+    const cam = app.rig.target;
+    const d = Math.hypot(cam.x - x, cam.z - z);
+    app.audio.play(k >= 1.4 ? 'bigExplosion' : 'explosion', { volume: clamp(1.25 - d / (110 * k), 0.15, 1), pitch: k >= 1.4 ? 1 : 0.9 + 0.2 / k });
+    this.host.shake(clamp((1.1 + 0.5 * k) - d / (36 * k), 0, 1.6));
+    // Light: a hot flash that lingers.
+    this.flash.color.setHex(0xffb060);
+    this.flash.position.set(x, y + 3, z);
+    this.flash.intensity = 260 * k;
+    this.flash.distance = 30 * k;
+    this.flashT = 0.45;
+    // The eye: glare, adaptation and the afterimage, stronger the closer it is.
+    const sp = app.rig.worldToScreen(new THREE.Vector3(x, y + 1, z), app.renderer.cssWidth, app.renderer.cssHeight);
+    const near = clamp(1.15 - d / (38 * k), 0, 1);
+    if (near > 0.05) app.renderer.blast(clamp(near * (0.5 + 0.45 * k), 0, 1.5), sp.x / app.renderer.cssWidth, 1 - sp.y / app.renderer.cssHeight);
+  }
+
   /** A blast: people, cars, props and the player all take it. */
   explode(x: number, y: number, z: number, damage: number, radius: number, byPlayer: boolean): void {
     const app = this.app;
     const fx = app.world.vehicles.fx;
     const k = radius / 8;
-    fx.emit('flash', x, y + 1, z, 0, 0, 0, 1.3 * k);
-    fx.burst('fire', x, y + 0.6, z, Math.round(30 * k), 6 * k, 3, 1.5 * k);
-    fx.burst('darkSmoke', x, y + 1, z, Math.round(16 * k), 3 * k, 2, 1.8 * k);
-    fx.burst('debris', x, y + 0.6, z, Math.round(20 * k), 8 * k, 7);
-    fx.burst('dust', x, y + 0.2, z, Math.round(14 * k), 6 * k, 1, 1.5);
+    void fx;
     const pd = Math.hypot(this.host.pos.x - x, this.host.pos.z - z);
-    app.audio.play('explosion', { volume: clamp(1.2 - pd / 140, 0.15, 1) });
-    this.host.shake(clamp(1.4 - pd / 40, 0, 1));
-    this.flash.position.set(x, y + 2, z);
-    this.flash.intensity = 120 * k;
-    this.flash.distance = radius * 4;
-    this.flashT = 0.25;
+    this.spectacle(x, y, z, 0.35 + k * 0.8);
     const pop = app.world.population;
     let killed = 0;
     let hurt = 0;
@@ -565,6 +782,7 @@ export class Combat {
 
   private muzzleFlash(p: THREE.Vector3): void {
     this.app.world.vehicles.fx.emit('flash', p.x, p.y, p.z, 0, 0, 0, 0.35);
+    this.flash.color.setHex(0xffc870);
     this.flash.position.copy(p);
     this.flash.intensity = 18;
     this.flash.distance = 9;

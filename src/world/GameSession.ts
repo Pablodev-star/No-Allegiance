@@ -41,6 +41,9 @@ export interface SavedVehicle {
   tune?: Tune;
   /** Officially yours (bought, or kept in your garage): never lost, never cleared. */
   titled?: boolean;
+  /** Shot-out tyres and windows. */
+  flat?: boolean[];
+  windows?: string[];
 }
 
 export interface SessionData {

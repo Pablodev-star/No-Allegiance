@@ -4,6 +4,7 @@ import { modelWheels } from './wheels';
 import type { VehicleView } from '@/render/vehicles/VehicleView';
 import type { ItemStack } from '@/data/items';
 import { applyTune, stockOf, type Tune } from '@/data/tuning';
+import { handlingOf, newDamage, veerSide, hasWindow, type DamageState, type WindowId, type Zone } from './damage';
 
 /** Lifecycle of a damaged vehicle. */
 export type Condition = 'ok' | 'wrecked' | 'burning' | 'exploded' | 'sunk';
@@ -18,6 +19,17 @@ export interface HitResult {
   severity: number;
   /** The hit finished the vehicle off and this is what happened to it. */
   outcome: Condition | null;
+}
+
+/** What a bullet did to a vehicle (for sound, particles and the people inside). */
+export interface ShotResult {
+  zone: Zone['kind'];
+  /** Wheel that went flat, or window that shattered. */
+  tire?: number;
+  window?: WindowId;
+  /** The round got through a broken window to the seat behind it. */
+  driverHit?: boolean;
+  hit: HitResult | null;
 }
 
 export const HEALTH_MAX = 100;
@@ -98,6 +110,11 @@ export class Vehicle {
   lowFuelWarned = false;
   /** Seconds the vehicle has been nearly stopped while trying to move (AI recovery). */
   stuck = 0;
+  /** Shot-out tyres and windows. */
+  damage: DamageState;
+  /** The driver's health, and whether they are dead at the wheel (the car coasts on). */
+  driverHp = 100;
+  driverDead = false;
 
   constructor(
     public spec: VehicleSpec,
@@ -109,6 +126,84 @@ export class Vehicle {
   ) {
     this.body = makeBody(spec, x, z, yaw, modelWheels(spec));
     this.fuel = spec.fuel.cap * fuelFraction;
+    this.damage = newDamage(this.body.wheels.length);
+  }
+
+  /** Recomputes the handling penalty after a tyre or window changed. */
+  refreshHandling(): void {
+    const d = this.damage;
+    const any = d.flat.some(Boolean) || Object.values(d.windows).some(Boolean);
+    this.body.dmg = any ? handlingOf(d, this.body.wheels) : null;
+  }
+
+  get flatCount(): number {
+    return this.damage.flat.filter(Boolean).length;
+  }
+
+  /** Back to factory condition: tyres, glass and driver. */
+  repairAll(): void {
+    this.damage = newDamage(this.body.wheels.length);
+    this.driverHp = 100;
+    this.driverDead = false;
+    this.refreshHandling();
+  }
+
+  /**
+   * A bullet in a given zone. `dmg` is the weapon damage; `heavy` marks shells,
+   * cannons and the like that hurt the shell more. A window absorbs the first
+   * round and breaks; afterwards rounds reach the seat behind it.
+   */
+  shoot(zone: Zone, dmg: number, now: number, heavy = false): ShotResult {
+    if (this.condition === 'exploded' || this.condition === 'sunk') return { zone: zone.kind, hit: null };
+    if (zone.kind === 'tire') {
+      const i = zone.i;
+      if (!this.damage.flat[i] && Math.random() < 0.9) {
+        this.damage.flat[i] = true;
+        this.refreshHandling();
+        return { zone: 'tire', tire: i, hit: null };
+      }
+      return { zone: 'tire', tire: this.damage.flat[i] ? undefined : -1, hit: this.bodyShot(dmg * 0.3, now, heavy) };
+    }
+    if (zone.kind === 'window') {
+      const id = zone.id;
+      if (!hasWindow(this.spec, id)) return { zone: 'body', hit: this.bodyShot(dmg, now, heavy) };
+      if (!this.damage.windows[id]) {
+        this.damage.windows[id] = true;
+        this.refreshHandling();
+        return { zone: 'window', window: id, hit: null };
+      }
+      // Broken glass: the round carries on to whoever sits there.
+      const driverSeat = id === 'fl' || (id === 'wind' && Math.random() < 0.55);
+      return { zone: 'window', driverHit: driverSeat && this.occupant !== null, hit: this.bodyShot(dmg * 0.15, now, heavy) };
+    }
+    if (zone.kind === 'rider') return { zone: 'rider', driverHit: this.occupant !== null, hit: null };
+    return { zone: 'body', hit: this.bodyShot(dmg, now, heavy) };
+  }
+
+  /** Plain bodywork damage from gunfire; a low car may catch fire. */
+  private bodyShot(dmg: number, now: number, heavy: boolean): HitResult {
+    const res: HitResult = { damage: 0, injury: 0, severity: 0, outcome: null };
+    if (this.condition !== 'ok') return res;
+    // Pistols tickle a car; heavy rounds and explosions are what wreck one.
+    const k = heavy ? 0.9 : 0.16;
+    res.damage = Math.min(this.health, dmg * k);
+    this.health -= res.damage;
+    this.lastHit = now;
+    const hot = this.health < 35 && Math.random() < 0.08 + dmg / 900;
+    if (this.health <= 0) {
+      this.health = 0;
+      res.outcome = heavy ? 'exploded' : this.fuel > 0.05 ? 'burning' : 'wrecked';
+      this.setCondition(res.outcome);
+    } else if (hot && this.fuel > 0.05) {
+      res.outcome = 'burning';
+      this.setCondition('burning');
+    }
+    return res;
+  }
+
+  /** True when two tyres on the same side are gone (the car swings and rolls). */
+  get veering(): -1 | 0 | 1 {
+    return veerSide(this.damage, this.body.wheels);
   }
 
   /** Fits a workshop tune: new numbers for the physics, a fresh look for the view. */
@@ -192,6 +287,12 @@ export class Vehicle {
     if (this.health <= 0) {
       this.health = 0;
       res.outcome = this.fuel <= 0.05 ? 'wrecked' : sev > 22 ? 'exploded' : sev > 12 ? 'burning' : 'wrecked';
+    } else if (this.veering !== 0 && sev > 4 && this.fuel > 0.05) {
+      // A car swung round on two flat tyres and hitting something goes up.
+      res.outcome = 'exploded';
+      this.health = 0;
+    }
+    if (res.outcome) {
       this.setCondition(res.outcome);
     }
     return res;
@@ -216,6 +317,7 @@ export class Vehicle {
     if (this.playerOwned || this.condition !== 'ok' || this.health >= HEALTH_MAX) return false;
     if (now - this.lastHit < REPAIR_AFTER) return false;
     this.health = HEALTH_MAX;
+    this.repairAll();
     return true;
   }
 

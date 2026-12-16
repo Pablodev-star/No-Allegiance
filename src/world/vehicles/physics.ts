@@ -1,4 +1,5 @@
 import type { VehicleSpec } from './catalog';
+import type { Handling } from './damage';
 
 /**
  * Arcade-leaning vehicle dynamics in the ground plane.
@@ -81,6 +82,8 @@ export interface Body {
   readonly front: number;
   readonly hw: number;
   readonly hd: number;
+  /** What shot-out tyres and windows do to the handling (set by the vehicle). */
+  dmg?: Handling | null;
 }
 
 export interface Surface {
@@ -194,7 +197,7 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
   if (p.power > 0 && !inAir) {
     const dir = b.gear;
     const vAlong = vf * dir;
-    const top = dir > 0 ? p.top : reverseTop;
+    const top = (dir > 0 ? p.top : reverseTop) * (b.dmg ? b.dmg.top : 1);
     const fall = Math.max(0, 1 - Math.pow(Math.max(0, vAlong) / top, 2.4));
     const P = p.power * 1000 * (dir > 0 ? 1 : 0.5);
     const tractionN = drive === 'awd' ? Nf + Nr : drive === 'fwd' ? Nf : Nr;
@@ -210,7 +213,7 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
   const hand = c.handbrake && !inAir;
   if (hand) Fxr = -sgn * mu * Nr * 0.85;
   // Rolling and air drag.
-  const roll = (0.012 + surf.drag * 0.02) * m * G * sgn + 0.42 * vf * Math.abs(vf) * (m / 1400) * (45 / Math.max(30, p.top)) ** 2 * 0.6;
+  const roll = (0.012 + surf.drag * 0.02 + (b.dmg ? b.dmg.drag : 0)) * m * G * sgn + 0.42 * vf * Math.abs(vf) * (m / 1400) * (45 / Math.max(30, p.top)) ** 2 * 0.6;
   // ------------------------------------------------------------- lateral
   const Ca = 7.5;
   const vlatF = vs + b.w * armF;
@@ -231,7 +234,10 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
   rearMu *= stab;
   if (hand) rearMu *= 0.42;
   if (b.drift > 0.2 && c.throttle > 0.3 && drive !== 'fwd') rearMu *= 0.86;
-  let Fyf = -mu * Nf * Math.tanh(aF * Ca);
+  const gF = b.dmg ? 1 - b.dmg.gripF : 1;
+  const gR = b.dmg ? 1 - b.dmg.gripR : 1;
+  rearMu *= gR;
+  let Fyf = -mu * gF * Nf * Math.tanh(aF * Ca);
   let Fyr = -rearMu * Nr * Math.tanh(aR * Ca);
   // Friction circles: drive/brake first, the remainder goes sideways.
   const circle = (fx: number, fy: number, cap: number): [number, number] => {
@@ -239,7 +245,7 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
     const rem = Math.sqrt(Math.max(0, cap * cap - fxC * fxC));
     return [fxC, clamp(fy, -rem, rem)];
   };
-  [Fxf, Fyf] = circle(Fxf, Fyf, mu * Nf * 1.05);
+  [Fxf, Fyf] = circle(Fxf, Fyf, mu * gF * Nf * 1.05);
   [Fxr, Fyr] = circle(Fxr, Fyr, rearMu * Nr * 1.05);
   if (inAir) {
     Fxf = Fxr = Fyf = Fyr = 0;
@@ -250,6 +256,12 @@ function subStep(b: Body, spec: VehicleSpec, c: Controls, surf: Surface, h: numb
   const Ftot = Ff + Fxr - (inAir ? 0 : roll);
   const Stot = Fs + Fyr;
   let torque = armF * Fs + armR * Fyr;
+  // Shot-out tyres drag the car towards the flat side; two on one side swing it hard.
+  if (b.dmg && !inAir) {
+    const k = clamp(Math.abs(vf) / 6, 0, 1) * Math.sign(vf || 1);
+    torque += (b.dmg.pull * 0.05 + b.dmg.veer * 0.2) * m * G * L * k;
+    if (b.dmg.veer) vs += b.dmg.veer * 3.2 * Math.abs(k) * h;
+  }
   // Yaw damping keeps spins readable.
   torque -= b.w * b.inertia * (0.35 + (assist > 0 && !hand ? 0.5 * b.drift : 0));
 
