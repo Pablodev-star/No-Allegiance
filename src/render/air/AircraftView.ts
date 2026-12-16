@@ -51,6 +51,8 @@ export interface AirPose {
   siren: boolean;
   /** Searchlight on (helicopter). */
   spot: boolean;
+  /** Where the searchlight points (world); null = down and ahead. */
+  aim?: { x: number; y: number; z: number } | null;
 }
 
 /**
@@ -66,6 +68,11 @@ export class AircraftView {
   private spinners: SpinSlot[] = [];
   private flames: THREE.Sprite[] = [];
   private beam: THREE.Mesh | null = null;
+  private v0 = new THREE.Vector3();
+  private v1 = new THREE.Vector3();
+  private q0 = new THREE.Quaternion();
+  private q1 = new THREE.Quaternion();
+  private down = new THREE.Vector3(0, -1, 0);
   private mat: THREE.MeshToonMaterial;
   private lights: Float32Array;
   private burn: { value: number };
@@ -142,7 +149,6 @@ export class AircraftView {
       // A slim shaft of light; the pool on the ground is drawn by the air system.
       const cone = new THREE.CylinderGeometry(0.25, 3.2, 30, 12, 1, true);
       cone.translate(0, -15, 0);
-      cone.rotateX(0.35);
       this.geos.push(cone);
       const bm = new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xfff4d0, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       this.extraMats.push(bm);
@@ -267,7 +273,25 @@ export class AircraftView {
     this.lights[LK.head] = on && p.gearK > 0.9 ? 1 : 0;
     this.lights[LK.sirenR] = p.siren && Math.floor(this.t * 6) % 2 === 0 ? 1 : 0;
     this.lights[LK.sirenB] = p.siren && Math.floor(this.t * 6) % 2 === 1 ? 1 : 0;
-    if (this.beam) this.beam.visible = p.spot;
+    if (this.beam) {
+      this.beam.visible = p.spot;
+      if (p.spot) this.aimBeam(p.aim ?? null);
+    }
+  }
+
+  private aimBeam(aim: { x: number; y: number; z: number } | null): void {
+    const b = this.beam!;
+    this.root.updateMatrixWorld(true);
+    const from = b.getWorldPosition(this.v0);
+    const to = this.v1.set(aim?.x ?? from.x, aim?.y ?? from.y - 30, aim?.z ?? from.z);
+    const dir = to.sub(from);
+    const len = Math.max(4, dir.length());
+    dir.normalize();
+    // Into the frame's own space, then tip the cone's axis onto it.
+    const inv = this.q0.copy(this.frame.getWorldQuaternion(this.q1)).invert();
+    dir.applyQuaternion(inv);
+    b.quaternion.setFromUnitVectors(this.down, dir);
+    b.scale.set(1, len / 30, 1);
   }
 
   dispose(): void {

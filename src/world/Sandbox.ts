@@ -1407,6 +1407,16 @@ export class Sandbox {
     this.air.forceOut();
     this.airport.reset();
     this.defense.stop();
+    // Dying takes you back to your last save, as it was: the clock, the cars
+    // (damage included) and the people all go back with it. A mission that is
+    // running handles it with its own checkpoint instead.
+    const latest = this.missions.handlesBust ? null : this.app.saves.latest();
+    if (latest) {
+      // Stay down until the load replaces this sandbox.
+      this.downTimer = 1e9;
+      setTimeout(() => this.app.loadGame(latest.slot), 0);
+      return;
+    }
     // Nearest fire station (paramedics), or the starting point.
     let best = this.app.city.spawn;
     let bd = Infinity;
@@ -1431,9 +1441,6 @@ export class Sandbox {
     const fee = Math.min(s.data.money, 100);
     s.addMoney(-fee);
     s.setHealth(100);
-    s.data.clock += 6 * 60;
-    this.app.world.minutes = s.data.clock;
-    this.app.env.hour = (s.data.clock / 60) % 24;
     this.app.notify.toast({ kind: 'info', title: 'Patched up by the paramedics', body: fee > 0 ? `Medical bill: ${formatMoney(fee)}` : 'They let you off the bill.', icon: 'bandage' });
   }
 

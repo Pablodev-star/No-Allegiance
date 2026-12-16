@@ -40,6 +40,9 @@ export class Craft {
   spot = false;
   /** AI target (police and flyovers). */
   goal = new THREE.Vector3();
+  /** What a police helicopter faces and lights up once it is on station. */
+  look = new THREE.Vector3();
+  hasLook = false;
   life = 0;
   readonly boardIt: Interactable;
   /** Moved by someone else (an airline's autopilot): no physics here. */
@@ -121,6 +124,9 @@ export class AirSystem {
   private env: FlightEnv;
   private flyoverT = 40 + Math.random() * 60;
   private heliT = 0;
+  private lastP = new THREE.Vector3();
+  private chase = { x: 0, z: 1 };
+  private aim = new THREE.Vector3();
   /** Seconds the pursuit has been at four stars or more (air support takes a while). */
   private bigT = 0;
   private pool: THREE.Mesh;
@@ -473,6 +479,7 @@ export class AirSystem {
         engineOn: s.engineOn,
         siren: c.siren,
         spot: c.spot,
+        aim: c.spot && c.hasLook ? this.aim : null,
       });
       // Smoke from a hurt airframe.
       if (c.wreckT < 0 && s.health < 55 && Math.random() < dt * (60 - s.health) * 0.3) app.world.vehicles.fx.emit('darkSmoke', s.x, s.y + c.spec.height * 0.6, s.z, -Math.sin(s.yaw) * 2, 1, -Math.cos(s.yaw) * 2, 1.2);
@@ -653,28 +660,34 @@ export class AirSystem {
       if (c.life > 70) this.remove(c);
       return { throttle: 0.2, roll: 0, pitch: (c.goal.y - s.y) * 0.02, lift: 0, brake: false };
     }
-    // Police helicopter: hold a circle above the target with the light on it.
+    // Police helicopter: fly to the spot behind the target, then face it.
     const g = c.goal;
     const dx = g.x - s.x;
     const dz = g.z - s.z;
     const d = Math.hypot(dx, dz);
-    const want = Math.atan2(dx, dz);
+    // Far from the spot: head for it. On station: turn to the target.
+    const tx = c.hasLook && d < 45 ? c.look.x - s.x : dx;
+    const tz = c.hasLook && d < 45 ? c.look.z - s.z : dz;
+    const want = Math.atan2(tx, tz);
     let dy = want - s.yaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
     const alt = s.y - this.env.groundY(s.x, s.z);
     const wantAlt = g.y;
-    const fwd = d > 30 ? 1 : d > 12 ? 0.35 : 0;
-    return { throttle: fwd * Math.max(0, Math.cos(dy)), roll: clamp(dy * 2, -1, 1), pitch: 0, lift: clamp((wantAlt - alt) * 0.15, -1, 1), brake: false };
+    // Throttle only while the spot is ahead of the nose.
+    const toGoal = Math.atan2(dx, dz) - s.yaw;
+    const ahead = Math.max(0, Math.cos(toGoal));
+    const fwd = clamp((d - 5) / 30, 0, 1);
+    return { throttle: fwd * ahead, roll: clamp(dy * 2, -1, 1), pitch: 0, lift: clamp((wantAlt - alt) * 0.15, -1, 1), brake: false };
   }
 
   private updatePoliceHeli(dt: number, focus: THREE.Vector3): void {
     const w = this.host.wanted;
     let heli = this.crafts.find((c) => c.role === 'police');
     this.heliT -= dt;
-    this.bigT = w.stars >= 4 ? this.bigT + dt : 0;
+    this.bigT = w.stars >= 3 ? this.bigT + dt : 0;
     this.pool.visible = false;
-    if (!heli && this.bigT > 14 && this.heliT <= 0) {
+    if (!heli && this.bigT > 10 && this.heliT <= 0) {
       // Comes in from the edge of view, high.
       const a = Math.random() * Math.PI * 2;
       const spec = AIRCRAFT_BY_ID.hawkeye;
@@ -690,17 +703,34 @@ export class AirSystem {
     }
     if (!heli || heli.wreckT >= 0) return;
     const s = heli.st;
+    // Where the player is heading (smoothed), so the helicopter can sit behind.
+    const p = this.host.pos;
+    const mdx = p.x - this.lastP.x;
+    const mdz = p.z - this.lastP.z;
+    this.lastP.set(p.x, 0, p.z);
+    if (dt > 0 && Math.hypot(mdx, mdz) / dt > 2) {
+      const l = Math.hypot(mdx, mdz);
+      this.chase.x += (mdx / l - this.chase.x) * Math.min(1, dt * 1.5);
+      this.chase.z += (mdz / l - this.chase.z) * Math.min(1, dt * 1.5);
+      const n = Math.hypot(this.chase.x, this.chase.z) || 1;
+      this.chase.x /= n;
+      this.chase.z /= n;
+    }
+    // The light is always on whoever they are after: the player when seen, otherwise the last place they were.
+    const t = w.seen || w.unseen < 3 ? p : w.lkp;
     if (heli.spot) {
-      // The searchlight pool sweeps the ground ahead of the nose.
-      const gx = s.x + Math.sin(s.yaw) * 8;
-      const gz = s.z + Math.cos(s.yaw) * 8;
+      const ty = this.env.groundY(t.x, t.z) + 0.1;
+      heli.look.set(t.x, ty, t.z);
+      heli.hasLook = true;
+      this.aim.set(t.x, ty + 0.9, t.z);
       this.pool.visible = true;
-      this.pool.position.set(gx, this.env.groundY(gx, gz) + 0.1, gz);
+      this.pool.position.set(t.x, ty, t.z);
       (this.pool.material as THREE.MeshBasicMaterial).opacity = 0.35 + (this.app.env.state.night ?? 0) * 0.4;
     }
-    if (w.stars < 4) {
+    if (w.stars < 3) {
       // Called off: climb away and leave.
       heli.spot = false;
+      heli.hasLook = false;
       heli.siren = false;
       heli.goal.set(s.x + Math.sin(s.yaw) * 600, 120, s.z + Math.cos(s.yaw) * 600);
       if (Math.hypot(s.x - focus.x, s.z - focus.z) > 520) {
@@ -709,14 +739,12 @@ export class AirSystem {
       }
       return;
     }
-    // Over the player when they're seen, otherwise sweeping the last place they were.
-    const t = w.seen || w.unseen < 3 ? this.host.pos : w.lkp;
-    const orbit = performance.now() / 6000;
-    const alt = this.airborne ? Math.max(35, this.altitude + 15) : 38;
-    heli.goal.set(t.x + Math.sin(orbit) * 22, alt, t.z + Math.cos(orbit) * 22);
+    // Hold station behind the target, a little off to one side so the light isn't dead ahead.
+    const alt = this.airborne ? Math.max(35, this.altitude + 15) : 34;
+    const side = Math.sin(performance.now() / 5000) * 8;
+    heli.goal.set(t.x - this.chase.x * 32 - this.chase.z * side, alt, t.z - this.chase.z * 32 + this.chase.x * side);
     // The eye in the sky: a clear view down keeps the pursuit hot.
-    const p = this.host.pos;
-    const near = Math.hypot(p.x - s.x, p.z - s.z) < 90;
+    const near = Math.hypot(p.x - s.x, p.z - s.z) < 110;
     if (near && !this.hiddenFromAir()) w.spotted(p.x, p.z, null);
   }
 

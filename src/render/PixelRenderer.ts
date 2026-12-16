@@ -131,8 +131,7 @@ const COMPOSITE = /* glsl */ `
 
     if (uBloom > 0.0) {
       vec3 b = texture(tBloom, (vec2(t) + 0.5) / uSize).rgb;
-      // Stepped bloom keeps glow readable as pixel art.
-      b = floor(b * 6.0 + 0.5) / 6.0;
+      // Smooth glow (the pixel look is in the geometry, not in the lights).
       col += b * uBloom;
     }
 
@@ -150,7 +149,7 @@ const COMPOSITE = /* glsl */ `
     vec3 srgb = toSRGB(col);
 
     if (uDither > 0.5) {
-      float levels = 40.0;
+      float levels = 64.0;
       srgb = floor(srgb * levels + bayer4(world)) / levels;
     }
 

@@ -260,18 +260,33 @@ export function gradientMap(steps: number[] = [0.32, 0.58, 0.82, 1]): THREE.Data
 }
 
 /** Soft stepped radial blob used for light pools and glows. */
-export function makeGlowTexture(steps = 4): THREE.CanvasTexture {
-  const S = 32;
+/**
+ * A soft round light: smooth falloff, filtered (not stepped), so lamps and
+ * headlights glow like the light that picks out the character instead of
+ * showing as a few flat pixel rings. `steps` is kept for old callers.
+ */
+export function makeGlowTexture(_steps = 4): THREE.CanvasTexture {
+  const S = 128;
   const [c, ctx] = canvas(S, S);
+  const img = ctx.createImageData(S, S);
   for (let y = 0; y < S; y++)
     for (let x = 0; x < S; x++) {
       const d = Math.hypot(x - S / 2 + 0.5, y - S / 2 + 0.5) / (S / 2);
       const a = Math.max(0, 1 - d);
-      const qq = Math.ceil(a * steps) / steps;
-      ctx.fillStyle = `rgba(255,255,255,${(qq * qq).toFixed(3)})`;
-      ctx.fillRect(x, y, 1, 1);
+      // Bright core, long soft tail.
+      const v = a * a * (3 - 2 * a) * a;
+      const i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(Math.min(1, v * 1.25) * 255);
     }
-  return pixelTexture(c, { repeat: false, mips: false });
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
 }
 
 export interface SignRect {
