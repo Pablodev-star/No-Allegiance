@@ -431,10 +431,10 @@ function crackMaterial(): THREE.MeshBasicMaterial {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
-  g.fillStyle = 'rgba(20,26,32,0.38)';
+  g.fillStyle = 'rgba(214,230,242,0.55)';
   g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = 'rgba(235,245,255,0.95)';
-  g.lineWidth = 1.6;
+  g.strokeStyle = 'rgba(255,255,255,1)';
+  g.lineWidth = 3;
   const cx = 52 + Math.random() * 24;
   const cy = 52 + Math.random() * 24;
   for (let i = 0; i < 14; i++) {

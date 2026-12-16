@@ -32,6 +32,13 @@ No Allegiance is an arcade-paced, dramatic open-world game in the tradition of b
 
 The project is built in six phases. **Phase 6, expansion and polish, is the current one** (now at 6a).
 
+## Phase 6b highlights
+
+- **Directional damage:** shoot a tyre, a window or the bodywork. Flat tyres and broken glass change how a car drives; two flat tyres on one side swing it into a crash; shooting a driver through broken glass leaves the car rolling on its own.
+- **Drive-by (B):** lean out of the window and shoot with a one-handed gun while driving.
+- **Shoot aircraft:** aim at a helicopter or plane and the bullet climbs to it. Rotors snap or bend, engines die, and wrecks fall and explode.
+- **Bigger explosions** with glare, eye adaptation and an afterimage.
+
 ## Phase 6a highlights
 
 - **An archipelago:** a 5 km world with seven new islands around the bay. Most of them are reached by air only.
@@ -84,7 +91,7 @@ The project is built in six phases. **Phase 6, expansion and polish, is the curr
 
 - **Fights:** one key throws a slap, punch or kick. People have hidden health, fight back or run, fall when they die and come back to their routine a week later.
 - **Weapons:** bat, knife, pistol, revolver, SMG, shotgun, assault rifle, sniper rifle, dynamite and TNT, each with its own model, picked on a slow-motion weapon wheel. You start with a basic pistol.
-- **Wanted stars that need a witness:** steal a car with nobody around and nothing happens. Seen by a passer-by, the owner or a passing driver, and the call goes in. Vandalism tops out at two stars; killing a cop can reach five.
+- **Wanted stars that need a witness:** steal a car with nobody around and nothing happens. Seen by a passer-by, the owner or a passing driver, and the call goes in. A few shots or vandalism is one star; killing, hurting a cop or blowing things up is two or three; five is for extreme crimes like hijacking a plane.
 - **Escaping:** leave the area, break line of sight, change cars unseen, hide in a shop or just drive calmly. Being seen resets the clock.
 - **Breakable streets:** fences, lamp posts, benches, bins and hydrants topple when you hit them hard enough.
 - **Car theft:** a lock-picking minigame that gets harder with the car's value, or pull the driver out of a stopped car and take it.

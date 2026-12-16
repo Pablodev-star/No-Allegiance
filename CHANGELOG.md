@@ -2,6 +2,26 @@
 
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] — Phase 6b: Combat overhaul
+
+### Added
+- Directional vehicle damage on every car, truck and bike. Where you hit matters: a bullet in a tyre punctures it, a bullet in a window shatters it (cracked glass you can see, with a breaking sound and shards), and a bullet in the bodywork only dents it. Police fire at your car with the same rules.
+- Flat tyres change the handling: grip falls on that axle, the car drags and pulls towards the flat side and the top speed drops. Two flats on the same side swing the car hard towards that side, and it blows up on its first real knock. Broken windows slow the car a little (the windscreen most) and let a draught push it.
+- Shooting a driver through a broken window hurts or kills them from outside. A dead driver leaves the car rolling: it keeps its steering and coasts on until it hits something.
+- Bodywork damage depends on the weapon: a pistol takes a long time to wreck a car, heavy rounds and blasts do it quickly, and a battered car can catch fire and explode.
+- Drive-by mode (B by default): lean out of the nearest window and shoot while you steer. One-handed guns only (pistol, revolver, SMG).
+- Shoot aircraft: put the cursor on a helicopter or plane and the bullet flies up to it. The part you aim at counts: hit a helicopter's rotor and it breaks off, or bends and shakes the machine out of control until it falls; shoot its tail rotor and it spins; hurt the body and it burns and explodes in the air. A plane that loses a second engine drops out of the sky. Falling aircraft trail fire and blow up depending on the height and where they land.
+- Much bigger explosions: layered fireball, ground shockwave, climbing smoke column, embers and a long-lasting light. A car, a tanker and a plane are different sizes. Near a blast the screen shows glare, loss of colour as your eyes adapt, a fading afterimage and colour fringing (reduced by the reduce-flashing setting).
+
+### Changed
+- Stars are much closer to GTA V: a few shots or knocking things over is one star at most. Two stars for killing someone, hurting a cop, or blowing something up; three for killing a cop or robbing a shop; four for a bank robbery; five only for extreme things like hijacking a plane.
+- Dying now loads your last save instead of jumping six hours ahead; damaged cars come back as they were saved.
+- Lights (cars, street lamps, beams) are smooth instead of pixelated, like the character highlight.
+- The police helicopter now flies behind you and always keeps its searchlight on you.
+
+### Fixed
+- Killing a shop clerk no longer makes a new one appear at once.
+
 ## [0.6.0] — Phase 6a: The archipelago and Solmera International
 
 ### Added
