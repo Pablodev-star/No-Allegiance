@@ -460,7 +460,7 @@ export class VehicleSystem {
       if (v.isTrailer) continue;
       const drv = this.drivers.get(v);
       if (drv && v.occupant === 'ai' && v.alive) v.controls = drv.update(v, this.view, dt);
-      else if (v.driverDead) {
+      else if (v.driverDead && v.occupant !== 'player') {
         // Nobody left at the wheel: it holds its line (steering as it was) and
         // coasts on without braking until it hits something.
         v.controls.throttle = Math.min(v.controls.throttle, 0.3);

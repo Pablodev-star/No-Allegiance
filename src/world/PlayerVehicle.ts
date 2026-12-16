@@ -761,6 +761,7 @@ export class PlayerVehicle {
     if (v.spot >= 0 && !v.playerOwned) this.sys.markTaken(v.spot);
     this.sys.release(v);
     this.sys.player = v;
+    v.driverDead = false;
     this.healthWarned = v.health < LOW_HEALTH;
     if (v.playerOwned) return;
     v.playerOwned = true;
