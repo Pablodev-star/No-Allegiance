@@ -27,6 +27,13 @@ export interface AirHost {
 
 export type Role = 'parked' | 'player' | 'police' | 'flyover' | 'airline' | 'fighter';
 
+let nextCraft = 1;
+
+/** What counts as an engine on an aircraft: its jets, or its propellers. */
+export function engineSlots(c: Craft): { x: number; y: number; z: number; len?: number }[] {
+  return c.spec.jets.length ? c.spec.jets : c.spec.props;
+}
+
 /** One aircraft in the world. */
 export class Craft {
   readonly view: AircraftView;
@@ -40,6 +47,9 @@ export class Craft {
   spot = false;
   /** AI target (police and flyovers). */
   goal = new THREE.Vector3();
+  /** What a police helicopter faces and lights up once it is on station. */
+  look = new THREE.Vector3();
+  hasLook = false;
   life = 0;
   readonly boardIt: Interactable;
   /** Moved by someone else (an airline's autopilot): no physics here. */
@@ -52,6 +62,14 @@ export class Craft {
   fire = -1;
   /** Called once when it crashes. */
   onCrash: (() => void) | null = null;
+  /** Shot down and falling: horizontal velocity, spin and the seconds since it began. */
+  fall: { vx: number; vz: number; spin: number; t: number; explode: boolean } | null = null;
+  /** Rotor health, seconds since it bent (−1 = straight), tail rotor shot out. */
+  rotorHp = 100;
+  bentT = -1;
+  tailOut = false;
+  tailT = 0;
+  readonly id = nextCraft++;
 
   constructor(
     readonly spec: AircraftSpec,
@@ -121,6 +139,9 @@ export class AirSystem {
   private env: FlightEnv;
   private flyoverT = 40 + Math.random() * 60;
   private heliT = 0;
+  private lastP = new THREE.Vector3();
+  private chase = { x: 0, z: 1 };
+  private aim = new THREE.Vector3();
   /** Seconds the pursuit has been at four stars or more (air support takes a while). */
   private bigT = 0;
   private pool: THREE.Mesh;
@@ -429,6 +450,7 @@ export class AirSystem {
       else if (c.pilot && c.wreckT < 0) input = c.pilot(c, dt);
       else if (c.role === 'police' || c.role === 'flyover') input = this.aiInput(c, dt);
       if (c.engines && c.wreckT < 0 && !c.driven) this.engineTrouble(c, input, dt);
+      if (c.spec.vtol && c.wreckT < 0 && !c.driven && !c.fall) this.rotorTrouble(c, input, dt);
       if (c.wreckT >= 0) {
         c.wreckT += dt;
         if (c.wreckT > 90 && c !== mine && Math.hypot(s.x - focus.x, s.z - focus.z) > 160) {
@@ -440,6 +462,8 @@ export class AirSystem {
         }
       } else if (c.driven) {
         // Flown by the airline: the autopilot has already placed it.
+      } else if (c.fall) {
+        this.stepFall(c, dt);
       } else {
         const before = s.ground;
         const ev = stepFlight(c.spec, s, input, dt, this.env);
@@ -473,6 +497,7 @@ export class AirSystem {
         engineOn: s.engineOn,
         siren: c.siren,
         spot: c.spot,
+        aim: c.spot && c.hasLook ? this.aim : null,
       });
       // Smoke from a hurt airframe.
       if (c.wreckT < 0 && s.health < 55 && Math.random() < dt * (60 - s.health) * 0.3) app.world.vehicles.fx.emit('darkSmoke', s.x, s.y + c.spec.height * 0.6, s.z, -Math.sin(s.yaw) * 2, 1, -Math.cos(s.yaw) * 2, 1.2);
@@ -563,12 +588,13 @@ export class AirSystem {
   private engineTrouble(c: Craft, input: FlightInput, dt: number): void {
     const s = c.st;
     const e = c.engines!;
+    const eng = engineSlots(c);
     const left = this.thrustLeft(c);
     if (s.throttle > left) s.throttle = left;
     if (left <= 0.01) s.engineOn = false;
     // Asymmetric thrust swings the nose towards the dead engine.
     let pull = 0;
-    c.spec.jets.forEach((j, i) => {
+    eng.forEach((j, i) => {
       const dead = (e[i] ?? 100) <= 0 ? 1 : 0;
       pull += dead * Math.sign(j.x);
     });
@@ -581,8 +607,11 @@ export class AirSystem {
       input.pitch = clamp(input.pitch * (1 - lose * 0.6) - lose * 0.5, -1, 1);
       s.health = Math.max(0, s.health - dt * (e.filter((h) => h <= 0).length >= e.length ? 2.6 : 1.1));
       if (s.health <= 0 && !s.crashed) {
-        s.crashed = true;
-        this.wreck(c);
+        if (!s.ground) this.startFall(c, true);
+        else {
+          s.crashed = true;
+          this.wreck(c);
+        }
       }
     }
   }
@@ -593,10 +622,10 @@ export class AirSystem {
     const fx = this.app.world.vehicles.fx;
     const cy = Math.cos(s.yaw);
     const sy = Math.sin(s.yaw);
-    c.spec.jets.forEach((j, i) => {
+    engineSlots(c).forEach((j, i) => {
       const h = c.engines![i] ?? 100;
       if (h >= 70) return;
-      const lz = j.z - j.len * 0.5;
+      const lz = j.z - (j.len ?? 0.6) * 0.5;
       const x = s.x + j.x * cy + lz * sy;
       const z = s.z - j.x * sy + lz * cy;
       const y = s.y + j.y + j.x * Math.sin(s.roll) * 0.3;
@@ -608,7 +637,7 @@ export class AirSystem {
 
   /** A cannon round strikes an engine (or the airframe). */
   hitEngine(c: Craft, i: number, dmg: number): void {
-    if (!c.engines) c.engines = c.spec.jets.map(() => 100);
+    if (!c.engines) c.engines = engineSlots(c).map(() => 100);
     const e = c.engines;
     if (i < 0 || i >= e.length) {
       c.st.health = Math.max(1, c.st.health - dmg * 0.2);
@@ -620,11 +649,138 @@ export class AirSystem {
       this.app.audio.play('explosion', { volume: 0.6 });
       this.host.shake(0.6);
       if (c.fire < 0) c.fire = 0;
+      // Two engines gone and it drops out of the sky (whatever the aerodynamics say).
+      if (e.filter((h) => h <= 0).length >= 2 && !c.st.ground) this.startFall(c, true);
+    }
+  }
+
+  /**
+   * A bullet reached an aircraft. `zone` says where (engine index, rotor, tail
+   * rotor or the body). Returns true when this shot brought it down.
+   */
+  hitCraft(c: Craft, zone: { kind: 'engine'; i: number } | { kind: 'rotor' } | { kind: 'tail' } | { kind: 'body' }, dmg: number): boolean {
+    if (c.wreckT >= 0 || c.driven || c.fall) return false;
+    const s = c.st;
+    const airborne = !s.ground;
+    const fx = this.app.world.vehicles.fx;
+    const cy = Math.cos(s.yaw);
+    const sy = Math.sin(s.yaw);
+    const sparkAt = (lx: number, ly: number, lz: number) => fx.burst('spark', s.x + lx * cy + lz * sy, s.y + ly, s.z - lx * sy + lz * cy, 6, 3, 2);
+    if (zone.kind === 'engine') {
+      sparkAt(0, c.spec.height * 0.5, 0);
+      this.app.audio.play('metalTear', { volume: 0.5 });
+      if (c.spec.vtol) s.health -= dmg * 0.5;
+      else this.hitEngine(c, zone.i, dmg * 1.1);
+    } else if (zone.kind === 'rotor' && c.spec.vtol) {
+      c.rotorHp -= dmg;
+      sparkAt(0, c.spec.height * 0.95, 0);
+      this.app.audio.play('metalTear', { volume: 0.7, pitch: 1.3 });
+      if (c.rotorHp <= 0 && c.view.hasRotor) {
+        const snap = Math.random() < 0.5 || c.bentT >= 0;
+        if (snap && c.view.breakRotor('snap')) {
+          this.app.audio.play('crash', { volume: 0.9 });
+          this.host.shake(0.7);
+          this.startFall(c, false);
+        } else if (c.view.breakRotor('bend')) {
+          c.bentT = 0;
+          c.rotorHp = 35;
+          this.app.audio.play('metalTear', { volume: 0.9, pitch: 0.7 });
+        }
+      }
+    } else if (zone.kind === 'tail' && c.spec.vtol) {
+      s.health -= dmg * 0.25;
+      c.rotorHp -= dmg * 0.2;
+      if (!c.tailOut && Math.random() < 0.25 + dmg / 150) {
+        c.tailOut = true;
+        c.view.breakRotor('snap', true);
+        this.app.audio.play('metalTear', { volume: 0.7 });
+      }
+    } else {
+      sparkAt(0, c.spec.height * 0.45, 0);
+      s.health -= dmg * (c.spec.vtol ? 0.45 : 0.3);
+    }
+    if (s.health < 35 && c.fire < 0 && Math.random() < 0.3) c.fire = 0;
+    if (s.health <= 0) {
+      s.health = 0;
+      if (airborne) this.startFall(c, true);
+      else this.wreck(c);
+      return true;
+    }
+    return c.fall !== null;
+  }
+
+  /** Control lost: it comes down. `blow` = it already exploded in the air. */
+  private startFall(c: Craft, blow: boolean): void {
+    if (c.fall || c.st.ground) return;
+    const s = c.st;
+    c.fall = { vx: Math.sin(s.yaw) * s.speed * 0.8, vz: Math.cos(s.yaw) * s.speed * 0.8, spin: (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2.5), t: 0, explode: blow };
+    s.engineOn = false;
+    c.siren = false;
+    c.spot = false;
+    c.view.setBurn(1);
+    if (blow) {
+      const big = c.spec.length > 14 ? 1.6 : 1;
+      this.host.explode(s.x, s.y, s.z, 60 * big, 6 * big);
+    }
+    if (c === this.mine) this.host.hurt(40, 'crash');
+  }
+
+  /** Falling wreck: gravity, spin and a trail of fire until it hits the ground. */
+  private stepFall(c: Craft, dt: number): void {
+    const f = c.fall!;
+    const s = c.st;
+    f.t += dt;
+    s.vy -= 20 * dt;
+    s.x += f.vx * dt;
+    s.z += f.vz * dt;
+    s.y += s.vy * dt;
+    s.yaw += f.spin * dt;
+    s.roll += f.spin * 0.45 * dt;
+    s.pitch = Math.max(-1.1, s.pitch - dt * 0.5);
+    const fx = this.app.world.vehicles.fx;
+    if (Math.random() < dt * 40) fx.emit('fire', s.x, s.y + 1, s.z, 0, 0.5, 0, 1.4);
+    if (Math.random() < dt * 40) fx.emit('darkSmoke', s.x, s.y + 1.4, s.z, 0, 1, 0, 2);
+    const gy = Math.max(this.env.groundY(s.x, s.z), 0);
+    if (s.y <= gy + 0.4) {
+      const fast = -s.vy;
+      s.y = gy;
+      s.vy = 0;
+      s.speed = 0;
+      c.fall = null;
+      s.ground = true;
+      // Hard impacts (or a burning wreck) blow up; a short drop just wrecks it.
+      const big = c.spec.length > 14 ? 1.6 : 1;
+      if (fast > 9 || c.fire >= 0 || f.explode) this.host.explode(s.x, gy, s.z, 140 * big, 9 * big);
+      else {
+        this.app.audio.play('crash', { volume: 0.9 });
+        this.host.shake(0.7);
+      }
+      this.wreck(c, false);
+    }
+  }
+
+  /** A bent rotor: the helicopter shakes, loses lift and eventually comes apart. */
+  private rotorTrouble(c: Craft, input: FlightInput, dt: number): void {
+    if (c.bentT < 0 && !c.tailOut) return;
+    if (c.bentT >= 0) {
+      c.bentT += dt;
+      const k = Math.min(1, c.bentT / 8);
+      const t = c.bentT;
+      input.roll = clamp(input.roll * (1 - k) + Math.sin(t * 2.1) * 0.8 * k, -1, 1);
+      input.throttle = clamp(input.throttle * (1 - k * 0.8) + Math.sin(t * 1.3 + 1) * 0.6 * k, -1, 1);
+      input.lift = clamp(input.lift * (1 - k * 0.6) - 0.25 * k + Math.sin(t * 0.9) * 0.3 * k, -1, 1);
+      if (c.bentT > 9 + (c.id % 5) && !c.st.ground) this.startFall(c, Math.random() < 0.5);
+    }
+    if (c.tailOut) {
+      // No anti-torque: the fuselage spins.
+      input.roll = 1;
+      c.tailT += dt;
+      if (c.tailT > 5 && !c.st.ground) this.startFall(c, false);
     }
   }
 
   /** Burns, explodes and (if it's yours) takes you with it. */
-  private wreck(c: Craft): void {
+  private wreck(c: Craft, blow = true): void {
     c.onCrash?.();
     c.onCrash = null;
     const s = c.st;
@@ -636,7 +792,7 @@ export class AirSystem {
     c.view.setBurn(1);
     c.view.openDoor('all', false);
     const big = c.spec.length > 14 ? 1.6 : 1;
-    this.host.explode(s.x, s.y, s.z, 140 * big, 9 * big);
+    if (blow) this.host.explode(s.x, s.y, s.z, 140 * big, 9 * big);
     if (c === this.mine) {
       this.host.hurt(500, 'crash');
       this.host.setVisible(false);
@@ -653,28 +809,34 @@ export class AirSystem {
       if (c.life > 70) this.remove(c);
       return { throttle: 0.2, roll: 0, pitch: (c.goal.y - s.y) * 0.02, lift: 0, brake: false };
     }
-    // Police helicopter: hold a circle above the target with the light on it.
+    // Police helicopter: fly to the spot behind the target, then face it.
     const g = c.goal;
     const dx = g.x - s.x;
     const dz = g.z - s.z;
     const d = Math.hypot(dx, dz);
-    const want = Math.atan2(dx, dz);
+    // Far from the spot: head for it. On station: turn to the target.
+    const tx = c.hasLook && d < 45 ? c.look.x - s.x : dx;
+    const tz = c.hasLook && d < 45 ? c.look.z - s.z : dz;
+    const want = Math.atan2(tx, tz);
     let dy = want - s.yaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
     const alt = s.y - this.env.groundY(s.x, s.z);
     const wantAlt = g.y;
-    const fwd = d > 30 ? 1 : d > 12 ? 0.35 : 0;
-    return { throttle: fwd * Math.max(0, Math.cos(dy)), roll: clamp(dy * 2, -1, 1), pitch: 0, lift: clamp((wantAlt - alt) * 0.15, -1, 1), brake: false };
+    // Throttle only while the spot is ahead of the nose.
+    const toGoal = Math.atan2(dx, dz) - s.yaw;
+    const ahead = Math.max(0, Math.cos(toGoal));
+    const fwd = clamp((d - 5) / 30, 0, 1);
+    return { throttle: fwd * ahead, roll: clamp(dy * 2, -1, 1), pitch: 0, lift: clamp((wantAlt - alt) * 0.15, -1, 1), brake: false };
   }
 
   private updatePoliceHeli(dt: number, focus: THREE.Vector3): void {
     const w = this.host.wanted;
     let heli = this.crafts.find((c) => c.role === 'police');
     this.heliT -= dt;
-    this.bigT = w.stars >= 4 ? this.bigT + dt : 0;
+    this.bigT = w.stars >= 3 ? this.bigT + dt : 0;
     this.pool.visible = false;
-    if (!heli && this.bigT > 14 && this.heliT <= 0) {
+    if (!heli && this.bigT > 10 && this.heliT <= 0) {
       // Comes in from the edge of view, high.
       const a = Math.random() * Math.PI * 2;
       const spec = AIRCRAFT_BY_ID.hawkeye;
@@ -690,17 +852,34 @@ export class AirSystem {
     }
     if (!heli || heli.wreckT >= 0) return;
     const s = heli.st;
+    // Where the player is heading (smoothed), so the helicopter can sit behind.
+    const p = this.host.pos;
+    const mdx = p.x - this.lastP.x;
+    const mdz = p.z - this.lastP.z;
+    this.lastP.set(p.x, 0, p.z);
+    if (dt > 0 && Math.hypot(mdx, mdz) / dt > 2) {
+      const l = Math.hypot(mdx, mdz);
+      this.chase.x += (mdx / l - this.chase.x) * Math.min(1, dt * 1.5);
+      this.chase.z += (mdz / l - this.chase.z) * Math.min(1, dt * 1.5);
+      const n = Math.hypot(this.chase.x, this.chase.z) || 1;
+      this.chase.x /= n;
+      this.chase.z /= n;
+    }
+    // The light is always on whoever they are after: the player when seen, otherwise the last place they were.
+    const t = w.seen || w.unseen < 3 ? p : w.lkp;
     if (heli.spot) {
-      // The searchlight pool sweeps the ground ahead of the nose.
-      const gx = s.x + Math.sin(s.yaw) * 8;
-      const gz = s.z + Math.cos(s.yaw) * 8;
+      const ty = this.env.groundY(t.x, t.z) + 0.1;
+      heli.look.set(t.x, ty, t.z);
+      heli.hasLook = true;
+      this.aim.set(t.x, ty + 0.9, t.z);
       this.pool.visible = true;
-      this.pool.position.set(gx, this.env.groundY(gx, gz) + 0.1, gz);
+      this.pool.position.set(t.x, ty, t.z);
       (this.pool.material as THREE.MeshBasicMaterial).opacity = 0.35 + (this.app.env.state.night ?? 0) * 0.4;
     }
-    if (w.stars < 4) {
+    if (w.stars < 3) {
       // Called off: climb away and leave.
       heli.spot = false;
+      heli.hasLook = false;
       heli.siren = false;
       heli.goal.set(s.x + Math.sin(s.yaw) * 600, 120, s.z + Math.cos(s.yaw) * 600);
       if (Math.hypot(s.x - focus.x, s.z - focus.z) > 520) {
@@ -709,14 +888,12 @@ export class AirSystem {
       }
       return;
     }
-    // Over the player when they're seen, otherwise sweeping the last place they were.
-    const t = w.seen || w.unseen < 3 ? this.host.pos : w.lkp;
-    const orbit = performance.now() / 6000;
-    const alt = this.airborne ? Math.max(35, this.altitude + 15) : 38;
-    heli.goal.set(t.x + Math.sin(orbit) * 22, alt, t.z + Math.cos(orbit) * 22);
+    // Hold station behind the target, a little off to one side so the light isn't dead ahead.
+    const alt = this.airborne ? Math.max(35, this.altitude + 15) : 34;
+    const side = Math.sin(performance.now() / 5000) * 8;
+    heli.goal.set(t.x - this.chase.x * 32 - this.chase.z * side, alt, t.z - this.chase.z * 32 + this.chase.x * side);
     // The eye in the sky: a clear view down keeps the pursuit hot.
-    const p = this.host.pos;
-    const near = Math.hypot(p.x - s.x, p.z - s.z) < 90;
+    const near = Math.hypot(p.x - s.x, p.z - s.z) < 110;
     if (near && !this.hiddenFromAir()) w.spotted(p.x, p.z, null);
   }
 

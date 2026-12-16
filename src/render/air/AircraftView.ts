@@ -23,6 +23,9 @@ interface SpinSlot {
   axis: 'x' | 'y' | 'z';
   blur: THREE.Mesh;
   angle: number;
+  /** Bent out of true (rad), or snapped off. */
+  tilt: number;
+  gone: boolean;
 }
 
 let glow: THREE.Texture | null = null;
@@ -51,6 +54,8 @@ export interface AirPose {
   siren: boolean;
   /** Searchlight on (helicopter). */
   spot: boolean;
+  /** Where the searchlight points (world); null = down and ahead. */
+  aim?: { x: number; y: number; z: number } | null;
 }
 
 /**
@@ -65,7 +70,14 @@ export class AircraftView {
   private surfaces = new Map<SurfaceKind, THREE.Group>();
   private spinners: SpinSlot[] = [];
   private flames: THREE.Sprite[] = [];
+  /** A snapped-off rotor flying away on its own. */
+  private debris: { obj: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; t: number } | null = null;
   private beam: THREE.Mesh | null = null;
+  private v0 = new THREE.Vector3();
+  private v1 = new THREE.Vector3();
+  private q0 = new THREE.Quaternion();
+  private q1 = new THREE.Quaternion();
+  private down = new THREE.Vector3(0, -1, 0);
   private mat: THREE.MeshToonMaterial;
   private lights: Float32Array;
   private burn: { value: number };
@@ -125,7 +137,7 @@ export class AircraftView {
       blur.position.copy(obj.position);
       blur.visible = false;
       this.frame.add(blur);
-      this.spinners.push({ obj, axis: s.axis, blur, angle: Math.random() * 6 });
+      this.spinners.push({ obj, axis: s.axis, blur, angle: Math.random() * 6, tilt: 0, gone: false });
     }
     const flameMat = new THREE.SpriteMaterial({ map: glowTex(), color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     this.extraMats.push(flameMat);
@@ -142,7 +154,6 @@ export class AircraftView {
       // A slim shaft of light; the pool on the ground is drawn by the air system.
       const cone = new THREE.CylinderGeometry(0.25, 3.2, 30, 12, 1, true);
       cone.translate(0, -15, 0);
-      cone.rotateX(0.35);
       this.geos.push(cone);
       const bm = new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xfff4d0, transparent: true, opacity: 0.1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       this.extraMats.push(bm);
@@ -245,10 +256,31 @@ export class AircraftView {
     set('flapR', 'x', -p.stick.flaps * 0.6);
     // Propellers and rotors: real speed at idle, a stroboscopic blur when fast.
     for (const s of this.spinners) {
+      if (s.gone) continue;
       const w = p.rpm * (s.axis === 'y' ? 26 : 60);
       s.angle += Math.min(w, 21) * dt + (w > 21 ? 0.9 : 0);
       s.obj.rotation[s.axis] = s.angle;
       s.blur.visible = p.rpm > 0.45;
+      if (s.tilt) {
+        // A bent rotor wobbles off its axis.
+        const k = s.tilt * (1 + 0.35 * Math.sin(this.t * 11));
+        const o = s.axis === 'y' ? 'x' : 'z';
+        s.obj.rotation[o] = k;
+        s.blur.rotation[o] = k;
+      }
+    }
+    if (this.debris) {
+      const d = this.debris;
+      d.t += dt;
+      d.v.y -= 22 * dt;
+      d.obj.position.addScaledVector(d.v, dt);
+      d.obj.rotation.x += d.w.x * dt;
+      d.obj.rotation.y += d.w.y * dt;
+      d.obj.rotation.z += d.w.z * dt;
+      if (d.t > 3.5 || d.obj.position.y < 0) {
+        d.obj.removeFromParent();
+        this.debris = null;
+      }
     }
     // Jet exhaust: afterburner flames on the fighter, faint heat on the rest.
     for (const f of this.flames) {
@@ -267,13 +299,54 @@ export class AircraftView {
     this.lights[LK.head] = on && p.gearK > 0.9 ? 1 : 0;
     this.lights[LK.sirenR] = p.siren && Math.floor(this.t * 6) % 2 === 0 ? 1 : 0;
     this.lights[LK.sirenB] = p.siren && Math.floor(this.t * 6) % 2 === 1 ? 1 : 0;
-    if (this.beam) this.beam.visible = p.spot;
+    if (this.beam) {
+      this.beam.visible = p.spot;
+      if (p.spot) this.aimBeam(p.aim ?? null);
+    }
+  }
+
+  /** The rotor: 'bend' warps it so the machine shakes; 'snap' tears it off and it flies away. */
+  breakRotor(kind: 'snap' | 'bend', tail = false): boolean {
+    const s = this.spinners.find((x) => (tail ? x.axis !== 'y' : x.axis === 'y') && !x.gone);
+    if (!s) return false;
+    if (kind === 'bend') {
+      s.tilt = 0.26;
+      return true;
+    }
+    s.gone = true;
+    s.blur.visible = false;
+    const scene = this.root.parent;
+    if (scene) {
+      scene.attach(s.obj);
+      this.debris = { obj: s.obj, v: new THREE.Vector3((Math.random() - 0.5) * 18, 9 + Math.random() * 5, (Math.random() - 0.5) * 18), w: new THREE.Vector3(Math.random() * 4, 18 + Math.random() * 10, Math.random() * 4), t: 0 };
+    } else s.obj.visible = false;
+    return true;
+  }
+
+  get hasRotor(): boolean {
+    return this.spinners.some((s) => s.axis === 'y' && !s.gone);
+  }
+
+  private aimBeam(aim: { x: number; y: number; z: number } | null): void {
+    const b = this.beam!;
+    this.root.updateMatrixWorld(true);
+    const from = b.getWorldPosition(this.v0);
+    const to = this.v1.set(aim?.x ?? from.x, aim?.y ?? from.y - 30, aim?.z ?? from.z);
+    const dir = to.sub(from);
+    const len = Math.max(4, dir.length());
+    dir.normalize();
+    // Into the frame's own space, then tip the cone's axis onto it.
+    const inv = this.q0.copy(this.frame.getWorldQuaternion(this.q1)).invert();
+    dir.applyQuaternion(inv);
+    b.quaternion.setFromUnitVectors(this.down, dir);
+    b.scale.set(1, len / 30, 1);
   }
 
   dispose(): void {
     for (const g of this.geos) g.dispose();
     for (const m of this.extraMats) m.dispose();
     this.mat.dispose();
+    this.debris?.obj.removeFromParent();
     this.root.removeFromParent();
   }
 }

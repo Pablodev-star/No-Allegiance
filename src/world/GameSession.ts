@@ -41,6 +41,9 @@ export interface SavedVehicle {
   tune?: Tune;
   /** Officially yours (bought, or kept in your garage): never lost, never cleared. */
   titled?: boolean;
+  /** Shot-out tyres and windows. */
+  flat?: boolean[];
+  windows?: string[];
 }
 
 export interface SessionData {
@@ -259,6 +262,8 @@ export class GameSession {
               tune: cleanTune(v.tune),
               trunk: VEHICLE_BY_ID[v.spec] ? cleanTrunk(v.trunk, trunkSlots(VEHICLE_BY_ID[v.spec])) : [],
               titled: v.titled === true,
+              flat: Array.isArray(v.flat) ? v.flat.slice(0, 12).map((f: unknown) => f === true) : undefined,
+              windows: Array.isArray(v.windows) ? v.windows.filter((w: unknown): w is string => typeof w === 'string').slice(0, 6) : undefined,
             }))
         : [],
       equipped: typeof r.equipped === 'string' ? r.equipped : 'fists',

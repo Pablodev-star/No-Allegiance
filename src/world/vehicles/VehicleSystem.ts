@@ -8,6 +8,7 @@ import type { RoadNet, Lane } from '@/world/roads/RoadNet';
 import { pointAt } from '@/world/roads/RoadNet';
 import type { AudioEngine, EngineVoice, LoopVoice } from '@/core/Audio';
 import { Rng } from '@/core/math';
+import type { WindowId } from './damage';
 import { VehicleView } from '@/render/vehicles/VehicleView';
 import { Skidmarks } from '@/render/vehicles/Skidmarks';
 import { Particles } from '@/render/vehicles/Particles';
@@ -36,6 +37,8 @@ interface SpotRecord {
   lastHit: number;
   present: boolean;
   owner: number;
+  flat?: boolean[];
+  windows?: Partial<Record<WindowId, boolean>>;
 }
 
 const SPAWN_R = 92;
@@ -60,6 +63,8 @@ export class VehicleSystem {
   readonly skids = new Skidmarks();
   readonly fx = new Particles();
   events: VehicleEvents = {};
+  /** The show of a vehicle blowing up (set by the game; scale ~1 for a car). */
+  blastHook: ((x: number, y: number, z: number, scale: number) => void) | null = null;
   /** Signal clock (seconds) and world clock (minutes). */
   time = 0;
   now = 0;
@@ -211,6 +216,7 @@ export class VehicleSystem {
   add(v: Vehicle): Vehicle {
     this.vehicles.push(v);
     v.view = new VehicleView(v.spec, v.paint);
+    v.view.applyDamage(v.damage.flat, v.damage.windows);
     this.group.add(v.view.root);
     this.syncView(v, 0);
     return v;
@@ -222,6 +228,7 @@ export class VehicleSystem {
     this.group.remove(v.view.root);
     v.view.dispose();
     v.view = new VehicleView(v.spec, v.paint);
+    v.view.applyDamage(v.damage.flat, v.damage.windows);
     this.group.add(v.view.root);
     this.syncView(v, 0);
   }
@@ -258,6 +265,9 @@ export class VehicleSystem {
     const v = new Vehicle(spec, r.paint, s.x, s.z, s.yaw, r.fuel);
     v.health = r.health;
     v.lastHit = r.lastHit;
+    if (r.flat && r.flat.length === v.damage.flat.length) v.damage.flat = [...r.flat];
+    if (r.windows) v.damage.windows = { ...r.windows };
+    v.refreshHandling();
     v.spot = i;
     v.owner = r.owner;
     v.body.y = this.query.groundY(s.x, s.z);
@@ -272,6 +282,8 @@ export class VehicleSystem {
       r.fuel = v.fuelFraction;
       r.health = v.health;
       r.lastHit = v.lastHit;
+      r.flat = [...v.damage.flat];
+      r.windows = { ...v.damage.windows };
       r.present = v.condition === 'ok';
     }
     this.remove(v);
@@ -448,7 +460,14 @@ export class VehicleSystem {
       if (v.isTrailer) continue;
       const drv = this.drivers.get(v);
       if (drv && v.occupant === 'ai' && v.alive) v.controls = drv.update(v, this.view, dt);
-      else if (v.occupant === null) {
+      else if (v.driverDead && v.occupant !== 'player') {
+        // Nobody left at the wheel: it holds its line (steering as it was) and
+        // coasts on without braking until it hits something.
+        v.controls.throttle = Math.min(v.controls.throttle, 0.3);
+        v.controls.brake = 0;
+        v.controls.handbrake = false;
+        v.engineOn = v.engineOn && v.alive;
+      } else if (v.occupant === null) {
         // Nobody at the wheel: brakes on but no locked wheels, so a shove from
         // another car carries it along (it skids to a stop instead of acting
         // like a wall).
@@ -798,12 +817,14 @@ export class VehicleSystem {
     v.setCondition('exploded');
     v.burnTime = -1;
     const b = v.body;
-    this.fx.emit('flash', b.x, b.y + 1, b.z, 0, 0, 0, 1);
-    this.fx.burst('fire', b.x, b.y + 0.8, b.z, 40, 7, 3, 1.6);
-    this.fx.burst('darkSmoke', b.x, b.y + 1.2, b.z, 18, 3, 2, 1.8);
-    this.fx.burst('debris', b.x, b.y + 1, b.z, 22, 9, 8);
-    this.fx.burst('spark', b.x, b.y + 1, b.z, 30, 12, 6);
-    this.audio.play('explosion', { volume: Math.max(0.15, this.vol(v, 160)) });
+    if (!this.blastHook) {
+      this.fx.emit('flash', b.x, b.y + 1, b.z, 0, 0, 0, 1);
+      this.fx.burst('fire', b.x, b.y + 0.8, b.z, 40, 7, 3, 1.6);
+      this.fx.burst('darkSmoke', b.x, b.y + 1.2, b.z, 18, 3, 2, 1.8);
+      this.fx.burst('debris', b.x, b.y + 1, b.z, 22, 9, 8);
+      this.fx.burst('spark', b.x, b.y + 1, b.z, 30, 12, 6);
+      this.audio.play('explosion', { volume: Math.max(0.15, this.vol(v, 160)) });
+    }
     b.vy = 4.5;
     b.y += 0.05;
     b.air = 0.1;
@@ -829,6 +850,8 @@ export class VehicleSystem {
       if (hit.outcome === 'exploded') setTimeout(() => this.explode(o), 250 + Math.random() * 500);
     }
     this.events.explode?.(v, b.x, b.z);
+    const big = v.spec.cls === 'semi' || v.spec.cls === 'bus' || v.spec.cls === 'boxtruck' ? 1.8 : v.spec.cls === 'moto' ? 0.55 : 1;
+    this.blastHook?.(b.x, b.y, b.z, big * (0.8 + Math.min(1, v.spec.fuel.cap / 70) * 0.5));
   }
 
   // ------------------------------------------------------------------ views

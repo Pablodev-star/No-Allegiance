@@ -32,6 +32,8 @@ export const TACTICS = [
 ];
 
 interface Unit {
+  /** Seconds until the driver can shoot from the window again. */
+  fireCd?: number;
   car: Vehicle;
   driver: Driver;
   officers: Actor[];
@@ -411,10 +413,27 @@ export class Police {
     }
   }
 
+  /** Officers shoot out of the window at a fleeing car once things are serious. */
+  private windowFire(u: Unit, dt: number, stars: number): void {
+    const v = u.car;
+    u.fireCd = (u.fireCd ?? 1 + this.rand()) - dt;
+    const pc = this.host.car();
+    if (stars < 3 || !pc || u.fireCd > 0 || v.driverDead || v.occupant !== 'ai' || v.condition !== 'ok') return;
+    const b = v.body;
+    const pb = pc.body;
+    const d = Math.hypot(pb.x - b.x, pb.z - b.z);
+    if (d > 30 || d < 4 || !this.app.world.population.canSee(b.x, b.z, pb.x, pb.z)) return;
+    u.fireCd = 0.5 + this.rand() * 0.9 + (stars >= 5 ? 0 : 0.6);
+    const yaw = Math.atan2(pb.x - b.x, pb.z - b.z);
+    const from = new THREE.Vector3(b.x + Math.cos(b.yaw) * b.hw * 0.8, b.y + 1.2, b.z - Math.sin(b.yaw) * b.hw * 0.8);
+    this.host.fire(from, yaw, 'pistol');
+  }
+
   /** Direct chase: aims for an intercept point beside or ahead of the player. */
   private pursue(u: Unit, dt: number, stars: number): void {
     const v = u.car;
     const b = v.body;
+    this.windowFire(u, dt, stars);
     const t = TACTICS[stars];
     const p = this.host.pos;
     const pc = this.host.car();

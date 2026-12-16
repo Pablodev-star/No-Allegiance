@@ -55,6 +55,10 @@ export type SfxName =
   | 'empty'
   | 'reload'
   | 'ricochet'
+  | 'glass'
+  | 'tirePop'
+  | 'metalTear'
+  | 'bigExplosion'
   | 'fuse'
   | 'scream'
   | 'grunt'
@@ -522,6 +526,26 @@ export class AudioEngine {
       case 'ricochet':
         this.tone('sfx', 'sine', 2600 * p, t, 0.25, 0.05 * v, 900);
         this.noise('sfx', t, 0.04, 0.1 * v, 'highpass', 3500);
+        break;
+      case 'glass':
+        this.noise('sfx', t, 0.12, 0.3 * v, 'highpass', 4500);
+        for (let i = 0; i < 7; i++) this.tone('sfx', 'sine', (3200 + Math.random() * 3200) * p, t + 0.03 + i * 0.045 + Math.random() * 0.03, 0.09, 0.035 * v, 2200);
+        break;
+      case 'tirePop':
+        this.noise('sfx', t, 0.05, 0.45 * v, 'lowpass', 900, 1, 120);
+        this.noise('sfx', t + 0.04, 0.9, 0.2 * v, 'highpass', 3200);
+        this.tone('sfx', 'sine', 90, t, 0.12, 0.4 * v, 45);
+        break;
+      case 'metalTear':
+        this.noise('sfx', t, 0.7, 0.35 * v, 'bandpass', 600 * p, 2, 2400);
+        this.tone('sfx', 'sawtooth', 220 * p, t, 0.6, 0.12 * v, 70);
+        this.noise('sfx', t + 0.25, 0.3, 0.3 * v, 'highpass', 2500);
+        break;
+      case 'bigExplosion':
+        this.noise('sfx', t, 3.6, 1.0 * v, 'lowpass', 1400, 0.7, 50);
+        this.noise('sfx', t, 0.3, 0.7 * v, 'highpass', 700);
+        this.tone('sfx', 'sine', 48, t, 2.4, 1.0 * v, 20);
+        this.noise('sfx', t + 0.5, 1.8, 0.35 * v, 'bandpass', 300, 1, 90);
         break;
       case 'fuse':
         this.noise('sfx', t, 0.7, 0.08 * v, 'highpass', 4000);

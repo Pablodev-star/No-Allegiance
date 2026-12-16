@@ -35,27 +35,30 @@ interface CrimeDef {
 }
 
 export const CRIMES: Record<CrimeKind, CrimeDef> = {
-  assault: { stars: 1, cap: 3, score: 1, sight: 30 },
-  runOver: { stars: 1, cap: 3, score: 1.2, sight: 40 },
-  kill: { stars: 2, cap: 4, score: 3, sight: 40 },
-  assaultCop: { stars: 2, cap: 5, score: 3, sight: 0, certain: true },
-  killCop: { stars: 3, cap: 5, score: 5.5, sight: 0, certain: true },
-  shots: { stars: 1, cap: 2, score: 0.5, sight: 40, hear: 60 },
-  vandal: { stars: 1, cap: 2, score: 0.45, sight: 45 },
-  theftAttempt: { stars: 1, cap: 2, score: 1, sight: 28 },
-  theft: { stars: 1, cap: 2, score: 1, sight: 28 },
-  carjack: { stars: 1, cap: 3, score: 2, sight: 30 },
-  explosion: { stars: 2, cap: 4, score: 3, sight: 60, hear: 160 },
-  burglaryAttempt: { stars: 1, cap: 2, score: 1, sight: 24 },
-  burglary: { stars: 2, cap: 3, score: 2, sight: 22 },
-  robbery: { stars: 2, cap: 4, score: 3, sight: 14 },
-  bankRobbery: { stars: 3, cap: 5, score: 6, sight: 0, certain: true },
+  // One star: small stuff. Two: serious, a person hurt or a place robbed.
+  // Three: cops hurt or a big scene. Four and five need a long rampage or
+  // something extreme (a stolen aircraft, the bank vault).
+  assault: { stars: 1, cap: 2, score: 0.8, sight: 30 },
+  runOver: { stars: 1, cap: 2, score: 1, sight: 40 },
+  kill: { stars: 2, cap: 3, score: 2.2, sight: 40 },
+  assaultCop: { stars: 2, cap: 3, score: 2.2, sight: 0, certain: true },
+  killCop: { stars: 3, cap: 5, score: 4.5, sight: 0, certain: true },
+  shots: { stars: 1, cap: 1, score: 0.25, sight: 40, hear: 60 },
+  vandal: { stars: 1, cap: 1, score: 0.3, sight: 45 },
+  theftAttempt: { stars: 1, cap: 1, score: 0.5, sight: 28 },
+  theft: { stars: 1, cap: 1, score: 0.6, sight: 28 },
+  carjack: { stars: 1, cap: 2, score: 1.2, sight: 30 },
+  explosion: { stars: 2, cap: 4, score: 2.5, sight: 60, hear: 160 },
+  burglaryAttempt: { stars: 1, cap: 1, score: 0.5, sight: 24 },
+  burglary: { stars: 2, cap: 2, score: 1.5, sight: 22 },
+  robbery: { stars: 2, cap: 3, score: 2.2, sight: 14 },
+  bankRobbery: { stars: 3, cap: 4, score: 5, sight: 0, certain: true },
   /** The tower watches the apron: a stolen aircraft is always called in. */
   planeTheft: { stars: 4, cap: 5, score: 12, sight: 0, certain: true },
 };
 
 /** Heat needed for each star (index = stars). */
-const SCORE_STARS = [0, 0.5, 3, 7, 12, 19];
+const SCORE_STARS = [0, 0.5, 3.5, 9, 18, 34];
 
 export function starsForScore(score: number): number {
   let s = 0;
@@ -189,7 +192,7 @@ export class Wanted {
       same.sure ||= sure;
       for (const w of witnesses) if (!same.witnesses.includes(w)) same.witnesses.push(w);
       for (const c of cars) if (!same.cars.includes(c)) same.cars.push(c);
-      same.kinds.push(kind);
+      if (!same.kinds.includes(kind)) same.kinds.push(kind);
       return;
     }
     this.pending.push({ kind, x, z, witnesses, cars, bonus, sure, kinds: [kind], caller: null, t: 0, dur: reportDelay(), age: 0 });

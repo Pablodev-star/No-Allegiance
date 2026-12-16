@@ -171,6 +171,8 @@ export class Garage {
       tag: `${Math.round(car.health)}%`,
       preview: view(car.spec, car.paint),
     };
+    const parts = car.flatCount > 0 || Object.values(car.damage.windows).some(Boolean);
+    if (parts && fix.price === 0) fix.price = 25;
     if (fix.price === 0 && car.condition === 'ok') fix.blocked = 'Like new';
     entries.push(fix);
 
@@ -261,6 +263,7 @@ export class Garage {
         if (e.key === 'repair') {
           s.addMoney(-e.price);
           car.health = 100;
+          car.repairAll();
           if (car.condition === 'wrecked') car.setCondition('ok');
           car.lastHit = -Infinity;
           this.drive.sys.rebuildView(car);

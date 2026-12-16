@@ -76,6 +76,8 @@ const COMPOSITE = /* glsl */ `
   uniform float uBrightness;
   uniform float uVignette;
   uniform float uFlash;
+  uniform vec4 uBlast;         // x glare, y retinal adaptation, z afterimage, w scatter
+  uniform vec2 uBlastAt;       // blast centre, 0..1 of the screen (y up)
   uniform float uFade;
   uniform vec3 uFadeColor;
   uniform int uFadeType;
@@ -106,6 +108,18 @@ const COMPOSITE = /* glsl */ `
     vec2 p = gl_FragCoord.xy / uScale - uOffset + float(${MARGIN});
     ivec2 t = ivec2(floor(p));
     vec3 col = texelFetch(tColor, t, 0).rgb;
+    vec2 uvB = (vec2(t) - float(${MARGIN})) / (uSize - float(${MARGIN * 2}));
+    vec2 toB = uvB - uBlastAt;
+    float rB = length(toB * vec2(1.0, 0.8));
+    if (uBlast.w > 0.001) {
+      // Light scattering in the eye: colours separate and smear away from the blast.
+      vec2 off = toB * uBlast.w * 0.05 * (uSize - float(${MARGIN * 2}));
+      ivec2 o1 = ivec2(off);
+      col.r = mix(col.r, texelFetch(tColor, clamp(t + o1, ivec2(0), ivec2(uSize) - 1), 0).r, 0.85);
+      col.b = mix(col.b, texelFetch(tColor, clamp(t - o1, ivec2(0), ivec2(uSize) - 1), 0).b, 0.85);
+      vec3 sm = texelFetch(tColor, clamp(t - ivec2(off * 0.5), ivec2(0), ivec2(uSize) - 1), 0).rgb;
+      col = mix(col, sm, 0.25 * uBlast.w);
+    }
 
     if (uOutline > 0.5) {
       float d = depthAt(t);
@@ -131,12 +145,25 @@ const COMPOSITE = /* glsl */ `
 
     if (uBloom > 0.0) {
       vec3 b = texture(tBloom, (vec2(t) + 0.5) / uSize).rgb;
-      // Stepped bloom keeps glow readable as pixel art.
-      b = floor(b * 6.0 + 0.5) / 6.0;
+      // Smooth glow (the pixel look is in the geometry, not in the lights).
       col += b * uBloom;
     }
 
     col += uFlash;
+
+    if (uBlast.x + uBlast.y + uBlast.z > 0.001) {
+      // Glare: a blown-out halo around the fireball that washes the surroundings.
+      float halo = exp(-rB * 3.2) * 1.6 + exp(-rB * 0.9) * 0.35;
+      col += uBlast.x * halo * vec3(1.0, 0.82, 0.55);
+      // Retinal adaptation: the scene dims and loses colour while the eye recovers.
+      float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(col, vec3(l0), 0.55 * uBlast.y);
+      col *= 1.0 - 0.42 * uBlast.y;
+      // Afterimage: a ghost of the flash in the complementary colour (cyan-green), fading slowly.
+      float ghost = exp(-rB * 5.0) + 0.5 * exp(-rB * 1.6);
+      col += uBlast.z * ghost * vec3(-0.10, 0.07, 0.16);
+      col = max(col, vec3(0.0));
+    }
 
     if (uGrade > 0.5) {
       col *= uTint;
@@ -150,7 +177,7 @@ const COMPOSITE = /* glsl */ `
     vec3 srgb = toSRGB(col);
 
     if (uDither > 0.5) {
-      float levels = 40.0;
+      float levels = 64.0;
       srgb = floor(srgb * levels + bayer4(world)) / levels;
     }
 
@@ -220,6 +247,36 @@ export class PixelRenderer {
   flash = 0;
   /** Extra multiplier from accessibility (e.g. reduce flashing). */
   flashScale = 1;
+  private blastPower = 0;
+  private blastStart = 0;
+  private blastX = 0.5;
+  private blastY = 0.5;
+
+  /** A big explosion at a screen position (0..1, y up): glare, adaptation, afterimage. */
+  blast(power: number, sx: number, sy: number): void {
+    const now = performance.now();
+    // Stack on a recent one rather than reset.
+    const cur = this.blastLevel(now).x;
+    this.blastPower = Math.min(1.6, Math.max(power, cur));
+    this.blastStart = now;
+    this.blastX = sx;
+    this.blastY = sy;
+  }
+
+  private blastLevel(now: number): { x: number; y: number; z: number; w: number } {
+    if (this.blastPower <= 0) return { x: 0, y: 0, z: 0, w: 0 };
+    const age = (now - this.blastStart) / 1000;
+    if (age > 9) {
+      this.blastPower = 0;
+      return { x: 0, y: 0, z: 0, w: 0 };
+    }
+    const p = this.blastPower * this.flashScale;
+    const glare = p * Math.min(1, age / 0.04) * Math.exp(-age * 2.4);
+    const adapt = p * Math.min(1, age / 0.25) * Math.exp(-Math.max(0, age - 0.25) * 0.55);
+    const after = p * Math.min(1, Math.max(0, age - 0.3) / 0.4) * Math.exp(-Math.max(0, age - 0.7) * 0.5);
+    const scatter = p * Math.exp(-age * 1.6);
+    return { x: glare, y: adapt, z: after, w: scatter };
+  }
   private cssW = 1;
   private cssH = 1;
   private dpr = 1;
@@ -264,6 +321,8 @@ export class PixelRenderer {
         uBrightness: { value: 1 },
         uVignette: { value: 0.25 },
         uFlash: { value: 0 },
+        uBlast: { value: new THREE.Vector4() },
+        uBlastAt: { value: new THREE.Vector2(0.5, 0.5) },
         uFade: { value: 0 },
         uFadeColor: { value: new THREE.Color() },
         uFadeType: { value: 0 },
@@ -431,6 +490,9 @@ export class PixelRenderer {
     u.uVignette.value = s.colorGrading ? this.grade.vignette : 0;
     u.uBrightness.value = s.brightness;
     u.uFlash.value = this.flash * this.flashScale;
+    const bl = this.blastLevel(performance.now());
+    (u.uBlast.value as THREE.Vector4).set(bl.x, bl.y, bl.z, bl.w);
+    (u.uBlastAt.value as THREE.Vector2).set(this.blastX, this.blastY);
     u.uFade.value = this.fade;
     u.uFadeType.value = this.fadeType;
     (u.uFadeColor.value as THREE.Color).copy(this.fadeColor);

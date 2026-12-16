@@ -100,6 +100,8 @@ export class Interiors {
   private fading = false;
   private tmp = new Set<Collider>();
   /** Shop events for the game (closing time, entering). */
+  /** Shops whose clerk was killed: no replacement until this game minute. */
+  private vacant = new Map<number, number>();
   events: { closed?: (shop: Shop) => void; entered?: (shop: Shop, open: boolean) => void } = {};
 
   constructor(
@@ -316,6 +318,8 @@ export class Interiors {
    */
   private staff(l: Live, minutes: number): void {
     const pop = this.app.world.population;
+    // Killed on the job: nobody takes over the till for the rest of the day.
+    if (l.clerk && l.clerk.mood === 'dead') this.vacant.set(l.shop.si, minutes + 1440);
     if (l.clerk && (pop.actorOf(l.clerk.r) !== l.clerk || !l.clerk.ctl)) {
       l.clerk = null;
       l.clerkOut = false;
@@ -326,7 +330,7 @@ export class Interiors {
       if (!l.clerkOut && l.standIn && !l.open) l.clerkOut = true;
       return;
     }
-    if (!l.open) return;
+    if (!l.open || (this.vacant.get(l.shop.si) ?? 0) > minutes) return;
     const c = l.layout.clerk;
     const at = this.toWorld(l.shop.s, c.x, c.z);
     const crew = pop.crews.get(l.shop.si) ?? [];

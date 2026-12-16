@@ -10,6 +10,7 @@ import type { Appearance } from '@/data/appearance';
 import { riderSeat } from './MotoModel';
 import { buildCargo } from './Cargo';
 import type { ItemStack } from '@/data/items';
+import type { WindowId } from '@/world/vehicles/damage';
 
 export type LightName = keyof typeof LK;
 
@@ -110,6 +111,9 @@ export class VehicleView {
   /** What is in the trunk, laid out inside it (shown while the lid is up). */
   private cargo: { group: THREE.Group; open: boolean } | null = null;
   cargoRev = -1;
+  /** Punctured tyres (the wheel sits low and squashed) and cracked glass overlays. */
+  private flat: boolean[] = [];
+  private cracks: Partial<Record<WindowId, THREE.Mesh>> = {};
 
   constructor(
     readonly spec: VehicleSpec,
@@ -206,6 +210,52 @@ export class VehicleView {
     this.burn.value = v;
   }
 
+  setFlat(i: number, on: boolean): void {
+    this.flat[i] = on;
+  }
+
+  /** Shows a shattered pane on the window slot (idempotent). */
+  breakWindow(id: WindowId): void {
+    if (this.cracks[id] || this.bike) return;
+    const b = this.spec.body;
+    const hw = this.spec.width / 2;
+    const gh = Math.max(0.2, (b.roofY - b.beltY) * 0.82);
+    const gy = (b.beltY + b.roofY) / 2;
+    const mid = (b.zA + b.zC) / 2;
+    const side = (z0: number, z1: number, sx: number): THREE.Mesh => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(Math.abs(z0 - z1) * 0.92, gh), crackMaterial());
+      m.position.set(sx * (hw * (1 + b.roofW) * 0.5 + 0.015), gy, (z0 + z1) / 2);
+      m.rotation.y = sx * Math.PI / 2;
+      return m;
+    };
+    let mesh: THREE.Mesh;
+    if (id === 'wind') {
+      const run = Math.hypot(b.zA - b.zR1, b.roofY - b.hoodY);
+      mesh = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 * Math.max(0.6, b.roofW) * 0.9, run * 0.8), crackMaterial());
+      mesh.position.set(0, (b.hoodY + b.roofY) / 2 + 0.02, (b.zA + b.zR1) / 2 + 0.02);
+      mesh.rotation.x = -(Math.PI / 2 - Math.atan2(b.roofY - b.hoodY, b.zA - b.zR1));
+    } else if (id === 'rear') {
+      const run = Math.hypot(b.zR2 - b.zC, b.roofY - b.deckY);
+      mesh = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 * Math.max(0.6, b.roofW) * 0.9, run * 0.8), crackMaterial());
+      mesh.position.set(0, (b.deckY + b.roofY) / 2 + 0.02, (b.zR2 + b.zC) / 2 - 0.02);
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.y = Math.PI;
+      mesh.rotation.x = -(Math.PI / 2 - Math.atan2(b.roofY - b.deckY, b.zR2 - b.zC));
+    } else if (id === 'fl') mesh = side(mid, b.zA - 0.12, 1);
+    else if (id === 'fr') mesh = side(mid, b.zA - 0.12, -1);
+    else if (id === 'rl') mesh = side(b.zC + 0.12, mid, 1);
+    else mesh = side(b.zC + 0.12, mid, -1);
+    mesh.renderOrder = 3;
+    this.chassis.add(mesh);
+    this.cracks[id] = mesh;
+  }
+
+  /** Restores tyre and glass looks from a saved damage state. */
+  applyDamage(flat: boolean[], windows: Partial<Record<WindowId, boolean>>): void {
+    flat.forEach((f, i) => this.setFlat(i, f));
+    for (const id of Object.keys(windows) as WindowId[]) if (windows[id]) this.breakWindow(id);
+  }
+
   openDoor(i: number, open: boolean): void {
     const d = this.doors[i];
     if (d) d.target = open ? 1 : 0;
@@ -285,7 +335,7 @@ export class VehicleView {
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
   private p = new THREE.Vector3();
-  private s = new THREE.Vector3(1, 1, 1);
+  private sc = new THREE.Vector3(1, 1, 1);
 
   private updateWheels(dSpin: number): void {
     this.wheels.forEach((w, i) => {
@@ -294,8 +344,10 @@ export class VehicleView {
       // Outer rim face is +x in the template; right-hand wheels turn around.
       this.e.set(outer ? this.spin[i] : -this.spin[i], (outer ? 0 : Math.PI) + (w.steer ? this.steer : 0), 0, 'YXZ');
       this.q.setFromEuler(this.e);
-      this.p.set(w.x, w.r + this.wheelY[i], w.z);
-      this.m.compose(this.p, this.q, this.s);
+      const fl = this.flat[i] ? 0.8 : 1;
+      this.p.set(w.x, w.r * fl + this.wheelY[i], w.z);
+      this.sc.set(1, fl, fl);
+      this.m.compose(this.p, this.q, this.sc);
       this.wheelMesh.setMatrixAt(i, this.m);
     });
     this.wheelMesh.instanceMatrix.needsUpdate = true;
@@ -347,6 +399,7 @@ export class VehicleView {
     this.mat.dispose();
     for (const m of this.decalMats) m.dispose();
     this.wheelMesh.dispose();
+    for (const c of Object.values(this.cracks)) c?.geometry.dispose();
     this.root.removeFromParent();
   }
 }
@@ -368,4 +421,44 @@ export function paintGeometry(geo: THREE.BufferGeometry, primary: number, second
   }
   geo.setAttribute('color', new THREE.BufferAttribute(fresh, 3));
   return geo;
+}
+
+let crackMat: THREE.MeshBasicMaterial | null = null;
+
+/** Shared translucent shattered-glass material (white cracks over a smoky tint). */
+function crackMaterial(): THREE.MeshBasicMaterial {
+  if (crackMat) return crackMat;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(214,230,242,0.55)';
+  g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = 'rgba(255,255,255,1)';
+  g.lineWidth = 3;
+  const cx = 52 + Math.random() * 24;
+  const cy = 52 + Math.random() * 24;
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
+    g.beginPath();
+    g.moveTo(cx, cy);
+    let x = cx;
+    let y = cy;
+    for (let k = 0; k < 4; k++) {
+      x += Math.cos(a + (Math.random() - 0.5) * 0.5) * (14 + Math.random() * 20);
+      y += Math.sin(a + (Math.random() - 0.5) * 0.5) * (14 + Math.random() * 20);
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  for (let r = 10; r < 64; r += 14) {
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.globalAlpha = 0.35;
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  crackMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
+  return crackMat;
 }

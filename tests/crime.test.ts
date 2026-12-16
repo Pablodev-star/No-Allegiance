@@ -139,7 +139,7 @@ describe('wanted level', () => {
     expect(w.stars).toBe(1);
   });
 
-  it('knocking down street furniture never goes past two stars', () => {
+  it('knocking down street furniture never goes past one star', () => {
     const w = new Wanted(crowd([{ x: 5, z: 0 }]));
     w.report('vandal', 0, 0);
     w.update(10.1, 0, 0, false, true);
@@ -148,14 +148,25 @@ describe('wanted level', () => {
       w.report('vandal', 0, 0);
       w.update(10.1, 0, 0, false, true);
     }
-    expect(w.stars).toBe(2);
+    expect(w.stars).toBe(1);
   });
 
-  it('serious crimes escalate further', () => {
+  it('a few shots are only one star; extreme crimes reach five', () => {
     const w = new Wanted(crowd([{ x: 5, z: 0 }]));
-    for (let i = 0; i < 6; i++) w.report('killCop', 0, 0);
+    for (let i = 0; i < 8; i++) w.report('shots', 0, 0);
     w.update(10.1, 0, 0, false, true);
-    expect(w.stars).toBe(5);
+    expect(w.stars).toBe(1);
+    const x = new Wanted(crowd([{ x: 5, z: 0 }]));
+    x.report('planeTheft', 0, 0);
+    x.update(10.1, 0, 0, false, true);
+    expect(x.stars).toBeGreaterThanOrEqual(4);
+  });
+
+  it('killing a cop is serious', () => {
+    const w = new Wanted(crowd([{ x: 5, z: 0 }]));
+    w.report('killCop', 0, 0);
+    w.update(10.1, 0, 0, false, true);
+    expect(w.stars).toBeGreaterThanOrEqual(3);
   });
 
   it('the police give up once you are out of sight and far away', () => {

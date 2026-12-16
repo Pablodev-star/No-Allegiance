@@ -105,6 +105,14 @@ Moved on: branching allegiances between the three families, clothing stores, ski
 
 ## Phase 6: Expansion and polish (current)
 
+### Phase 6b: Combat overhaul ✅
+- [x] GTA-like wanted stars (a few shots = one star; extreme crimes = five)
+- [x] Directional vehicle damage: tyres, windows, bodywork, driver; handling changes; driverless cars coast
+- [x] Drive-by shooting with one-handed guns
+- [x] Shooting aircraft: aim-up, rotor snap/bend, engines, falling wrecks
+- [x] Dramatic explosions with glare / adaptation / afterimage
+- [x] Fixes: shop clerk respawn, death reloads the save, smooth lights, helicopter spotlight
+
 ### Phase 6a: The archipelago and Solmera International ✅
 
 - [x] Fixes: hold-ups and walking into shops, endless stolen cars, sinking and invisible walls off the old map edge

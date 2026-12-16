@@ -195,6 +195,8 @@ export class Sandbox {
       openTrunk: (v, done) => this.openTrunk(v, done),
       crime: (kind, x, z, bonus, victim) => this.crime(kind, x, z, victim, bonus),
       act: (k) => this.player.play(k),
+      aimAt: () => this.combat?.cursor ?? null,
+      canDriveby: () => this.combat?.oneHanded ?? false,
     });
     // Crime, combat and the police.
     const pop = app.world.population;
@@ -211,11 +213,17 @@ export class Sandbox {
       },
       model: this.player,
       canAct: () => this.canAct(),
+      get air() {
+        return self.air;
+      },
+      driveby: () => this.drive.drivebyCar,
+      playerCar: () => (this.drive.driving ? this.drive.car : null),
       crime: (kind, x, z, victim) => this.crime(kind, x, z, victim),
       hurtPlayer: (n, cause) => this.hurt(n, cause),
       shake: (k) => (this.shakeAmt = Math.max(this.shakeAmt, k * app.settings.accessibility.screenShake)),
       blast: (x, z, r) => this.destruction.blast(x, z, r, true),
     });
+    app.world.vehicles.blastHook = (x, y, z, k) => this.combat.spectacle(x, y, z, k);
     this.destruction = new Destruction(app);
     this.destruction.onBreak = (_c, player, x, z) => player && this.crime('vandal', x, z);
     this.interiors = new Interiors(app, {
@@ -1407,6 +1415,16 @@ export class Sandbox {
     this.air.forceOut();
     this.airport.reset();
     this.defense.stop();
+    // Dying takes you back to your last save, as it was: the clock, the cars
+    // (damage included) and the people all go back with it. A mission that is
+    // running handles it with its own checkpoint instead.
+    const latest = this.missions.handlesBust ? null : this.app.saves.latest();
+    if (latest) {
+      // Stay down until the load replaces this sandbox.
+      this.downTimer = 1e9;
+      setTimeout(() => this.app.loadGame(latest.slot), 0);
+      return;
+    }
     // Nearest fire station (paramedics), or the starting point.
     let best = this.app.city.spawn;
     let bd = Infinity;
@@ -1431,9 +1449,6 @@ export class Sandbox {
     const fee = Math.min(s.data.money, 100);
     s.addMoney(-fee);
     s.setHealth(100);
-    s.data.clock += 6 * 60;
-    this.app.world.minutes = s.data.clock;
-    this.app.env.hour = (s.data.clock / 60) % 24;
     this.app.notify.toast({ kind: 'info', title: 'Patched up by the paramedics', body: fee > 0 ? `Medical bill: ${formatMoney(fee)}` : 'They let you off the bill.', icon: 'bandage' });
   }
 
@@ -1442,6 +1457,7 @@ export class Sandbox {
     this.offs.forEach((f) => f());
     this.missions.dispose();
     this.app.timeScale = 1;
+    this.app.world.vehicles.blastHook = null;
     this.combat.dispose();
     this.police.dispose();
     this.destruction.dispose();
